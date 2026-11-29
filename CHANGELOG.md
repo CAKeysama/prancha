@@ -3,6 +3,18 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.13.0] - 2026-11-29
+
+Os capítulos novos chegam sozinhos: ao abrir o Prancha, as obras online da biblioteca são verificadas em segundo plano.
+
+### Novidades
+
+- **Verificação ao abrir o app**: alguns segundos depois de o Prancha abrir, cada obra online da biblioteca é consultada na fonte, como se a página dela tivesse sido aberta. Os capítulos novos das obras acompanhadas aparecem com a marca de novo e na central de notificações, e as outras obras guardadas ficam com a lista de capítulos em dia. Não é preciso abrir obra por obra.
+
+### Observações
+
+- A verificação é leve de propósito: no máximo duas fontes ao mesmo tempo, uma obra de cada vez em cada fonte, com pelo menos 1,5 s entre elas, começando pelas acompanhadas. Obras consultadas nos últimos 15 minutos ficam como estão, uma fonte que falha três vezes seguidas fica para a próxima abertura, e nada é consultado com a leitura online desligada.
+
 ## [0.12.2] - 2026-11-15
 
 Prepara o banco na nuvem da sincronização entre PC e celular. O app não muda.

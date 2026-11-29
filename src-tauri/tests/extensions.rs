@@ -1419,6 +1419,25 @@ fn following_and_sorting_are_remembered() {
 }
 
 #[test]
+fn opening_the_app_checks_the_online_series_in_the_library() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let saved = found_series(&core, "guardada");
+    let followed = found_series(&core, "acompanhada");
+    let passing = found_series(&core, "de passagem");
+    sources::set_favorite(&core.db(), saved, true).unwrap();
+    sources::set_following(&core.db(), followed, true).unwrap();
+    let checked = |id| sources::card(&core.db(), id).unwrap().last_checked_at;
+
+    assert_eq!(sources::check_library(&core).unwrap(), 0, "com a leitura online desligada, nenhuma fonte é consultada");
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    assert_eq!(sources::check_library(&core).unwrap(), 2);
+    assert!(checked(saved).is_some() && checked(followed).is_some());
+    assert_eq!(sources::chapters_of(&core.db(), saved).unwrap().len(), 3);
+    assert_eq!(checked(passing), None, "o que só apareceu numa busca não é da biblioteca");
+    assert_eq!(sources::check_library(&core).unwrap(), 0, "o que foi consultado há pouco fica como está");
+}
+
+#[test]
 fn old_passing_results_are_pruned_but_followed_series_stay() {
     let (_dir, core, _repo) = core_with_fixture(&[]);
     let old = found_series(&core, "velha");

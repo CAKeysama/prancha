@@ -1102,6 +1102,93 @@ pub fn refresh_following(core: &Core, cancel: Option<&Cancel>) -> AppResult<Vec<
     list_following(&core.db())
 }
 
+/// Na abertura do app, quanto esperar antes de consultar as fontes: a abertura e a primeira tela vêm antes.
+pub const LIBRARY_CHECK_DELAY: Duration = Duration::from_secs(10);
+/// Uma obra consultada há pouco (na página dela ou numa abertura anterior) não é consultada de novo.
+const LIBRARY_CHECK_FRESH_MS: i64 = 15 * 60 * 1000;
+/// Fontes consultadas ao mesmo tempo. Dentro de cada fonte, uma obra de cada vez.
+const LIBRARY_CHECK_SOURCES: usize = 2;
+/// Intervalo mínimo entre duas obras da mesma fonte, mesmo quando ela não pede nenhum.
+const LIBRARY_CHECK_INTERVAL_MS: u64 = 1500;
+
+fn online_enabled(conn: &Connection) -> bool {
+    library::get_setting(conn, "plugins.online").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// As obras online da biblioteca que não foram consultadas há pouco, agrupadas por fonte. As acompanhadas vêm
+/// primeiro, porque são as que avisam na central; depois, as consultadas há mais tempo.
+fn library_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<((String, String), Vec<i64>)>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT o.id, o.extension_id, o.source_id FROM online_series o
+         WHERE {IN_LIBRARY} AND coalesce(o.last_checked_at, 0) < ?1
+         ORDER BY o.following DESC, coalesce(o.last_checked_at, 0), o.id",
+    ))?;
+    let rows: Vec<(i64, String, String)> = statement.query_map([checked_before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+    let mut groups: Vec<((String, String), Vec<i64>)> = Vec::new();
+    for (id, extension_id, source_id) in rows {
+        match groups.iter_mut().find(|(source, _)| source.0 == extension_id && source.1 == source_id) {
+            Some((_, ids)) => ids.push(id),
+            None => groups.push(((extension_id, source_id), vec![id])),
+        }
+    }
+    Ok(groups)
+}
+
+/// Consulta, em segundo plano, cada obra online da biblioteca, como se a página dela tivesse sido aberta: os capítulos
+/// novos aparecem nos contadores e, nas obras acompanhadas, também na central. Para não pesar nos sites nem na
+/// máquina, só duas fontes ao mesmo tempo, uma obra de cada vez em cada fonte e com intervalo entre elas. Uma fonte
+/// que falha seguidas vezes fica para a próxima abertura, sem aviso: quem quiser saber usa "Verificar" em Explorar.
+/// Devolve quantas obras foram consultadas.
+pub fn check_library(core: &Core) -> AppResult<usize> {
+    if !online_enabled(&core.db()) {
+        return Ok(0);
+    }
+    let groups = library_to_check(&core.db(), now_ms() - LIBRARY_CHECK_FRESH_MS)?;
+    let queue = Mutex::new(groups.into_iter());
+    let checked = AtomicUsize::new(0);
+    let cancel = Cancel::default();
+    let worker = || loop {
+        let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
+        let Some(((extension_id, source_id), ids)) = next else { return };
+        let interval = source_row(&core.db(), &extension_id, &source_id).map(|row| row.min_interval_ms).unwrap_or(0).max(LIBRARY_CHECK_INTERVAL_MS);
+        let source = format!("{extension_id}/{source_id}");
+        let mut failures = 0;
+        let mut done = 0;
+        for id in ids {
+            // A leitura online foi desligada no meio: o resto fica para a próxima abertura.
+            if !online_enabled(&core.db()) || downloads::wait_turn(core, &source, interval, &cancel).is_err() {
+                break;
+            }
+            match open_series(core, id, Some(&cancel)) {
+                Ok(view) if view.source_error.is_none() => failures = 0,
+                Ok(view) => {
+                    log::warn!("verificação da biblioteca: {source} falhou em “{}”: {}", view.series.title, view.source_error.as_deref().unwrap_or_default());
+                    failures += 1;
+                }
+                Err(error) => {
+                    log::warn!("verificação da biblioteca: {source}: {error}");
+                    failures += 1;
+                }
+            }
+            done += 1;
+            if failures >= MAX_CHECK_FAILURES {
+                break;
+            }
+        }
+        if done > 0 {
+            checked.fetch_add(done, Ordering::Relaxed);
+            // Uma vez por fonte: a biblioteca atualiza os contadores sem recarregar a cada obra.
+            (core.emit)(crate::import::EVENT_LIBRARY, serde_json::json!({}));
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 0..LIBRARY_CHECK_SOURCES {
+            scope.spawn(worker);
+        }
+    });
+    Ok(checked.into_inner())
+}
+
 // ---------------------------------------------------------------------------
 // Obras na biblioteca
 // ---------------------------------------------------------------------------
@@ -1122,20 +1209,23 @@ pub struct LibrarySeries {
     pub reading: SeriesReading,
 }
 
+/// O que põe uma obra online na biblioteca: favorita, acompanhada, numa coleção ou com leitura começada.
+const IN_LIBRARY: &str = "(o.favorite = 1 OR o.following = 1
+                OR EXISTS (SELECT 1 FROM series_collections x WHERE x.series_id = o.id)
+                OR EXISTS (SELECT 1 FROM online_chapters c JOIN chapter_progress q ON q.chapter_id = c.id WHERE c.series_id = o.id)
+                OR EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = o.id AND (c.reading_started_at IS NOT NULL OR c.completed_at IS NOT NULL)))";
+
 /// As obras que a pessoa guardou. O resto do que a fonte mostrou fica só em Explorar.
 pub fn library_series(conn: &Connection) -> AppResult<Vec<LibrarySeries>> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT o.id, o.title, o.cover_url IS NOT NULL, s.name, o.favorite, o.created_at,
                 (SELECT max(max(coalesce(p.updated_at, q.updated_at, 0), coalesce(c.last_read_at, 0))) FROM online_chapters c
                  LEFT JOIN reading_progress p ON p.comic_id = c.comic_id
                  LEFT JOIN chapter_progress q ON q.chapter_id = c.id WHERE c.series_id = o.id),
                 o.following
          FROM online_series o LEFT JOIN extension_sources s ON s.extension_id = o.extension_id AND s.source_id = o.source_id
-         WHERE (o.favorite = 1 OR o.following = 1
-                OR EXISTS (SELECT 1 FROM series_collections x WHERE x.series_id = o.id)
-                OR EXISTS (SELECT 1 FROM online_chapters c JOIN chapter_progress q ON q.chapter_id = c.id WHERE c.series_id = o.id)
-                OR EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = o.id AND (c.reading_started_at IS NOT NULL OR c.completed_at IS NOT NULL)))",
-    )?;
+         WHERE {IN_LIBRARY}",
+    ))?;
     type Listed = (i64, String, bool, Option<String>, bool, i64, Option<i64>, bool);
     let rows: Vec<Listed> = statement
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get::<_, Option<i64>>(6)?.filter(|at| *at > 0), r.get(7)?)))?

@@ -133,6 +133,7 @@ pub fn run() {
                     start_telemetry(app, &core);
                     core.mal.spawn();
                     app.manage(core.clone());
+                    let opened = std::time::Instant::now();
                     std::thread::spawn(move || {
                         // Antes dos downloads: nada da obra que não pode aparecer volta a baixar.
                         if let Err(e) = extensions::sources::forget_blocked(&core, &core.db()) {
@@ -147,6 +148,12 @@ pub fn run() {
                         }
                         if let Err(e) = extensions::sources::prune_stale(&core, &core.db()) {
                             log::warn!("limpeza de obras antigas falhou: {e}");
+                        }
+                        // Por último, e depois de a janela abrir: capítulos novos das obras da biblioteca.
+                        std::thread::sleep(extensions::sources::LIBRARY_CHECK_DELAY.saturating_sub(opened.elapsed()));
+                        match extensions::sources::check_library(&core) {
+                            Ok(checked) => log::info!("verificação da biblioteca: {checked} obras consultadas"),
+                            Err(e) => log::warn!("verificação da biblioteca falhou: {e}"),
                         }
                     });
                     Ok(())
