@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.0] - 2026-11-29
+
+No Android, os menus e os filtros ocupam bem menos espaço da tela. O app do Windows não muda.
+
+### Melhorias
+
+- **Menus e filtros compactos no Android**, como no design aprovado: as ações do topo de Explorar, Repositórios, Notificações e Biblioteca viram ícones (o que não cabe vai para o **⋮**), e os filtros ficam numa linha só de chips que rola de lado, no lugar das caixas de seleção e dos botões empilhados. Um chip com seta abre as opções numa folha que sobe da borda. Na Biblioteca, a pesquisa abre pela lupa e a ordem, a exibição e os filtros ficam juntos na folha **Ordenar e filtrar**. Configurações vira uma lista de categorias, cada uma na própria tela, com a pesquisa no topo. No Windows nada muda.
+
 ## [0.13.0] - 2026-11-16
 
 O Prancha chega ao Android: a mesma biblioteca, o leitor, as fontes de leitura, o MyAnimeList e as atualizações, com uma interface de toque. O app do Windows não muda.
@@ -20,7 +28,6 @@ O Prancha chega ao Android: a mesma biblioteca, o leitor, as fontes de leitura, 
 
 ### Melhorias
 
-- **Menus e filtros compactos no Android**, como no design aprovado: as ações do topo de Explorar, Repositórios, Notificações e Biblioteca viram ícones (o que não cabe vai para o **⋮**), e os filtros ficam numa linha só de chips que rola de lado, no lugar das caixas de seleção e dos botões empilhados. Um chip com seta abre as opções numa folha que sobe da borda. Na Biblioteca, a pesquisa abre pela lupa e a ordem, a exibição e os filtros ficam juntos na folha **Ordenar e filtrar**. Configurações vira uma lista de categorias, cada uma na própria tela, com a pesquisa no topo. No Windows nada muda.
 - O código foi reorganizado em um monorepo: o aplicativo do Windows em `apps/desktop`, o núcleo em Rust em `crates/prancha-core` (sem depender do Tauri), os comandos do app em `crates/prancha-app` e o código da interface que não depende de tela em `packages/shared`. As verificações do GitHub geram também um APK de teste do Android, que fica nos artefatos da execução.
 
 ### Correções
