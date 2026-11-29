@@ -137,6 +137,30 @@ jobs:
             fi
           done
 
+      # Celulares com páginas de memória de 16 KB pedem bibliotecas nativas alinhadas a 16 KB; o Android 16 avisa no
+      # APK de depuração quando alguma não está. Por enquanto só mostra o resultado, sem barrar o build.
+      - name: Confere o alinhamento de 16 KB das bibliotecas nativas
+        run: |
+          apk=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          zipalign="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)zipalign"
+          libs=$(mktemp -d)
+          unzip -q -o "$apk" 'lib/*/*.so' -d "$libs"
+          for lib in "$libs"/lib/arm64-v8a/*.so "$libs"/lib/x86_64/*.so; do
+            aligns=$("$readelf" -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+            echo "${lib#"$libs"/}: LOAD $aligns"
+            for align in $aligns; do
+              if [ $((align)) -lt 16384 ]; then
+                echo "::warning::${lib#"$libs"/} não está alinhada a 16 KB (LOAD $align)."
+                break
+              fi
+            done
+          done
+          if ! "$zipalign" -c -P 16 4 "$apk"; then
+            "$zipalign" -c -P 16 -v 4 "$apk" | grep -i 'lib/' | grep -iv 'OK' || true
+            echo "::warning::As bibliotecas do APK não estão alinhadas a 16 KB dentro do arquivo."
+          fi
+
       - uses: actions/upload-artifact@v7
         with:
           name: prancha-android-debug

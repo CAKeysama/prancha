@@ -187,7 +187,7 @@ class MihonPlugin(private val activity: Activity) : Plugin(activity) {
         activity.startActivity(Intent(activity, VerifyActivity::class.java).putExtra(VerifyActivity.URL, args.url).putExtra(VerifyActivity.TICKET, ticket))
       }
       done.await()
-      JSObject().put("cleared", MihonExtensions.hasClearance(args.url))
+      JSObject().put("cleared", VerifyActivity.cleared(ticket))
     }
   }
 
@@ -483,5 +483,7 @@ object MihonExtensions {
     }
   }
 
-  fun hasClearance(url: String): Boolean = CookieManager.getInstance().getCookie(url).orEmpty().split(";").any { it.trim().startsWith("cf_clearance=") }
+  /** O cookie que o Cloudflare deixa quando a pessoa passa pela verificação, se o site tem um para [url]. */
+  fun clearance(url: String): String? =
+    CookieManager.getInstance().getCookie(url).orEmpty().split(";").map { it.trim() }.firstOrNull { it.startsWith("cf_clearance=") }
 }
