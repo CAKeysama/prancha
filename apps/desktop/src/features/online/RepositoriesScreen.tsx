@@ -13,7 +13,7 @@ import { formatDate } from "@prancha/shared/domain/progress";
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { Fact } from "./parts";
 import { sound } from "@prancha/shared/services/sound";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, useCompact } from "../../app/platform";
 
 function extensionCount(count: number): string {
   return `${count} ${count === 1 ? "extensão" : "extensões"}`;
@@ -328,6 +328,7 @@ function KeyChangeDialog({ repository, onClose, onDone }: { repository: Reposito
 
 export function RepositoriesScreen() {
   const toast = useToast();
+  const phone = useCompact();
   const { data: repositories, error, reload } = useLibraryData(() => api.repositories(), [], "repositories");
   /** O endereço com que o diálogo abre: vazio pelo botão do topo, preenchido por um recomendado. */
   const [adding, setAdding] = useState<string | null>(null);
@@ -389,16 +390,24 @@ export function RepositoriesScreen() {
       <PageHeader
         title="Repositórios"
         actions={
-          <>
-            {!!repositories?.length && (
-              <Button icon={RefreshCw} onClick={syncAll} loading={syncing.size > 0}>
-                Atualizar todos
+          phone ? (
+            // No celular, ícones: os dois botões com texto espremiam o título.
+            <>
+              {!!repositories?.length && <IconButton icon={RefreshCw} label="Atualizar todos" disabled={syncing.size > 0} onClick={syncAll} />}
+              <IconButton icon={Plus} label="Adicionar repositório" onClick={() => setAdding("")} />
+            </>
+          ) : (
+            <>
+              {!!repositories?.length && (
+                <Button icon={RefreshCw} onClick={syncAll} loading={syncing.size > 0}>
+                  Atualizar todos
+                </Button>
+              )}
+              <Button variant="primary" icon={Plus} onClick={() => setAdding("")}>
+                Adicionar
               </Button>
-            )}
-            <Button variant="primary" icon={Plus} onClick={() => setAdding("")}>
-              Adicionar
-            </Button>
-          </>
+            </>
+          )
         }
       />
       <div className="mx-auto max-w-4xl px-6 py-4 max-desk:px-4">

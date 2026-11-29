@@ -44,6 +44,8 @@ import { api } from "@prancha/shared/services/api";
 import { onComicOpened } from "@prancha/shared/services/events";
 
 function Screen({ route }: { route: Route }) {
+  // No celular a barra de topo divide espaço com quatro ícones: o nome curto, o mesmo da navegação inferior.
+  const compact = useCompact();
   switch (route.name) {
     case "home":
       return <HomeScreen />;
@@ -52,7 +54,7 @@ function Screen({ route }: { route: Route }) {
         <LibraryScreen
           key="library"
           preset={{
-            title: "Minha biblioteca",
+            title: compact ? "Biblioteca" : "Minha biblioteca",
             base: {},
             persistSort: true,
             emptyIcon: Library,
@@ -127,7 +129,7 @@ function Screen({ route }: { route: Route }) {
     case "notifications":
       return <NotificationsScreen />;
     case "settings":
-      return <SettingsScreen key={route.section ?? ""} section={route.section} />;
+      return <SettingsScreen key={route.section ?? ""} section={route.section} focus={route.focus} />;
     case "reader":
       return <ReaderScreen key={route.id} id={route.id} />;
     case "chapter":

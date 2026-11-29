@@ -18,7 +18,8 @@ export type Route =
   | { name: "repositories" }
   | { name: "plugins" }
   | { name: "notifications" }
-  | { name: "settings"; section?: string }
+  /** `focus`: a opção a destacar ao abrir (um resultado da pesquisa nas configurações). */
+  | { name: "settings"; section?: string; focus?: string }
   /** Só no celular: o destino "Mais" da navegação inferior. */
   | { name: "more" };
 

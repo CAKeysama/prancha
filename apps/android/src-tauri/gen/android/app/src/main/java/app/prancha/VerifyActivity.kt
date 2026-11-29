@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import eu.kanade.tachiyomi.network.CloudflareChallenges
 import eu.kanade.tachiyomi.network.NetworkHelper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -23,16 +24,23 @@ import java.util.concurrent.atomic.AtomicInteger
  * A tela do site para a pessoa passar pela verificação anti-robô, como a janela do Windows. Quem responde é a pessoa,
  * à mão: o Prancha não resolve por ninguém. O navegador é o do sistema, com o mesmo identificador e os mesmos cookies
  * que as extensões do Mihon usam, então a liberação vale para elas. A tela fecha sozinha quando o site libera.
+ *
+ * O endereço aberto é o do pedido que o Cloudflare barrou, com o identificador do navegador daquele pedido: a página
+ * inicial muitas vezes abre sem verificação nenhuma, e aí o site nunca entrega a liberação.
  */
 class VerifyActivity : Activity() {
   private lateinit var web: WebView
   private val poll = Handler(Looper.getMainLooper())
   private var url = ""
+  private var before: String? = null
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    url = intent.getStringExtra(URL).orEmpty()
+    val requested = intent.getStringExtra(URL).orEmpty()
+    val challenge = CloudflareChallenges.forAddress(requested)
+    url = challenge?.url ?: requested
+    before = MihonExtensions.clearance(url)
     val bar = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -51,7 +59,7 @@ class VerifyActivity : Activity() {
     web = WebView(this).apply {
       settings.javaScriptEnabled = true
       settings.domStorageEnabled = true
-      settings.userAgentString = NetworkHelper.USER_AGENT
+      settings.userAgentString = challenge?.userAgent ?: NetworkHelper.USER_AGENT
       webViewClient = WebViewClient()
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -66,7 +74,7 @@ class VerifyActivity : Activity() {
     poll.postDelayed(object : Runnable {
       override fun run() {
         if (isFinishing) return
-        if (MihonExtensions.hasClearance(url)) {
+        if (released()) {
           finish()
         } else {
           poll.postDelayed(this, 500)
@@ -75,12 +83,17 @@ class VerifyActivity : Activity() {
     }, 500)
   }
 
+  /** Um cookie de liberação novo: o de antes pode ter vencido, e o site seguiria barrando com ele. */
+  private fun released(): Boolean = MihonExtensions.clearance(url)?.let { it != before } ?: false
+
   override fun onDestroy() {
     poll.removeCallbacksAndMessages(null)
     CookieManager.getInstance().flush()
+    val ticket = intent.getIntExtra(TICKET, -1)
+    outcomes[ticket] = released()
     web.destroy()
     super.onDestroy()
-    waiting.remove(intent.getIntExtra(TICKET, -1))?.countDown()
+    waiting.remove(ticket)?.countDown()
   }
 
   companion object {
@@ -88,8 +101,12 @@ class VerifyActivity : Activity() {
     const val TICKET = "ticket"
     private val next = AtomicInteger()
     private val waiting = ConcurrentHashMap<Int, CountDownLatch>()
+    private val outcomes = ConcurrentHashMap<Int, Boolean>()
 
     /** Quem abriu a tela espera neste trinco, que solta quando ela fecha. */
     fun waitFor(done: CountDownLatch): Int = next.incrementAndGet().also { waiting[it] = done }
+
+    /** Se o site entregou uma liberação nova enquanto a tela estava aberta. */
+    fun cleared(ticket: Int): Boolean = outcomes.remove(ticket) ?: false
   }
 }
