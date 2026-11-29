@@ -15,7 +15,8 @@ import { api, errorMessage } from "@prancha/shared/services/api";
 import { onComponentProgress } from "@prancha/shared/services/events";
 import { Fact } from "./parts";
 import { sound } from "@prancha/shared/services/sound";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, useCompact } from "../../app/platform";
+import { Chip, ChipRow, SearchBar, SelectChip } from "../../components/Compact";
 
 const CATALOG_PAGE = 100;
 
@@ -140,6 +141,7 @@ function catalogState(item: CatalogItem): string | null {
 
 function Catalog({ onChanged }: { onChanged: () => void }) {
   const nav = useNav();
+  const phone = useCompact();
   const [text, setText] = useState("");
   const [language, setLanguage] = useState("");
   const [sort, setSort] = useState<"name" | "repository">("name");
@@ -158,24 +160,42 @@ function Catalog({ onChanged }: { onChanged: () => void }) {
   }
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <div className="relative min-w-48 flex-1">
-          <TextField label="Pesquisar extensões" type="search" value={text} onChange={(e) => setText(e.target.value)} />
-          <Search size={14} className="pointer-events-none absolute top-8 right-2.5 text-muted" aria-hidden />
+      {phone ? (
+        <div className="mb-2">
+          <SearchBar label="Pesquisar extensões" value={text} onChange={setText} />
+          <ChipRow label="Filtros" className="mt-2">
+            <SelectChip label="Idioma" value={language} onChange={setLanguage} options={[{ value: "", label: "Todos os idiomas" }, ...(languages.data ?? []).map((code) => ({ value: code, label: languageName(code) }))]} />
+            <SelectChip
+              label="Ordenar por"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: "name", label: "Por nome" },
+                { value: "repository", label: "Por repositório" },
+              ]}
+            />
+          </ChipRow>
         </div>
-        <Select label="Idioma" value={language} onChange={(e) => setLanguage(e.target.value)} className="w-44">
-          <option value="">Todos</option>
-          {languages.data?.map((code) => (
-            <option key={code} value={code}>
-              {languageName(code)}
-            </option>
-          ))}
-        </Select>
-        <Select label="Ordenar por" value={sort} onChange={(e) => setSort(e.target.value as "name" | "repository")} className="w-44">
-          <option value="name">Nome</option>
-          <option value="repository">Repositório</option>
-        </Select>
-      </div>
+      ) : (
+        <div className="mb-3 flex flex-wrap items-end gap-3">
+          <div className="relative min-w-48 flex-1">
+            <TextField label="Pesquisar extensões" type="search" value={text} onChange={(e) => setText(e.target.value)} />
+            <Search size={14} className="pointer-events-none absolute top-8 right-2.5 text-muted" aria-hidden />
+          </div>
+          <Select label="Idioma" value={language} onChange={(e) => setLanguage(e.target.value)} className="w-44">
+            <option value="">Todos</option>
+            {languages.data?.map((code) => (
+              <option key={code} value={code}>
+                {languageName(code)}
+              </option>
+            ))}
+          </Select>
+          <Select label="Ordenar por" value={sort} onChange={(e) => setSort(e.target.value as "name" | "repository")} className="w-44">
+            <option value="name">Nome</option>
+            <option value="repository">Repositório</option>
+          </Select>
+        </div>
+      )}
       {error && !items && <ErrorState title="Não foi possível abrir o catálogo" message={error} />}
       {!error && !items && <Spinner label="Carregando…" />}
       {items?.length === 0 && <EmptyState icon={Search} title="Nenhuma extensão encontrada" />}
@@ -349,7 +369,13 @@ function Installed({ version, onChanged, onBrowse }: { version: number; onChange
   );
 }
 
+const TABS: Array<{ value: "installed" | "catalog"; label: string }> = [
+  { value: "installed", label: "Instaladas" },
+  { value: "catalog", label: "Disponíveis" },
+];
+
 export function ExtensionsScreen() {
+  const phone = useCompact();
   const [tab, setTab] = useState<"installed" | "catalog">("installed");
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
@@ -357,19 +383,18 @@ export function ExtensionsScreen() {
     <div className="h-full overflow-y-auto">
       <PageHeader
         title="Extensões"
-        actions={
-          <Segmented
-            label="Mostrar"
-            hideLabel
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "installed", label: "Instaladas" },
-              { value: "catalog", label: "Disponíveis" },
-            ]}
-          />
-        }
-      />
+        actions={phone ? undefined : <Segmented label="Mostrar" hideLabel value={tab} onChange={setTab} options={TABS} />}
+      >
+        {phone && (
+          <ChipRow label="Mostrar">
+            {TABS.map((o) => (
+              <Chip key={o.value} selected={tab === o.value} onClick={() => setTab(o.value)}>
+                {o.label}
+              </Chip>
+            ))}
+          </ChipRow>
+        )}
+      </PageHeader>
       <div className="mx-auto max-w-4xl px-6 py-4 max-desk:px-4">{tab === "installed" ? <Installed version={version} onChanged={bump} onBrowse={() => setTab("catalog")} /> : <Catalog onChanged={bump} />}</div>
     </div>
   );

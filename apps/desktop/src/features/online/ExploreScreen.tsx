@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Bell, Compass, RefreshCw, Search, X } from "lucide-react";
+import { Bell, Compass, Puzzle, RefreshCw, Search, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { EmptyState, ErrorState, Spinner } from "../../components/Feedback";
 import { Segmented, Select } from "../../components/Form";
@@ -13,7 +13,8 @@ import { ApiError, api, errorMessage } from "@prancha/shared/services/api";
 import { setData } from "@prancha/shared/services/query-cache";
 import { STEP, ensure, exploreVersion, keyOf, moreTitles, refreshAll, retry, sectionOf, setTitlesShown, showMore, subscribeExplore, titlesShownFor, type Mode, type Search as ExploreSearch, type Section } from "./explore-store";
 import { GridSkeleton, OnlineCover, SeriesGrid, SourceTrouble } from "./parts";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, useCompact } from "../../app/platform";
+import { Chip, ChipDivider, ChipRow, SearchBar, SelectChip } from "../../components/Compact";
 
 const HISTORY_KEY = "online.searchHistory";
 
@@ -27,8 +28,15 @@ export function searchAcrossSources(title: string) {
 
 const placeholder = (source: SourceSummary): Section => ({ source, status: "loading", results: [], page: 1, hasMore: false, unverified: 0, loadingMore: false, shown: STEP, error: null, protected: false, refreshing: false, refreshError: null, updatedAt: 0 });
 
+const MODE_OPTIONS: Array<{ value: Mode; label: string }> = [
+  { value: "popular", label: "Populares" },
+  { value: "latest", label: "Recentes" },
+  { value: "following", label: "Acompanhando" },
+];
+
 export function ExploreScreen() {
   const nav = useNav();
+  const phone = useCompact();
   const { data: sources, error: sourcesError, reload: reloadSources } = useLibraryData(() => api.sources(), [], "sources");
   const [mode, setMode] = useState<Mode>(memory.mode);
   const [draft, setDraft] = useState(memory.query);
@@ -176,104 +184,160 @@ export function ExploreScreen() {
   const staleIn = sections.filter((section) => section.status === "ready" && section.refreshError);
   const finished = byTitle ? (failed.length > 0 ? `${sections.length - failed.length} de ${sections.length} fontes responderam` : `${sections.length} fontes consultadas`) : undefined;
 
-  return (
-    <div ref={scrollRef} className="h-full overflow-y-auto">
-      <PageHeader
-        title="Explorar"
-        subtitle={searching > 0 ? `Consultando ${searching} de ${sections.length} ${sections.length === 1 ? "fonte" : "fontes"}…` : refreshing > 0 ? "Atualizando…" : finished}
-        actions={
-          sources.length > 0 ? (
-            <>
-              {!showingFollowing && selected.length > 0 && (
-                <IconButton icon={RefreshCw} label="Atualizar" variant="secondary" size="sm" tooltipDelay={TOOLTIP_DELAY_MS} disabled={searching + refreshing > 0} onClick={() => refreshAll(search, selected)} />
-              )}
-              {!query && (
-                <Segmented
-                  label="Mostrar"
-                  hideLabel
-                  value={mode}
-                  onChange={setMode}
-                  options={[
-                    { value: "popular", label: "Populares" },
-                    { value: "latest", label: "Recentes" },
-                    { value: "following", label: "Acompanhando" },
-                  ]}
+  const deskHeader = (
+    <PageHeader
+      title="Explorar"
+      subtitle={searching > 0 ? `Consultando ${searching} de ${sections.length} ${sections.length === 1 ? "fonte" : "fontes"}…` : refreshing > 0 ? "Atualizando…" : finished}
+      actions={
+        sources.length > 0 ? (
+          <>
+            {!showingFollowing && selected.length > 0 && (
+              <IconButton icon={RefreshCw} label="Atualizar" variant="secondary" size="sm" tooltipDelay={TOOLTIP_DELAY_MS} disabled={searching + refreshing > 0} onClick={() => refreshAll(search, selected)} />
+            )}
+            {!query && (
+              <Segmented
+                label="Mostrar"
+                hideLabel
+                value={mode}
+                onChange={setMode}
+                options={MODE_OPTIONS}
+              />
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {sources.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <form
+            role="search"
+            className="relative min-w-52 flex-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit(draft);
+            }}
+          >
+            <Search size={14} className="pointer-events-none absolute top-2 left-2.5 text-muted" aria-hidden />
+            <input
+              ref={searchBox}
+              type="search"
+              aria-label="Pesquisar nas fontes"
+              placeholder="Pesquisar nas fontes"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              className="h-8 w-full rounded-md border border-border-control bg-bg pr-8 pl-8 text-base placeholder:text-muted focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
+            />
+            {draft && <IconButton icon={X} label="Limpar pesquisa" variant="ghost" size="sm" className="absolute top-0.5 right-0.5" onClick={() => submit("")} />}
+          </form>
+          {sources.length > 1 && (
+            <Select label="Fonte" hideLabel value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="w-44">
+              <option value="">Todas as fontes</option>
+              {sources.map((source) => (
+                <option key={keyOf(source)} value={keyOf(source)}>
+                  {languages.length > 1 ? `${source.name} · ${languageName(source.language)}` : source.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          {languages.length > 1 && (
+            <Select label="Idioma" hideLabel value={language} onChange={(e) => setLanguage(e.target.value)} className="w-44">
+              <option value="">Todos os idiomas</option>
+              {languages.map((code) => (
+                <option key={code} value={code}>
+                  {languageName(code)}
+                </option>
+              ))}
+            </Select>
+          )}
+          {kinds.length > 1 && (
+            <Select label="Tipo" hideLabel value={kind} onChange={(e) => setKind(e.target.value)} className="w-44">
+              <option value="">Todos os tipos</option>
+              {kinds.map((name) => (
+                <option key={name} value={name}>
+                  {KIND_LABELS[name] ?? name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+      )}
+      {focused && !draft && history.length > 0 && (
+        // O clique não pode tirar o foco antes de chegar ao botão.
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" onMouseDown={(e) => e.preventDefault()}>
+          {history.map((item) => (
+            <button key={item} type="button" onClick={() => submit(item)} className="rounded-full border border-border px-2 text-sm hover:bg-hover">
+              {item}
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={() => saveHistory([])}>
+            Limpar
+          </Button>
+        </div>
+      )}
+    </PageHeader>
+  );
+
+  // No celular: ícones na barra de topo, a pesquisa em pílula e uma linha só de chips (o que mostrar | filtros).
+  const phoneHeader = (
+    <PageHeader
+      title="Explorar"
+      subtitle={showingFollowing ? (checkingNew ? "Procurando capítulos novos…" : undefined) : searching > 0 ? `Consultando ${searching} de ${sections.length} ${sections.length === 1 ? "fonte" : "fontes"}…` : refreshing > 0 ? "Atualizando…" : finished}
+      actions={
+        <>
+          {showingFollowing && Boolean(following?.length) && <IconButton icon={RefreshCw} label="Procurar capítulos novos" disabled={checkingNew} onClick={() => void checkNew()} />}
+          {!showingFollowing && selected.length > 0 && <IconButton icon={RefreshCw} label="Atualizar" disabled={searching + refreshing > 0} onClick={() => refreshAll(search, selected)} />}
+          <IconButton icon={Puzzle} label="Extensões" onClick={() => nav.navigate({ name: "extensions" }, { push: true })} />
+        </>
+      }
+    >
+      {sources.length > 0 && (
+        <>
+          <SearchBar label="Pesquisar nas fontes" value={draft} onChange={setDraft} onSubmit={submit} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} inputRef={searchBox} />
+          {focused && !draft && history.length > 0 ? (
+            // O toque não pode tirar o foco da pesquisa antes de chegar ao chip.
+            <div onMouseDown={(e) => e.preventDefault()}>
+              <ChipRow label="Pesquisas recentes" className="mt-2">
+                {history.map((item) => (
+                  <Chip key={item} onClick={() => submit(item)}>
+                    {item}
+                  </Chip>
+                ))}
+                <Chip icon={X} onClick={() => saveHistory([])}>
+                  Limpar
+                </Chip>
+              </ChipRow>
+            </div>
+          ) : (
+            <ChipRow label="Mostrar e filtrar" className="mt-2">
+              {!query &&
+                MODE_OPTIONS.map((o) => (
+                  <Chip key={o.value} selected={mode === o.value} onClick={() => setMode(o.value)}>
+                    {o.label}
+                  </Chip>
+                ))}
+              {!query && !showingFollowing && (sources.length > 1 || languages.length > 1 || kinds.length > 1) && <ChipDivider />}
+              {!showingFollowing && sources.length > 1 && (
+                <SelectChip
+                  label="Fonte"
+                  value={sourceFilter}
+                  onChange={setSourceFilter}
+                  options={[{ value: "", label: "Todas as fontes" }, ...sources.map((source) => ({ value: keyOf(source), label: languages.length > 1 ? `${source.name} · ${languageName(source.language)}` : source.name }))]}
                 />
               )}
-            </>
-          ) : undefined
-        }
-      >
-        {sources.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <form
-              role="search"
-              className="relative min-w-52 flex-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit(draft);
-              }}
-            >
-              <Search size={14} className="pointer-events-none absolute top-2 left-2.5 text-muted" aria-hidden />
-              <input
-                ref={searchBox}
-                type="search"
-                aria-label="Pesquisar nas fontes"
-                placeholder="Pesquisar nas fontes"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                className="h-8 w-full rounded-md border border-border-control bg-bg pr-8 pl-8 text-base placeholder:text-muted focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
-              />
-              {draft && <IconButton icon={X} label="Limpar pesquisa" variant="ghost" size="sm" className="absolute top-0.5 right-0.5" onClick={() => submit("")} />}
-            </form>
-            {sources.length > 1 && (
-              <Select label="Fonte" hideLabel value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="w-44">
-                <option value="">Todas as fontes</option>
-                {sources.map((source) => (
-                  <option key={keyOf(source)} value={keyOf(source)}>
-                    {languages.length > 1 ? `${source.name} · ${languageName(source.language)}` : source.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {languages.length > 1 && (
-              <Select label="Idioma" hideLabel value={language} onChange={(e) => setLanguage(e.target.value)} className="w-44">
-                <option value="">Todos os idiomas</option>
-                {languages.map((code) => (
-                  <option key={code} value={code}>
-                    {languageName(code)}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {kinds.length > 1 && (
-              <Select label="Tipo" hideLabel value={kind} onChange={(e) => setKind(e.target.value)} className="w-44">
-                <option value="">Todos os tipos</option>
-                {kinds.map((name) => (
-                  <option key={name} value={name}>
-                    {KIND_LABELS[name] ?? name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </div>
-        )}
-        {focused && !draft && history.length > 0 && (
-          // O clique não pode tirar o foco antes de chegar ao botão.
-          <div className="mt-2 flex flex-wrap items-center gap-1.5" onMouseDown={(e) => e.preventDefault()}>
-            {history.map((item) => (
-              <button key={item} type="button" onClick={() => submit(item)} className="rounded-full border border-border px-2 text-sm hover:bg-hover">
-                {item}
-              </button>
-            ))}
-            <Button variant="ghost" size="sm" onClick={() => saveHistory([])}>
-              Limpar
-            </Button>
-          </div>
-        )}
-      </PageHeader>
+              {!showingFollowing && languages.length > 1 && <SelectChip label="Idioma" value={language} onChange={setLanguage} options={[{ value: "", label: "Todos os idiomas" }, ...languages.map((code) => ({ value: code, label: languageName(code) }))]} />}
+              {!showingFollowing && kinds.length > 1 && <SelectChip label="Tipo" value={kind} onChange={setKind} options={[{ value: "", label: "Todos os tipos" }, ...kinds.map((name) => ({ value: name, label: KIND_LABELS[name] ?? name }))]} />}
+            </ChipRow>
+          )}
+        </>
+      )}
+    </PageHeader>
+  );
+
+  return (
+    <div ref={scrollRef} className="h-full overflow-y-auto">
+      {phone ? phoneHeader : deskHeader}
       <div className="px-6 py-4 max-desk:px-4">
         {sources.length === 0 && (
           <EmptyState icon={Compass} title="Nenhuma fonte instalada" actions={<Button onClick={() => nav.navigate({ name: "extensions" }, { push: IS_ANDROID })}>Abrir extensões</Button>}>
@@ -288,7 +352,7 @@ export function ExploreScreen() {
                 Use “Acompanhar” na página de uma obra para vê-la aqui, mesmo sem baixar nada.
               </EmptyState>
             )}
-            {following && following.length > 0 && (
+            {following && following.length > 0 && !phone && (
               <div className="mb-3 flex items-center justify-end gap-2">
                 {checkingNew && <Spinner size={14} label="Procurando capítulos novos…" />}
                 <IconButton icon={RefreshCw} label="Procurar capítulos novos" variant="secondary" size="sm" tooltipDelay={TOOLTIP_DELAY_MS} disabled={checkingNew} onClick={() => void checkNew()} />

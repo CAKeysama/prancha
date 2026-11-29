@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
 import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "./cn";
@@ -13,6 +14,8 @@ export type MenuEntry =
       danger?: boolean;
       disabled?: boolean;
       hint?: string;
+      /** Escolha atual num grupo de opções exclusivas (vira `menuitemradio`, com a marca de seleção). */
+      checked?: boolean;
     }
   | { kind: "separator" };
 
@@ -85,7 +88,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
     // Na folha do celular, o fundo escurecido fecha o menu; o foco não vai para o primeiro item, para ele não
     // aparecer destacado.
     if (sheet) return;
-    const first = menuEl.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])');
+    const first = menuEl.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])');
     first?.focus();
     const onDown = (e: MouseEvent) => {
       if (!menuEl.current?.contains(e.target as Node) && !triggerNode?.contains(e.target as Node)) close(false);
@@ -100,7 +103,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
   }, [open, close, triggerNode, sheet]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const nodes = Array.from(menuEl.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? []);
+    const nodes = Array.from(menuEl.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? []);
     const idx = nodes.indexOf(document.activeElement as HTMLElement);
     const focus = (i: number) => nodes[(i + nodes.length) % nodes.length]?.focus();
     if (e.key === "ArrowDown") focus(idx + 1);
@@ -146,7 +149,8 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
                   <button
                     key={item.label}
                     type="button"
-                    role="menuitem"
+                    role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                    aria-checked={item.checked}
                     aria-disabled={item.disabled || undefined}
                     tabIndex={-1}
                     onClick={() => {
@@ -163,6 +167,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
                     {item.icon && <item.icon size={20} aria-hidden className={item.danger ? "" : "text-muted"} />}
                     <span className="flex-1 truncate">{item.label}</span>
                     {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
+                    {item.checked && <Check size={20} aria-hidden className="shrink-0 text-accent-fg" />}
                   </button>
                 ),
               )}
@@ -195,7 +200,8 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
                 <button
                   key={item.label}
                   type="button"
-                  role="menuitem"
+                  role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                  aria-checked={item.checked}
                   aria-disabled={item.disabled || undefined}
                   tabIndex={-1}
                   onClick={() => {
@@ -213,6 +219,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
                   {item.icon && <item.icon size={16} aria-hidden className={item.danger ? "" : "text-muted"} />}
                   <span className="flex-1 truncate">{item.label}</span>
                   {item.hint && <span className="text-xs text-muted">{item.hint}</span>}
+                  {item.checked && <Check size={16} aria-hidden className="shrink-0 text-accent-fg" />}
                 </button>
               ),
             )}

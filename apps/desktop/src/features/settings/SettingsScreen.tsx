@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bell, BookOpen, Info, Link2, Palette, Settings2, ShieldCheck, Volume2, type LucideIcon } from "lucide-react";
 import { BellRing, ChartColumn, ChartNoAxesColumn, ChevronRight, ExternalLink, FolderOpen, HardDrive, ImageMinus, MessageSquarePlus, RefreshCw, RotateCcw, ScanSearch, Scale, Search, SearchX, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
@@ -26,7 +27,8 @@ import type { AppInfo, SortKey, StorageInfo } from "@prancha/shared/domain/types
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { onCoversProgress } from "@prancha/shared/services/events";
 import { useSettings } from "../../app/settings-context";
-import { DEVICE, IS_ANDROID } from "../../app/platform";
+import { DEVICE, IS_ANDROID, useCompact } from "../../app/platform";
+import { SearchBar } from "../../components/Compact";
 import { useNav } from "../../app/navigation";
 import { useOnboarding } from "../onboarding/onboarding-context";
 import { GithubReleaseButton, ReleaseNotes } from "../updates/UpdateDialogs";
@@ -51,10 +53,14 @@ function Anchor({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+/** No celular, o título da categoria já está na barra de topo: a seção com o mesmo nome não o repete na tela. */
+const PageTitle = createContext<string | null>(null);
+
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+  const repeated = useContext(PageTitle) === title;
   return (
-    <section aria-labelledby={`settings-${id}-title`} className="py-6">
-      <h2 id={`settings-${id}-title`} className="text-lg font-semibold">
+    <section aria-labelledby={`settings-${id}-title`} className={repeated ? "pt-2 pb-6" : "py-6"}>
+      <h2 id={`settings-${id}-title`} className={repeated ? "sr-only" : "text-lg font-semibold"}>
         {title}
       </h2>
       {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
@@ -784,7 +790,40 @@ function PrivacySection() {
 const ANDROID_HIDDEN = new Set(["roda", "atalhos", "pasta"]);
 const shown = (e: SettingEntry) => !IS_ANDROID || !ANDROID_HIDDEN.has(e.id);
 
-export function SettingsScreen({ section }: { section?: string } = {}) {
+const CATEGORY_ICONS: Partial<Record<SettingsCategory, LucideIcon>> = {
+  aparencia: Palette,
+  leitura: BookOpen,
+  biblioteca: FolderOpen,
+  notificacoes: Bell,
+  sons: Volume2,
+  armazenamento: HardDrive,
+  atualizacoes: RefreshCw,
+  integracoes: Link2,
+  privacidade: ShieldCheck,
+  geral: Info,
+};
+
+const THEME_LABELS: Record<Settings["appearance.theme"], string> = { dark: "Escuro", light: "Claro", system: "Seguir o sistema" };
+const FONT_LABELS: Record<Settings["appearance.font"], string> = { hanken: "Hanken Grotesk", atkinson: "Atkinson Hyperlegible", plex: "IBM Plex Sans", system: "Fonte do sistema" };
+
+/** A linha de baixo de cada categoria na lista do celular: o que está escolhido, ou o que há lá dentro. */
+function categorySummaries(settings: Settings, appInfo: AppInfo | null): Partial<Record<SettingsCategory, string>> {
+  return {
+    aparencia: `${THEME_LABELS[settings["appearance.theme"]]} · ${FONT_LABELS[settings["appearance.font"]]}`,
+    leitura: `${MODE_LABELS[settings["reader.mode"]]} · ${settings["reader.direction"] === "rtl" ? "Direita → esquerda" : "Esquerda → direita"}`,
+    biblioteca: "Duplicados · ordenação · verificar arquivos",
+    notificacoes: "Capítulos novos, downloads e avisos",
+    sons: "Sons da interface e volume",
+    armazenamento: "Espaço usado e caches",
+    atualizacoes: appInfo ? `Versão ${appInfo.version}` : "Versão instalada e novidades",
+    integracoes: "MyAnimeList",
+    privacidade: "Estatísticas de uso",
+    geral: "Configuração inicial · sugestões · licenças",
+  };
+}
+
+export function SettingsScreen({ section, focus }: { section?: string; focus?: string } = {}) {
+  const phone = useCompact();
   const { settings, effectiveTheme } = useSettings();
   const save = useSave();
   const toast = useToast();
@@ -797,7 +836,7 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
   const [verifying, setVerifying] = useState(false);
   const [category, setCategory] = useState<SettingsCategory>(() => SETTINGS_CATEGORIES.find((c) => c.id === section)?.id ?? "aparencia");
   const [query, setQuery] = useState("");
-  const [target, setTarget] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(focus ?? null);
   const scroller = useRef<HTMLDivElement>(null);
   const results = useMemo(() => searchSettings(query).filter(shown), [query]);
   const searching = query.trim().length > 0;
@@ -831,7 +870,11 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
   const choose = (entry: SettingEntry) => {
     setQuery("");
     if (entry.place === "plugins") {
-      nav.navigate({ name: "plugins" });
+      nav.navigate({ name: "plugins" }, { push: phone });
+      return;
+    }
+    if (phone) {
+      nav.navigate({ name: "settings", section: entry.place, focus: entry.id }, { push: true });
       return;
     }
     setCategory(entry.place);
@@ -849,6 +892,334 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
       setVerifying(false);
     }
   };
+
+  const content = (
+    <Highlight.Provider value={target}>
+      {category === "aparencia" && (
+        <Section id="aparencia" title="Aparência">
+          <SegmentedRow
+            id="tema"
+            label="Tema"
+            description={settings["appearance.theme"] === "system" ? `Seguindo o sistema (agora: ${effectiveTheme === "dark" ? "escuro" : "claro"}).` : undefined}
+            value={settings["appearance.theme"]}
+            onChange={(v) => save("appearance.theme", v)}
+            options={[
+              { value: "dark", label: "Escuro" },
+              { value: "light", label: "Claro" },
+              { value: "system", label: "Seguir o sistema" },
+            ]}
+          />
+          <Anchor id="fonte">
+            <p className="font-medium">Fonte da interface</p>
+            <p className="text-sm text-muted">As páginas das obras não mudam.</p>
+            <div className="mt-2 max-w-xl">
+              <FontChoice value={settings["appearance.font"]} onChange={(v) => save("appearance.font", v)} />
+            </div>
+          </Anchor>
+          <SegmentedRow
+            id="densidade"
+            label="Densidade da biblioteca"
+            value={settings["appearance.density"]}
+            onChange={(v) => save("appearance.density", v)}
+            options={[
+              { value: "comfortable", label: "Confortável" },
+              { value: "compact", label: "Compacta" },
+            ]}
+          />
+          <SegmentedRow
+            id="visualizacao"
+            label="Visualização da biblioteca"
+            value={settings["library.view"]}
+            onChange={(v) => save("library.view", v)}
+            options={[
+              { value: "grid", label: "Grade" },
+              { value: "list", label: "Lista" },
+            ]}
+          />
+          <SegmentedRow
+            id="miniaturas"
+            label="Tamanho das miniaturas"
+            value={settings["appearance.thumbSize"]}
+            onChange={(v) => save("appearance.thumbSize", v)}
+            options={[
+              { value: "small", label: "Pequeno" },
+              { value: "medium", label: "Médio" },
+              { value: "large", label: "Grande" },
+            ]}
+          />
+        </Section>
+      )}
+
+      {category === "leitura" && (
+        <Section id="leitura" title="Leitura">
+          <SettingRow id="modo" label="Modo de página">
+            <Select label="Modo de página" hideLabel value={settings["reader.mode"]} onChange={(e) => save("reader.mode", e.target.value as Settings["reader.mode"])} className="w-48">
+              {(["single", "double", "vertical", "webtoon"] as const).map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABELS[m]}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+          <SegmentedRow
+            id="direcao"
+            label="Direção de leitura"
+            description="Direita para a esquerda é o padrão de mangás."
+            value={settings["reader.direction"]}
+            onChange={(v) => save("reader.direction", v)}
+            options={[
+              { value: "ltr", label: "Esquerda → direita" },
+              { value: "rtl", label: "Direita → esquerda" },
+            ]}
+          />
+          <SettingRow id="ajuste" label="Ajuste padrão da imagem">
+            <Select label="Ajuste padrão da imagem" hideLabel value={settings["reader.fit"]} onChange={(e) => save("reader.fit", e.target.value as Settings["reader.fit"])} className="w-48">
+              {(["page", "width", "height"] as const).map((f) => (
+                <option key={f} value={f}>
+                  {FIT_LABELS[f]}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+          <Anchor id="capa-sozinha">
+            <Switch
+              label="Capa sozinha na página dupla"
+              description="Alinha os pares como no impresso."
+              checked={settings["reader.coverAlone"]}
+              onChange={(v) => save("reader.coverAlone", v)}
+            />
+          </Anchor>
+          {!IS_ANDROID && (
+            <SegmentedRow
+              id="roda"
+              label="Roda do mouse"
+              description="Em página única ou dupla, ao chegar ao fim da página."
+              value={settings["reader.wheel"]}
+              onChange={(v) => save("reader.wheel", v)}
+              options={[
+                { value: "page", label: "Vira a página" },
+                { value: "scroll", label: "Só rola" },
+              ]}
+            />
+          )}
+          <SegmentedRow
+            id="fim"
+            label="Ao avançar depois da última página"
+            value={settings["reader.end"]}
+            onChange={(v) => save("reader.end", v)}
+            options={[
+              { value: "stay", label: "Permanecer no leitor" },
+              { value: "library", label: "Voltar à biblioteca" },
+            ]}
+          />
+          <SegmentedRow
+            id="controles"
+            label="Controles do leitor"
+            description={IS_ANDROID ? "Ocultos, voltam com um toque no meio da página." : "Ocultos, voltam ao mover o mouse."}
+            value={settings["reader.controls"]}
+            onChange={(v) => save("reader.controls", v)}
+            options={[
+              { value: "autohide", label: "Ocultar sozinhos" },
+              { value: "always", label: "Sempre visíveis" },
+            ]}
+          />
+          {!IS_ANDROID && (
+            <Anchor id="atalhos">
+              <ShortcutEditor />
+            </Anchor>
+          )}
+        </Section>
+      )}
+
+      {category === "biblioteca" && (
+        <Section id="biblioteca" title="Biblioteca">
+          <SettingRow id="duplicados" label="Arquivos duplicados" description="Duplicatas são identificadas pelo conteúdo, não pelo nome do arquivo.">
+            <Select label="Arquivos duplicados" hideLabel value={settings["library.duplicates"]} onChange={(e) => save("library.duplicates", e.target.value as Settings["library.duplicates"])} className="w-56">
+              <option value="skip">Ignorar e avisar</option>
+              <option value="allow">Importar mesmo assim</option>
+            </Select>
+          </SettingRow>
+          <SettingRow id="ordenacao" label="Ordenação padrão da biblioteca">
+            <div className="flex gap-2">
+              <Select label="Ordenação padrão" hideLabel value={settings["library.sort"]} onChange={(e) => save("library.sort", e.target.value as SortKey)} className="w-44">
+                <option value="title">Título</option>
+                <option value="added">Data de adição</option>
+                <option value="opened">Último acesso</option>
+                <option value="progress">Progresso</option>
+              </Select>
+              <Select label="Direção da ordenação" hideLabel value={settings["library.sortDesc"] ? "desc" : "asc"} onChange={(e) => save("library.sortDesc", e.target.value === "desc")} className="w-36">
+                <option value="asc">Crescente</option>
+                <option value="desc">Decrescente</option>
+              </Select>
+            </div>
+          </SettingRow>
+          <SettingRow id="verificar" label="Verificar arquivos" description="Procura HQs cujos arquivos foram movidos ou excluídos e marca-as como ausentes.">
+            <Button icon={ScanSearch} loading={verifying} onClick={() => void verify()}>
+              Verificar agora
+            </Button>
+          </SettingRow>
+          <SettingRow id="capas" label="Atualizar capas" description="Recria todas as miniaturas a partir dos arquivos originais.">
+            <Button
+              icon={RefreshCw}
+              onClick={() =>
+                void api
+                  .regenerateCovers()
+                  .then(() => toast.info("Recriando capas em segundo plano"))
+                  .catch((e) => toast.error("Não foi possível recriar as capas", errorMessage(e)))
+              }
+            >
+              Recriar capas
+            </Button>
+          </SettingRow>
+        </Section>
+      )}
+
+      {category === "notificacoes" && <NotificationsSection />}
+
+      {category === "sons" && <SoundsSection />}
+
+      {category === "armazenamento" && <StorageSection />}
+
+      {category === "atualizacoes" && <UpdatesSection />}
+
+      {category === "integracoes" && (
+        <Section id="integracoes" title="Integrações" description="Contas de outros serviços ligadas ao Prancha. Nada é consultado nem enviado antes de você conectar.">
+          <MalSettings anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
+        </Section>
+      )}
+
+      {category === "privacidade" && <PrivacySection />}
+
+      {category === "geral" && (
+        <Section id="geral" title="Geral">
+          <SettingRow id="idioma" label="Idioma">
+            <span className="text-base">Português (Brasil)</span>
+          </SettingRow>
+          <SettingRow id="configuracao-inicial" label="Configuração inicial" description="Tema, fonte, sons e leitura, passo a passo. O que já está escolhido continua.">
+            <Button
+              icon={Sparkles}
+              onClick={() => {
+                onboarding.restart();
+                nav.navigate({ name: "home" });
+              }}
+            >
+              Refazer
+            </Button>
+          </SettingRow>
+          <SettingRow id="sugerir" label="Sugerir uma melhoria" description="Abre no GitHub já preenchida. Precisa de uma conta, e a sugestão fica pública.">
+            <Button icon={MessageSquarePlus} onClick={() => setSuggesting(true)}>
+              Escrever sugestão
+            </Button>
+          </SettingRow>
+          <SettingRow
+            id="visao-geral"
+            label="Visão geral do projeto"
+            description="Versões, downloads e verificações do projeto, com dados públicos do GitHub. Abre no navegador; nada do seu uso é enviado."
+          >
+            <Button
+              icon={ChartColumn}
+              onClick={() => void api.openProjectOverview().catch((e) => toast.error("Não foi possível abrir o navegador", errorMessage(e)))}
+            >
+              Ver visão geral
+            </Button>
+          </SettingRow>
+          <SettingRow id="licencas" label="Licenças de terceiros">
+            <Button icon={Scale} onClick={() => setLicensesOpen(true)}>
+              Ver licenças
+            </Button>
+          </SettingRow>
+          <Anchor id="sobre">
+            <div className="rounded-md border border-border bg-surface p-4">
+              <p className="flex items-center gap-2 font-semibold">
+                <HardDrive size={16} aria-hidden /> Sobre o {APP_NAME}
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                {APP_DESCRIPTION}. Funciona no seu computador, sem conta. Usa a internet para procurar atualizações e, só se você ligar, para as Fontes de leitura, a telemetria e o MyAnimeList.
+              </p>
+              <dl className="mt-3 grid grid-cols-[160px_1fr] gap-y-1 text-sm">
+                <dt className="text-muted">Versão</dt>
+                <dd className="font-mono">{appInfo?.version ?? "…"}</dd>
+                <dt className="text-muted">Tauri</dt>
+                <dd className="font-mono">{appInfo?.tauriVersion ?? "…"}</dd>
+                <dt className="text-muted">Esquema do banco</dt>
+                <dd className="font-mono">{appInfo ? `v${appInfo.schemaVersion}` : "…"}</dd>
+                <dt className="text-muted">Formatos</dt>
+                <dd>CBZ, CBR, CB7, CBT, PDF e pastas de imagens (JPEG, PNG, WebP, GIF, BMP, AVIF)</dd>
+                <dt className="text-muted">Componentes principais</dt>
+                <dd>Tauri, React, SQLite, PDF.js, UnRAR, sevenz-rust2, zip, image</dd>
+              </dl>
+            </div>
+          </Anchor>
+        </Section>
+      )}
+    </Highlight.Provider>
+  );
+  const dialogs = (
+    <>
+      <LicensesDialog open={licensesOpen} onClose={() => setLicensesOpen(false)} />
+      {suggesting && (
+        <SuggestionDialog
+          draft={draft}
+          onChange={setDraft}
+          onClose={() => setSuggesting(false)}
+          onSent={() => {
+            setDraft(EMPTY_DRAFT);
+            setSuggesting(false);
+          }}
+        />
+      )}
+    </>
+  );
+
+  // No celular: a lista de categorias, cada uma numa tela própria com a seta de voltar (como as Configurações do
+  // Android). A grade de botões de categoria ocupava metade da tela antes de qualquer opção.
+  if (phone) {
+    const label = SETTINGS_CATEGORIES.find((c) => c.id === category)?.label ?? "Configurações";
+    if (section) {
+      return (
+        <div ref={scroller} className="h-full overflow-y-auto">
+          <PageHeader title={label} onBack={nav.canGoBack ? nav.back : () => nav.navigate({ name: "settings" }, { replace: true })} />
+          <div className="px-4 pb-6">
+            <PageTitle.Provider value={label}>{content}</PageTitle.Provider>
+          </div>
+          {dialogs}
+        </div>
+      );
+    }
+    const summary = categorySummaries(settings, appInfo);
+    return (
+      <div ref={scroller} className="h-full overflow-y-auto">
+        <PageHeader title="Configurações" />
+        <div className="px-4 pt-2 pb-6">
+          <SearchBar label="Pesquisar nas configurações" placeholder="Pesquisar" value={query} onChange={setQuery} />
+          {searching ? (
+            <SearchResults query={query} results={results} onChoose={choose} onClear={() => setQuery("")} />
+          ) : (
+            <nav aria-label="Categorias das configurações" className="-mx-4 mt-2">
+              <ul>
+                {SETTINGS_CATEGORIES.map((c) => {
+                  const Icon = CATEGORY_ICONS[c.id] ?? Settings2;
+                  return (
+                    <li key={c.id}>
+                      <button type="button" onClick={() => nav.navigate({ name: "settings", section: c.id }, { push: true })} className="flex min-h-16 w-full items-center gap-4 px-4 py-2 text-left active:bg-active">
+                        <Icon size={22} strokeWidth={1.8} aria-hidden className="shrink-0 text-muted" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-lg">{c.label}</span>
+                          {summary[c.id] && <span className="block truncate text-sm text-muted">{summary[c.id]}</span>}
+                        </span>
+                        <ChevronRight size={18} aria-hidden className="shrink-0 text-muted" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
+          )}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
 
   return (
     <div ref={scroller} className="h-full overflow-y-auto">
@@ -886,283 +1257,10 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
           </nav>
         </aside>
         <div className="min-w-0 flex-1">
-          {searching ? (
-            <SearchResults query={query} results={results} onChoose={choose} onClear={() => setQuery("")} />
-          ) : (
-            <Highlight.Provider value={target}>
-              {category === "aparencia" && (
-                <Section id="aparencia" title="Aparência">
-                  <SegmentedRow
-                    id="tema"
-                    label="Tema"
-                    description={settings["appearance.theme"] === "system" ? `Seguindo o sistema (agora: ${effectiveTheme === "dark" ? "escuro" : "claro"}).` : undefined}
-                    value={settings["appearance.theme"]}
-                    onChange={(v) => save("appearance.theme", v)}
-                    options={[
-                      { value: "dark", label: "Escuro" },
-                      { value: "light", label: "Claro" },
-                      { value: "system", label: "Seguir o sistema" },
-                    ]}
-                  />
-                  <Anchor id="fonte">
-                    <p className="font-medium">Fonte da interface</p>
-                    <p className="text-sm text-muted">As páginas das obras não mudam.</p>
-                    <div className="mt-2 max-w-xl">
-                      <FontChoice value={settings["appearance.font"]} onChange={(v) => save("appearance.font", v)} />
-                    </div>
-                  </Anchor>
-                  <SegmentedRow
-                    id="densidade"
-                    label="Densidade da biblioteca"
-                    value={settings["appearance.density"]}
-                    onChange={(v) => save("appearance.density", v)}
-                    options={[
-                      { value: "comfortable", label: "Confortável" },
-                      { value: "compact", label: "Compacta" },
-                    ]}
-                  />
-                  <SegmentedRow
-                    id="visualizacao"
-                    label="Visualização da biblioteca"
-                    value={settings["library.view"]}
-                    onChange={(v) => save("library.view", v)}
-                    options={[
-                      { value: "grid", label: "Grade" },
-                      { value: "list", label: "Lista" },
-                    ]}
-                  />
-                  <SegmentedRow
-                    id="miniaturas"
-                    label="Tamanho das miniaturas"
-                    value={settings["appearance.thumbSize"]}
-                    onChange={(v) => save("appearance.thumbSize", v)}
-                    options={[
-                      { value: "small", label: "Pequeno" },
-                      { value: "medium", label: "Médio" },
-                      { value: "large", label: "Grande" },
-                    ]}
-                  />
-                </Section>
-              )}
-
-              {category === "leitura" && (
-                <Section id="leitura" title="Leitura">
-                  <SettingRow id="modo" label="Modo de página">
-                    <Select label="Modo de página" hideLabel value={settings["reader.mode"]} onChange={(e) => save("reader.mode", e.target.value as Settings["reader.mode"])} className="w-48">
-                      {(["single", "double", "vertical", "webtoon"] as const).map((m) => (
-                        <option key={m} value={m}>
-                          {MODE_LABELS[m]}
-                        </option>
-                      ))}
-                    </Select>
-                  </SettingRow>
-                  <SegmentedRow
-                    id="direcao"
-                    label="Direção de leitura"
-                    description="Direita para a esquerda é o padrão de mangás."
-                    value={settings["reader.direction"]}
-                    onChange={(v) => save("reader.direction", v)}
-                    options={[
-                      { value: "ltr", label: "Esquerda → direita" },
-                      { value: "rtl", label: "Direita → esquerda" },
-                    ]}
-                  />
-                  <SettingRow id="ajuste" label="Ajuste padrão da imagem">
-                    <Select label="Ajuste padrão da imagem" hideLabel value={settings["reader.fit"]} onChange={(e) => save("reader.fit", e.target.value as Settings["reader.fit"])} className="w-48">
-                      {(["page", "width", "height"] as const).map((f) => (
-                        <option key={f} value={f}>
-                          {FIT_LABELS[f]}
-                        </option>
-                      ))}
-                    </Select>
-                  </SettingRow>
-                  <Anchor id="capa-sozinha">
-                    <Switch
-                      label="Capa sozinha na página dupla"
-                      description="Alinha os pares como no impresso."
-                      checked={settings["reader.coverAlone"]}
-                      onChange={(v) => save("reader.coverAlone", v)}
-                    />
-                  </Anchor>
-                  {!IS_ANDROID && (
-                    <SegmentedRow
-                      id="roda"
-                      label="Roda do mouse"
-                      description="Em página única ou dupla, ao chegar ao fim da página."
-                      value={settings["reader.wheel"]}
-                      onChange={(v) => save("reader.wheel", v)}
-                      options={[
-                        { value: "page", label: "Vira a página" },
-                        { value: "scroll", label: "Só rola" },
-                      ]}
-                    />
-                  )}
-                  <SegmentedRow
-                    id="fim"
-                    label="Ao avançar depois da última página"
-                    value={settings["reader.end"]}
-                    onChange={(v) => save("reader.end", v)}
-                    options={[
-                      { value: "stay", label: "Permanecer no leitor" },
-                      { value: "library", label: "Voltar à biblioteca" },
-                    ]}
-                  />
-                  <SegmentedRow
-                    id="controles"
-                    label="Controles do leitor"
-                    description={IS_ANDROID ? "Ocultos, voltam com um toque no meio da página." : "Ocultos, voltam ao mover o mouse."}
-                    value={settings["reader.controls"]}
-                    onChange={(v) => save("reader.controls", v)}
-                    options={[
-                      { value: "autohide", label: "Ocultar sozinhos" },
-                      { value: "always", label: "Sempre visíveis" },
-                    ]}
-                  />
-                  {!IS_ANDROID && (
-                    <Anchor id="atalhos">
-                      <ShortcutEditor />
-                    </Anchor>
-                  )}
-                </Section>
-              )}
-
-              {category === "biblioteca" && (
-                <Section id="biblioteca" title="Biblioteca">
-                  <SettingRow id="duplicados" label="Arquivos duplicados" description="Duplicatas são identificadas pelo conteúdo, não pelo nome do arquivo.">
-                    <Select label="Arquivos duplicados" hideLabel value={settings["library.duplicates"]} onChange={(e) => save("library.duplicates", e.target.value as Settings["library.duplicates"])} className="w-56">
-                      <option value="skip">Ignorar e avisar</option>
-                      <option value="allow">Importar mesmo assim</option>
-                    </Select>
-                  </SettingRow>
-                  <SettingRow id="ordenacao" label="Ordenação padrão da biblioteca">
-                    <div className="flex gap-2">
-                      <Select label="Ordenação padrão" hideLabel value={settings["library.sort"]} onChange={(e) => save("library.sort", e.target.value as SortKey)} className="w-44">
-                        <option value="title">Título</option>
-                        <option value="added">Data de adição</option>
-                        <option value="opened">Último acesso</option>
-                        <option value="progress">Progresso</option>
-                      </Select>
-                      <Select label="Direção da ordenação" hideLabel value={settings["library.sortDesc"] ? "desc" : "asc"} onChange={(e) => save("library.sortDesc", e.target.value === "desc")} className="w-36">
-                        <option value="asc">Crescente</option>
-                        <option value="desc">Decrescente</option>
-                      </Select>
-                    </div>
-                  </SettingRow>
-                  <SettingRow id="verificar" label="Verificar arquivos" description="Procura HQs cujos arquivos foram movidos ou excluídos e marca-as como ausentes.">
-                    <Button icon={ScanSearch} loading={verifying} onClick={() => void verify()}>
-                      Verificar agora
-                    </Button>
-                  </SettingRow>
-                  <SettingRow id="capas" label="Atualizar capas" description="Recria todas as miniaturas a partir dos arquivos originais.">
-                    <Button
-                      icon={RefreshCw}
-                      onClick={() =>
-                        void api
-                          .regenerateCovers()
-                          .then(() => toast.info("Recriando capas em segundo plano"))
-                          .catch((e) => toast.error("Não foi possível recriar as capas", errorMessage(e)))
-                      }
-                    >
-                      Recriar capas
-                    </Button>
-                  </SettingRow>
-                </Section>
-              )}
-
-              {category === "notificacoes" && <NotificationsSection />}
-
-              {category === "sons" && <SoundsSection />}
-
-              {category === "armazenamento" && <StorageSection />}
-
-              {category === "atualizacoes" && <UpdatesSection />}
-
-              {category === "integracoes" && (
-                <Section id="integracoes" title="Integrações" description="Contas de outros serviços ligadas ao Prancha. Nada é consultado nem enviado antes de você conectar.">
-                  <MalSettings anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
-                </Section>
-              )}
-
-              {category === "privacidade" && <PrivacySection />}
-
-              {category === "geral" && (
-                <Section id="geral" title="Geral">
-                  <SettingRow id="idioma" label="Idioma">
-                    <span className="text-base">Português (Brasil)</span>
-                  </SettingRow>
-                  <SettingRow id="configuracao-inicial" label="Configuração inicial" description="Tema, fonte, sons e leitura, passo a passo. O que já está escolhido continua.">
-                    <Button
-                      icon={Sparkles}
-                      onClick={() => {
-                        onboarding.restart();
-                        nav.navigate({ name: "home" });
-                      }}
-                    >
-                      Refazer
-                    </Button>
-                  </SettingRow>
-                  <SettingRow id="sugerir" label="Sugerir uma melhoria" description="Abre no GitHub já preenchida. Precisa de uma conta, e a sugestão fica pública.">
-                    <Button icon={MessageSquarePlus} onClick={() => setSuggesting(true)}>
-                      Escrever sugestão
-                    </Button>
-                  </SettingRow>
-                  <SettingRow
-                    id="visao-geral"
-                    label="Visão geral do projeto"
-                    description="Versões, downloads e verificações do projeto, com dados públicos do GitHub. Abre no navegador; nada do seu uso é enviado."
-                  >
-                    <Button
-                      icon={ChartColumn}
-                      onClick={() => void api.openProjectOverview().catch((e) => toast.error("Não foi possível abrir o navegador", errorMessage(e)))}
-                    >
-                      Ver visão geral
-                    </Button>
-                  </SettingRow>
-                  <SettingRow id="licencas" label="Licenças de terceiros">
-                    <Button icon={Scale} onClick={() => setLicensesOpen(true)}>
-                      Ver licenças
-                    </Button>
-                  </SettingRow>
-                  <Anchor id="sobre">
-                    <div className="rounded-md border border-border bg-surface p-4">
-                      <p className="flex items-center gap-2 font-semibold">
-                        <HardDrive size={16} aria-hidden /> Sobre o {APP_NAME}
-                      </p>
-                      <p className="mt-1 text-sm text-muted">
-                        {APP_DESCRIPTION}. Funciona no seu computador, sem conta. Usa a internet para procurar atualizações e, só se você ligar, para as Fontes de leitura, a telemetria e o MyAnimeList.
-                      </p>
-                      <dl className="mt-3 grid grid-cols-[160px_1fr] gap-y-1 text-sm">
-                        <dt className="text-muted">Versão</dt>
-                        <dd className="font-mono">{appInfo?.version ?? "…"}</dd>
-                        <dt className="text-muted">Tauri</dt>
-                        <dd className="font-mono">{appInfo?.tauriVersion ?? "…"}</dd>
-                        <dt className="text-muted">Esquema do banco</dt>
-                        <dd className="font-mono">{appInfo ? `v${appInfo.schemaVersion}` : "…"}</dd>
-                        <dt className="text-muted">Formatos</dt>
-                        <dd>CBZ, CBR, CB7, CBT, PDF e pastas de imagens (JPEG, PNG, WebP, GIF, BMP, AVIF)</dd>
-                        <dt className="text-muted">Componentes principais</dt>
-                        <dd>Tauri, React, SQLite, PDF.js, UnRAR, sevenz-rust2, zip, image</dd>
-                      </dl>
-                    </div>
-                  </Anchor>
-                </Section>
-              )}
-            </Highlight.Provider>
-          )}
+          {searching ? <SearchResults query={query} results={results} onChoose={choose} onClear={() => setQuery("")} /> : content}
         </div>
       </div>
-      <LicensesDialog open={licensesOpen} onClose={() => setLicensesOpen(false)} />
-      {suggesting && (
-        <SuggestionDialog
-          draft={draft}
-          onChange={setDraft}
-          onClose={() => setSuggesting(false)}
-          onSent={() => {
-            setDraft(EMPTY_DRAFT);
-            setSuggesting(false);
-          }}
-        />
-      )}
+      {dialogs}
     </div>
   );
 }

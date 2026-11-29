@@ -25,7 +25,8 @@ import {
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { CATEGORY_ICONS, NotificationItem } from "./NotificationItem";
 import { applyNotificationChange, useNotifications } from "./notifications-context";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, useCompact } from "../../app/platform";
+import { Chip, ChipDivider, ChipRow, OverflowMenu, SelectChip } from "../../components/Compact";
 
 export const PAGE_SIZE = 30;
 
@@ -56,6 +57,7 @@ export function clearNotificationsScreen() {
 export function NotificationsScreen() {
   const { settings } = useSettings();
   const nav = useNav();
+  const phone = useCompact();
   const { unread, createdVersion, setRead, markAllRead, remove, clearRead, run, subscribe } = useNotifications();
   const [state, setState] = useState<NotificationStateFilter>(kept?.state ?? "all");
   const [category, setCategory] = useState<NotificationCategory | null>(kept?.category ?? null);
@@ -150,7 +152,38 @@ export function NotificationsScreen() {
   const hasRead = items?.some((n) => n.readAt) ?? false;
   const unfiltered = state === "all" && category === null;
 
-  const header = (
+  const openPreferences = () => nav.navigate({ name: "settings", section: "notificacoes" }, { push: IS_ANDROID });
+  // No celular: um ícone e o "⋮" no topo, e os filtros numa linha só de chips (estado | categoria). Tocar de novo na
+  // categoria escolhida volta a mostrar todas.
+  const phoneHeader = (
+    <PageHeader
+      title="Notificações"
+      subtitle={unreadLabel(unread)}
+      actions={
+        <>
+          <IconButton icon={CheckCheck} label="Marcar todas como lidas" disabled={unread === 0} onClick={() => void markAllRead()} />
+          <OverflowMenu
+            items={[
+              { label: "Limpar notificações lidas", icon: Trash2, disabled: !hasRead, onSelect: () => setConfirmClear(true) },
+              { label: "Preferências de notificação", icon: Settings, onSelect: openPreferences },
+            ]}
+          />
+        </>
+      }
+    >
+      <ChipRow label="Filtros">
+        <SelectChip label="Estado" value={state} options={STATE_OPTIONS} onChange={setState} />
+        <ChipDivider />
+        {categories.map((c) => (
+          <Chip key={c} icon={category === c ? undefined : CATEGORY_ICONS[c]} selected={category === c} onClick={() => setCategory(category === c ? null : c)}>
+            {CATEGORY_LABELS[c]}
+          </Chip>
+        ))}
+      </ChipRow>
+    </PageHeader>
+  );
+
+  const header = phone ? phoneHeader : (
     <PageHeader
       title="Notificações"
       subtitle={unreadLabel(unread)}
@@ -165,7 +198,7 @@ export function NotificationsScreen() {
             </Button>
           )}
           {/* O mesmo atalho do popup do sino. */}
-          <IconButton variant="secondary" icon={Settings} label="Preferências de notificação" onClick={() => nav.navigate({ name: "settings", section: "notificacoes" }, { push: IS_ANDROID })} />
+          <IconButton variant="secondary" icon={Settings} label="Preferências de notificação" onClick={openPreferences} />
         </>
       }
     >

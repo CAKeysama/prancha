@@ -43,7 +43,7 @@ export function PageHeader({
           <h1 className="truncate text-xl font-semibold">{title}</h1>
           {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 max-desk:gap-1">{actions}</div>}
         {accessory}
       </div>
       {children && <div className="px-6 pb-3 max-desk:px-4">{children}</div>}
