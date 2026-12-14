@@ -619,16 +619,17 @@ pub fn report(conn: &Connection, data_dir: &Path, meta: &ReportMeta, telemetry_o
     out
 }
 
-/// Versão do Windows, como `Microsoft Windows [versão 10.0.26100.2605]`. Fora do Windows, o nome do sistema.
+/// Versão do Windows, como `Windows 10.0.26100.2605`. Fora do Windows, o nome do sistema.
 pub fn os_description() -> String {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         if let Ok(output) = std::process::Command::new("cmd").args(["/c", "ver"]).creation_flags(CREATE_NO_WINDOW).output() {
-            let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !text.is_empty() {
-                return text;
+            // A saída vem na página de código do console ("versão" quebra em UTF-8): fica só o número.
+            let text = String::from_utf8_lossy(&output.stdout);
+            if let Some(number) = text.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|part| part.contains('.')).max_by_key(|part| part.len()) {
+                return format!("Windows {number}");
             }
         }
         "Windows".into()
