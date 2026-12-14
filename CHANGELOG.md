@@ -3,6 +3,25 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.0] - 2026-12-14
+
+Quando algo dá errado, o Prancha não fecha mais sem explicação: uma falha fica numa tela só, e um relatório de diagnóstico ajuda a contar o que aconteceu. Nada é enviado.
+
+### Novidades
+
+- **Tela de falha**: se uma tela do app tiver um problema, só ela é trocada por um aviso com "Tentar de novo", "Voltar" e "Copiar relatório"; a barra lateral continua funcionando. No leitor, a falha tem tela própria e a posição de leitura até ali fica salva. Se o problema for no app inteiro, aparece a opção de recarregar.
+- **Relatório de diagnóstico**: em Configurações › Geral › Diagnóstico, "Copiar relatório" põe na área de transferência a versão do app e do sistema, contagens da biblioteca, as extensões instaladas e as últimas linhas do registro. Sem títulos, nomes de arquivos, caminhos, coleções nem e-mails. Você lê e decide onde colar.
+- **Aviso de fechamento inesperado**: se o Prancha fechou sem querer da última vez, um aviso discreto aparece na abertura seguinte, com o atalho para copiar o relatório.
+
+### Melhorias
+
+- **Registro de falhas no computador**: avisos e erros do app, da interface e das páginas que não carregaram ficam em `logs/prancha.log`, na pasta de dados, em até cinco arquivos de 2 MB. Antes de gravar, caminhos da pasta pessoal, endereços completos, tokens e e-mails são tirados. Em Configurações › Geral › Diagnóstico ficam o botão "Abrir pasta de registros" e a opção "Registro detalhado", que grava mais detalhes a partir da próxima abertura.
+
+### Observações
+
+- O registro e o relatório são só locais e independentes da telemetria: continuam desligada a telemetria ou não, e nada deles sai do computador. Detalhes em `docs/PRIVACIDADE.md`.
+- O repositório ganha a auditoria comparativa com o Mihon e o plano de evolução do Prancha (`docs/audits/` e `docs/roadmap/`). Esta é a primeira entrega do plano.
+
 ## [0.13.0] - 2026-11-29
 
 Os capítulos novos chegam sozinhos: ao abrir o Prancha, as obras online da biblioteca são verificadas em segundo plano.
