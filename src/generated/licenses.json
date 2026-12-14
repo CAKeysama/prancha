@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-11-10T06:23:37.286Z",
+ "generatedAt": "2026-12-14T23:18:25.201Z",
  "rust": [
   {
    "name": "adler2",
@@ -480,6 +480,11 @@
    "name": "fdeflate",
    "version": "0.3.7",
    "license": "MIT OR Apache-2.0"
+  },
+  {
+   "name": "fern",
+   "version": "0.7.1",
+   "license": "MIT"
   },
   {
    "name": "filetime",
@@ -1344,6 +1349,11 @@
   {
    "name": "tauri-plugin-fs",
    "version": "2.7.1",
+   "license": "Apache-2.0 OR MIT"
+  },
+  {
+   "name": "tauri-plugin-log",
+   "version": "2.10.2",
    "license": "Apache-2.0 OR MIT"
   },
   {

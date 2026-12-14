@@ -85,6 +85,46 @@ pub async fn get_app_info(app: AppHandle) -> AppResult<AppInfo> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Diagnóstico (registro local, nada sai do computador)
+// ---------------------------------------------------------------------------
+
+/// Erros da interface entram no mesmo arquivo de registro, com limite por minuto e filtro de privacidade.
+#[tauri::command]
+pub fn diagnostics_log(level: String, scope: String, message: String, detail: Option<String>) {
+    crate::diagnostics::log_from_ui(&level, &scope, &message, detail.as_deref());
+}
+
+#[tauri::command]
+pub async fn diagnostics_status(state: S<'_>) -> AppResult<crate::diagnostics::Status> {
+    blocking(&state, |c| crate::diagnostics::status(&c.db())).await
+}
+
+/// Texto para a pessoa copiar e colar num relato de problema. Só é gerado quando ela pede.
+#[tauri::command]
+pub async fn diagnostics_report(app: AppHandle, state: S<'_>) -> AppResult<String> {
+    let meta = crate::diagnostics::ReportMeta {
+        version: app.package_info().version.to_string(),
+        tauri: tauri::VERSION.to_string(),
+        webview: tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        os: String::new(),
+    };
+    blocking(&state, move |c| {
+        let meta = crate::diagnostics::ReportMeta { os: crate::diagnostics::os_description(), ..meta };
+        Ok(crate::diagnostics::report(&c.db(), &c.paths.data_dir, &meta, c.telemetry.enabled(), crate::diagnostics::previous_run_crashed()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn diagnostics_open_logs(app: AppHandle, state: S<'_>) -> AppResult<()> {
+    let dir = crate::diagnostics::log_dir(&state.paths.data_dir);
+    std::fs::create_dir_all(&dir)?;
+    app.opener()
+        .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| AppError::user("opener", format!("Não foi possível abrir a pasta ({e}).")))
+}
+
 #[tauri::command]
 pub async fn get_settings(state: S<'_>) -> AppResult<HashMap<String, Value>> {
     blocking(&state, |c| library::get_settings(&c.db())).await

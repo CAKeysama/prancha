@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { Spinner } from "../../components/Feedback";
 import type { Size } from "../../domain/reader";
 import { renderPdfPage } from "../../services/pdf";
+import { logPageFailure } from "../../services/diagnostics";
 import { fetchPageError, type PageSrc } from "../../services/urls";
 
 /** Espera curta só aparece se demorar: a página já pronta (pré-carregada, em cache) entra sem piscar. */
@@ -73,7 +74,12 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
           setLoadedSrc(src);
           onSize(index, { width: img.naturalWidth, height: img.naturalHeight });
         }}
-        onError={() => void fetchPageError(src).then((message) => setFailure({ src, message }))}
+        onError={() =>
+          void fetchPageError(src).then(({ message, code }) => {
+            logPageFailure(src, code);
+            setFailure({ src, message });
+          })
+        }
         className="block h-full w-full select-none"
         style={{ objectFit: flush ? "fill" : "contain" }}
       />

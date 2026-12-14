@@ -65,6 +65,8 @@ export interface Settings {
   "sound.enabled": boolean;
   /** Volume dos sons, de 0 a 100. */
   "sound.volume": number;
+  /** Registro detalhado (nível debug) no arquivo local. O backend lê na abertura. */
+  "diagnostics.verbose": boolean;
   onboarding: OnboardingState;
 }
 
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "notifications.nativeMutedUntil": null,
   "sound.enabled": false,
   "sound.volume": 60,
+  "diagnostics.verbose": false,
   onboarding: { status: "active", step: 0, readerTip: false, flow: 2 },
 };
 

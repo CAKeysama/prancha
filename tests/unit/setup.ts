@@ -40,6 +40,7 @@ import { clearLibraryFilters } from "../../src/features/library/LibraryScreen";
 import { clearNotificationsScreen } from "../../src/features/notifications/NotificationsScreen";
 import { resetTelemetryClient } from "../../src/services/telemetry";
 import { resetSound } from "../../src/services/sound";
+import { resetDiagnosticsClient } from "../../src/services/diagnostics";
 // Os caches do app vivem enquanto ele está aberto. Cada caso começa do zero.
 afterEach(() => {
   cleanup();
@@ -51,4 +52,5 @@ afterEach(() => {
   clearNotificationsScreen();
   resetTelemetryClient();
   resetSound();
+  resetDiagnosticsClient();
 });

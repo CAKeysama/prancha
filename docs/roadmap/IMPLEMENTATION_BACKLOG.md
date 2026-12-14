@@ -17,7 +17,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 
 | ID | Item | Estado atual | Prioridade | Complexidade | Depende de | Status |
 |---|---|---|---|---|---|---|
-| M02 | Observabilidade: logs, tela de falha, relatório (inclui A2) | PARCIAL | P0 | P | — | `READY` |
+| M02 | Observabilidade: logs, tela de falha, relatório (inclui A2) | PARCIAL | P0 | P | — | `TESTING` |
 | M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `READY` |
 | M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `READY` |
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `READY` |
@@ -66,7 +66,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/Cargo.toml`, `src-tauri/src/diagnostics.rs` (novo), `lib.rs`, `commands.rs`, `extensions/sources.rs`; `src/components/ErrorBoundary.tsx` (novo), `src/services/diagnostics.ts` (novo), `src/services/api.ts`, `src/main.tsx`, `src/app/App.tsx`, `src/features/reader/PageView.tsx`, configurações; `docs/PRIVACIDADE.md`, `docs/ARCHITECTURE.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 8 e 9](specs/M02-observabilidade.md).
-- **Status:** `READY`.
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2). A conferência da rotação de arquivos fica para o E2E no Windows, como a especificação prevê.
 
 ### M01. Backup e restauração
 

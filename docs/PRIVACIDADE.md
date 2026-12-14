@@ -9,6 +9,18 @@ O Prancha funciona no seu computador e não tem conta. Suas HQs, o progresso, os
 - **Telemetria (opcional, desligada até você aceitar):** estatísticas de uso enviadas ao servidor do projeto. Detalhes abaixo.
 - **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador. Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
 
+## Registro de diagnóstico (local)
+
+Para ajudar a encontrar a causa de um problema, o Prancha grava um registro técnico de falhas **só no seu computador**, na pasta de dados (`logs/prancha.log`). Ele nunca é enviado: nem com a telemetria ligada.
+
+- **O que entra:** avisos e erros do aplicativo (por exemplo, uma fonte que não respondeu ou uma página que não carregou, só com o código da falha), falhas da interface e a abertura e o fechamento do app.
+- **O que é tirado antes de gravar:** caminhos da sua pasta pessoal e da pasta de dados (viram `~` e `<dados>`), a parte de endereços depois do `?` ou `#`, tokens, senhas e cabeçalhos de autorização (viram `***`) e e-mails (ficam só com a primeira letra). Linhas longas são cortadas.
+- **Tamanho:** até cinco arquivos de 2 MB. Os mais antigos são apagados sozinhos.
+- **Registro detalhado:** desligado por padrão. Em **Configurações › Geral › Diagnóstico**, grava mais detalhes técnicos a partir da próxima abertura, com os mesmos filtros.
+- **Relatório de diagnóstico:** em **Configurações › Geral › Diagnóstico** ou no aviso de que o Prancha fechou de forma inesperada, o botão "Copiar relatório" põe na área de transferência a versão do app, do sistema e do WebView2, contagens (quantas HQs, obras e downloads), as extensões instaladas e as últimas linhas do registro, já filtradas. Não leva títulos, nomes de arquivos, coleções nem o identificador da telemetria. Você lê o texto e decide se cola num relato de problema; o Prancha não envia nada.
+
+Mensagens de erro de terceiros (o WebView2, uma extensão) podem trazer algo que o filtro não reconhece. Por isso, revise o relatório antes de colar em um lugar público.
+
 ## Telemetria
 
 **Para que serve.** Saber quais versões estão em uso, quais fontes são mais usadas ou falham e onde o Prancha trava ou fica lento, para decidir o que corrigir primeiro.

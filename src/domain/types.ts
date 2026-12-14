@@ -143,6 +143,13 @@ export interface AppInfo {
   schemaVersion: number;
 }
 
+/** Estado do registro de diagnóstico. `e2eFault` só existe na compilação de testes E2E. */
+export interface DiagnosticsStatus {
+  previousRunCrashed: boolean;
+  verbose: boolean;
+  e2eFault?: "screen" | "reader";
+}
+
 export interface StorageInfo {
   dataDir: string;
   databaseBytes: number;

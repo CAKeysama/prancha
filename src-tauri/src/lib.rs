@@ -4,6 +4,7 @@ pub mod commands;
 pub mod core;
 pub mod covers;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod extensions;
 pub mod formats;
@@ -119,6 +120,14 @@ pub fn run() {
         })
         .setup(|app| {
             let data_dir = resolve_data_dir(app)?;
+            // O registro começa antes do núcleo: uma falha ao abrir o banco também fica no arquivo.
+            diagnostics::init_filter(&data_dir);
+            let verbose = diagnostics::verbose_from_db(&data_dir.join("prancha.db"));
+            if let Err(e) = app.handle().plugin(diagnostics::plugin(&data_dir, verbose)) {
+                eprintln!("registro de diagnóstico indisponível: {e}");
+            }
+            diagnostics::install_panic_hook(verbose);
+            log::info!("Prancha {} iniciando", app.package_info().version);
             let handle = app.handle().clone();
             let emit: Emit = Arc::new(move |event: &str, payload| {
                 let _ = handle.emit(event, payload);
@@ -126,6 +135,11 @@ pub fn run() {
             match Core::init(data_dir.clone(), emit) {
                 Ok(core) => {
                     let core = Arc::new(core);
+                    match diagnostics::on_launch(&core.db()) {
+                        Ok(true) => log::warn!("a sessão anterior terminou sem fechamento normal"),
+                        Ok(false) => {}
+                        Err(e) => log::warn!("marca de sessão do diagnóstico: {e}"),
+                    }
                     if let Err(e) = updates::reconcile(&core.db(), &app.package_info().version) {
                         updates::log(&core.paths.data_dir, &format!("conciliação: {e}"));
                     }
@@ -159,6 +173,7 @@ pub fn run() {
                     Ok(())
                 }
                 Err(e) => {
+                    log::error!("dados não abriram: {e}");
                     app.dialog()
                         .message(format!(
                             "Não foi possível abrir os dados do Prancha em “{}”.\n\n{e}",
@@ -173,6 +188,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
+            commands::diagnostics_log,
+            commands::diagnostics_status,
+            commands::diagnostics_report,
+            commands::diagnostics_open_logs,
             commands::get_settings,
             commands::set_setting,
             commands::list_comics,
@@ -314,6 +333,10 @@ pub fn run() {
                     if let Err(e) = core.telemetry.on_exit(&core.db()) {
                         log::warn!("telemetria no fechamento: {e}");
                     }
+                    if let Err(e) = diagnostics::on_exit(&core.db()) {
+                        log::warn!("marca de sessão no fechamento: {e}");
+                    }
+                    log::info!("Prancha fechado normalmente");
                 }
             }
         });

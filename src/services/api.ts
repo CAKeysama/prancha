@@ -5,6 +5,7 @@ import type {
   AppErrorInfo,
   AppInfo,
   CollectionInfo,
+  DiagnosticsStatus,
   ComicDetails,
   ComicSummary,
   HomeData,
@@ -93,6 +94,12 @@ export const api = {
     }),
   revealComic: (id: number) => call<void>("reveal_comic", { id }),
   openDataDir: () => call<void>("open_data_dir"),
+
+  diagnosticsLog: (level: "error" | "warn" | "info", scope: string, message: string, detail?: string) =>
+    call<void>("diagnostics_log", { level, scope, message, detail: detail ?? null }),
+  diagnosticsStatus: () => call<DiagnosticsStatus>("diagnostics_status"),
+  diagnosticsReport: () => call<string>("diagnostics_report"),
+  diagnosticsOpenLogs: () => call<void>("diagnostics_open_logs"),
 
   pickImportPaths: (mode: "files" | "folder") => call<string[] | null>("pick_import_paths", { mode }),
   startImport: (paths: string[]) => call<number>("start_import", { paths }),

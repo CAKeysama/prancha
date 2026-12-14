@@ -177,6 +177,20 @@ NotificationsProvider     contagem global, cache do popup, ações → useNav
 
 Opcional e desligada até a pessoa aceitar (Configurações › Privacidade, ou o convite único depois da configuração inicial). `telemetry.rs` soma contadores por dia em memória, só com consentimento, e uma thread própria envia lotes a cada 10 minutos para as funções da Vercel em `site/api/telemetry/`, que gravam num schema fechado do Supabase. A rede sai pelo backend, como nas atualizações: a CSP da interface não muda. Revogar para os envios na hora, descarta a fila e apaga o identificador. Nada disso bloqueia a abertura, a biblioteca ou o leitor. O painel dos administradores fica em `site/admin/`. Detalhes, tabelas, RLS e limites em [TELEMETRY.md](TELEMETRY.md).
 
+## Registro de diagnóstico
+
+Local e sempre ligado; nada sai do computador. `diagnostics.rs` registra o `tauri-plugin-log` 2.10 (oficial) no `setup`, logo depois de resolver a pasta de dados, para que uma falha ao abrir o banco também fique no arquivo: `<dados>/logs/prancha.log`, 2 MB por arquivo, quatro antigos guardados, hora local, nível Info (Warn para wasmtime, reqwest, tao, wry e outras bibliotecas ruidosas). Com `diagnostics.verbose` (lido direto do banco antes do núcleo abrir), o Prancha passa a Debug na abertura seguinte. Cada linha passa por `redact` antes de ir para o arquivo: pastas da pessoa e de dados, consulta e fragmento de endereços, tokens e senhas, e-mails, e corte em 2 KB.
+
+**Pânicos.** Um gancho grava o pânico no registro (com backtrace só no modo detalhado) e chama o gancho padrão em seguida.
+
+**Sessão interrompida.** A chave `diagnostics.running` fica ligada enquanto o app está aberto e é apagada no `RunEvent::Exit`. Se estiver ligada na abertura seguinte, `diagnostics_status` informa uma vez, e a interface mostra um aviso com "Copiar relatório". É independente da marca da telemetria (`telemetry.running`), que só existe com consentimento.
+
+**Interface.** Três limites de erro (`components/ErrorBoundary.tsx`): na raiz, por fora de todos os provedores (`main.tsx`, só "Recarregar" e "Copiar relatório"); na tela, em volta da rota atual, deixando a barra lateral de fora e esquecendo a falha ao trocar de rota; e no leitor, com tela própria. Ao cair, o leitor desmonta e `useProgressSaver` grava a posição. `services/diagnostics.ts` manda ao backend os erros fora da renderização (`error`, `unhandledrejection`) e as falhas de página (só o código, uma vez por código em cada capítulo). O backend aceita no máximo 30 mensagens da interface por minuto e só seis escopos fixos.
+
+**Relatório.** `diagnostics_report` monta o texto só quando a pessoa pede: versões, sistema, contagens, extensões instaladas e as últimas linhas do registro e do `updates.log`, filtradas, até 64 KB. Nunca títulos, caminhos, nomes de coleções ou o identificador da telemetria.
+
+**Testes E2E.** Em builds de depuração, `PRANCHA_E2E_FAULT=screen|reader` faz `diagnostics_status` devolver `e2eFault`, e a interface falha de propósito na tela indicada até "Tentar de novo". Em produção o campo não existe.
+
 ## Limites de segurança (`formats/mod.rs`)
 
 Até 20 000 entradas por arquivo, 150 MB por página, 2 MB para `ComicInfo.xml`, imagens de até 30 000 px e 1 GB de alocação na decodificação. Leituras usam `take(limite + 1)` para não confiar no tamanho declarado.

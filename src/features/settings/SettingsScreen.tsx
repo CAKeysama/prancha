@@ -35,6 +35,7 @@ import licenses from "../../generated/licenses.json";
 import { useTelemetry } from "../telemetry/telemetry-context";
 import { TelemetryDetails } from "../telemetry/TelemetryDetails";
 import { MalSettings } from "../mal/MalSettings";
+import { CopyReportButton } from "../diagnostics/Diagnostics";
 import { FontChoice, SoundControls } from "./PreferenceControls";
 
 /** A opção escolhida na pesquisa, destacada por um instante. */
@@ -335,6 +336,43 @@ function ReleaseRow({ release, installed }: { release: ReleaseInfo; installed: b
         </div>
       </details>
     </li>
+  );
+}
+
+/** Registro local de falhas. Copiar e abrir a pasta não enviam nada; a pessoa decide o que colar num relato. */
+function DiagnosticsGroup() {
+  const { settings } = useSettings();
+  const save = useSave();
+  const toast = useToast();
+  return (
+    <div role="group" aria-labelledby="settings-diagnostico-title" className="space-y-3 border-y border-border py-3">
+      <div>
+        <h3 id="settings-diagnostico-title" className="font-semibold">
+          Diagnóstico
+        </h3>
+        <p className="text-sm text-muted">Um registro de falhas fica só neste computador. Serve para você relatar um problema, se quiser.</p>
+      </div>
+      <SettingRow
+        id="diagnostico-relatorio"
+        label="Relatório de diagnóstico"
+        description="Versão, sistema, contagens e as últimas linhas do registro, sem títulos, caminhos nem e-mails. Cole num relato de problema. Nada é enviado."
+      >
+        <CopyReportButton>Copiar relatório</CopyReportButton>
+      </SettingRow>
+      <SettingRow id="diagnostico-pasta" label="Registros" description="Ficam só neste computador, em até cinco arquivos de 2 MB.">
+        <Button icon={FolderOpen} onClick={() => void api.diagnosticsOpenLogs().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
+          Abrir pasta de registros
+        </Button>
+      </SettingRow>
+      <Anchor id="diagnostico-detalhado">
+        <Switch
+          label="Registro detalhado"
+          description="Vale a partir da próxima abertura. Grava mais detalhes técnicos, sem dados pessoais."
+          checked={settings["diagnostics.verbose"]}
+          onChange={(v) => save("diagnostics.verbose", v)}
+        />
+      </Anchor>
+    </div>
   );
 }
 
@@ -1104,6 +1142,7 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                       Ver visão geral
                     </Button>
                   </SettingRow>
+                  <DiagnosticsGroup />
                   <SettingRow id="licencas" label="Licenças de terceiros">
                     <Button icon={Scale} onClick={() => setLicensesOpen(true)}>
                       Ver licenças

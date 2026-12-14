@@ -1162,7 +1162,8 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
             match open_series(core, id, Some(&cancel)) {
                 Ok(view) if view.source_error.is_none() => failures = 0,
                 Ok(view) => {
-                    log::warn!("verificação da biblioteca: {source} falhou em “{}”: {}", view.series.title, view.source_error.as_deref().unwrap_or_default());
+                    // O id e não o título: o registro pode ir parar num relato de problema público.
+                    log::warn!("verificação da biblioteca: {source} falhou na obra {id}: {}", view.source_error.as_deref().unwrap_or_default());
                     failures += 1;
                 }
                 Err(error) => {
