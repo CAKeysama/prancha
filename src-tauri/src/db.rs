@@ -10,7 +10,7 @@ use crate::natural::natural_cmp;
 
 /// Migrações em ordem. A posição + 1 é a versão do esquema após aplicá-la.
 /// Nunca altere uma migração publicada: acrescente uma nova.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_guided_reading.sql"),
     include_str!("../migrations/0003_extensions.sql"),
@@ -41,6 +41,11 @@ pub fn open(path: &Path) -> AppResult<Connection> {
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     configure(&conn)?;
+    // Migrações não têm volta: um banco em uso ganha uma cópia antes. Sem espaço para ela, não migra.
+    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if current > 0 && current < schema_version() {
+        crate::backup::before_migration(&conn, path, current, schema_version())?;
+    }
     migrate(&mut conn)?;
     Ok(conn)
 }

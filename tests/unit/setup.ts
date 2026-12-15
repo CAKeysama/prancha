@@ -41,6 +41,7 @@ import { clearNotificationsScreen } from "../../src/features/notifications/Notif
 import { resetTelemetryClient } from "../../src/services/telemetry";
 import { resetSound } from "../../src/services/sound";
 import { resetDiagnosticsClient } from "../../src/services/diagnostics";
+import { resetBackupClient } from "../../src/features/backup/Backup";
 // Os caches do app vivem enquanto ele está aberto. Cada caso começa do zero.
 afterEach(() => {
   cleanup();
@@ -53,4 +54,5 @@ afterEach(() => {
   resetTelemetryClient();
   resetSound();
   resetDiagnosticsClient();
+  resetBackupClient();
 });

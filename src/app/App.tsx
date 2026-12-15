@@ -31,6 +31,7 @@ import { TelemetryProvider } from "../features/telemetry/telemetry-context";
 import { TelemetryInvite } from "../features/telemetry/TelemetryInvite";
 import { DiagnosticsNotice, FaultProbe, ReaderFailure, ScreenFailure } from "../features/diagnostics/Diagnostics";
 import { clearFault } from "../services/diagnostics";
+import { BackupNotice, BackupRestoreHost } from "../features/backup/Backup";
 import { LibraryEventsProvider } from "./library-events";
 import { NavigationProvider, sectionOf, useNav, type Route } from "./navigation";
 import { SettingsProvider, useSettings } from "./settings-context";
@@ -211,6 +212,8 @@ export function App() {
                         <UpdateDialogs />
                         <TelemetryInvite />
                         <DiagnosticsNotice />
+                        <BackupNotice />
+                        <BackupRestoreHost />
                       </TelemetryProvider>
                     </NotificationsProvider>
                   </UpdatesProvider>

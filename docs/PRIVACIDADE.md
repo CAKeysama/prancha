@@ -9,6 +9,14 @@ O Prancha funciona no seu computador e não tem conta. Suas HQs, o progresso, os
 - **Telemetria (opcional, desligada até você aceitar):** estatísticas de uso enviadas ao servidor do projeto. Detalhes abaixo.
 - **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador. Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
 
+## Cópias de segurança
+
+O Prancha faz cópias do banco de dados **só no seu computador**, em `backups/auto/` na pasta de dados: uma por dia (as quatro mais novas ficam), uma antes de cada atualização que muda o banco (ficam duas) e uma antes de cada restauração (ficam duas). Elas são cópias completas, como o próprio banco.
+
+O **backup em arquivo** (Configurações › Armazenamento › Cópias de segurança › Exportar backup) é um arquivo `.prancha-backup` que você guarda onde quiser. Ele leva a biblioteca, o progresso, os estados de leitura, as coleções, a Leitura Guiada, as obras online, os repositórios e a lista de extensões. Ficam de fora: o acesso ao MyAnimeList, o identificador e o consentimento da telemetria, o registro de diagnóstico, os dados que as extensões guardam (que podem incluir cookies das fontes) e o histórico de importações. O que é tirado não fica nem nas páginas livres do arquivo. Arquivos de HQ, capítulos baixados e caches também não entram.
+
+O arquivo de backup tem os títulos e os caminhos das suas HQs: trate-o como trataria a pasta de dados. Restaure só backups feitos por você: restaurar substitui os dados atuais (com uma cópia deles antes) e confia nos repositórios e extensões que vêm no arquivo.
+
 ## Registro de diagnóstico (local)
 
 Para ajudar a encontrar a causa de um problema, o Prancha grava um registro técnico de falhas **só no seu computador**, na pasta de dados (`logs/prancha.log`). Ele nunca é enviado: nem com a telemetria ligada.

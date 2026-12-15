@@ -67,6 +67,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "uso", place: "armazenamento", title: "Espaço usado", description: "Tamanho do catálogo, das miniaturas e do cache de páginas.", keywords: ["espaço", "disco", "tamanho", "uso"] },
   { id: "limpar-miniaturas", place: "armazenamento", title: "Limpar miniaturas em cache", description: "Remove as capas geradas; elas são recriadas.", keywords: ["cache", "limpar", "liberar espaço", "capas"] },
   { id: "limpar-paginas", place: "armazenamento", title: "Limpar cache de páginas", description: "Remove as páginas extraídas de arquivos CBR e CB7.", keywords: ["cache", "limpar", "liberar espaço", "cbr", "cb7"] },
+  { id: "backup-exportar", place: "armazenamento", title: "Exportar ou restaurar backup", description: "Um arquivo com a biblioteca, o progresso e as coleções, para guardar ou levar a outro computador.", keywords: ["backup", "cópia de segurança", "exportar", "importar", "restaurar", "salvar", "migrar", "outro computador", "recuperar"] },
+  { id: "backup-automaticas", place: "armazenamento", title: "Cópias automáticas", description: "Cópias diárias e antes de atualizações, para voltar a um ponto anterior.", keywords: ["backup", "cópia", "automática", "restaurar", "voltar", "recuperar", "desfazer"] },
 
   { id: "versao", place: "atualizacoes", title: "Versão instalada", description: "A versão do Prancha neste computador.", keywords: ["versão", "número"] },
   { id: "procurar", place: "atualizacoes", title: "Procurar nova versão", description: "Verifica se há atualização e instala.", keywords: ["atualizar", "atualização", "update", "nova versão", "instalar"] },

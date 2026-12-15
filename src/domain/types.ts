@@ -150,6 +150,40 @@ export interface DiagnosticsStatus {
   e2eFault?: "screen" | "reader";
 }
 
+/** Cópia automática do banco em `backups/auto/`. */
+export interface BackupCopy {
+  name: string;
+  kind: "migration" | "daily" | "restore";
+  createdAt: number;
+  bytes: number;
+}
+
+export type BackupSource = { kind: "file"; path: string } | { kind: "auto"; name: string };
+
+export interface BackupExtension {
+  id: string;
+  name: string;
+  version: string;
+  repository: string;
+}
+
+/** O que um backup traz, validado sem tocar nos dados atuais. */
+export interface BackupPreview {
+  kind: "file" | "auto";
+  createdAt: number;
+  appVersion: string | null;
+  schema: number;
+  older: boolean;
+  counts: { comics: number; onlineSeries: number; collections: number; extensions: number };
+  repositories: { name: string; url: string; keyFingerprint: string }[];
+  missingExtensions: BackupExtension[];
+}
+
+export interface RestoreOutcome {
+  ok: boolean;
+  message: string | null;
+}
+
 export interface StorageInfo {
   dataDir: string;
   databaseBytes: number;

@@ -1,5 +1,6 @@
 //! Prancha — backend nativo.
 
+pub mod backup;
 pub mod commands;
 pub mod core;
 pub mod covers;
@@ -128,6 +129,9 @@ pub fn run() {
             }
             diagnostics::install_panic_hook(verbose);
             log::info!("Prancha {} iniciando", app.package_info().version);
+            // Uma restauração pedida na sessão anterior troca os dados antes de o banco abrir.
+            backup::apply_pending(&data_dir);
+            backup::clean_staging(&data_dir);
             let handle = app.handle().clone();
             let emit: Emit = Arc::new(move |event: &str, payload| {
                 let _ = handle.emit(event, payload);
@@ -165,6 +169,11 @@ pub fn run() {
                         }
                         // Por último, e depois de a janela abrir: capítulos novos das obras da biblioteca.
                         std::thread::sleep(extensions::sources::LIBRARY_CHECK_DELAY.saturating_sub(opened.elapsed()));
+                        match backup::daily(&core.paths.db, &core.paths.data_dir) {
+                            Ok(true) => log::info!("cópia de segurança diária feita"),
+                            Ok(false) => {}
+                            Err(e) => log::warn!("cópia de segurança diária falhou: {e}"),
+                        }
                         match extensions::sources::check_library(&core) {
                             Ok(checked) => log::info!("verificação da biblioteca: {checked} obras consultadas"),
                             Err(e) => log::warn!("verificação da biblioteca falhou: {e}"),
@@ -192,6 +201,12 @@ pub fn run() {
             commands::diagnostics_status,
             commands::diagnostics_report,
             commands::diagnostics_open_logs,
+            commands::backup_list,
+            commands::backup_export,
+            commands::backup_pick,
+            commands::backup_inspect,
+            commands::backup_restore,
+            commands::backup_status,
             commands::get_settings,
             commands::set_setting,
             commands::list_comics,

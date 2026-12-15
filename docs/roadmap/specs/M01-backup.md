@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M01 (inclui A7) |
-| Status | `READY` (com duas decisões abertas na seção 9) |
+| Status | `TESTING` (decisões da seção 9 confirmadas em 2026-12-15) |
 | Prioridade | P0 |
 | Complexidade | M |
 | Depende de | M02 (falhas de backup vão para o log) |
@@ -117,7 +117,9 @@ Sem migração de banco. Sem dependência nova.
 - Arquivos de HQ em caminhos diferentes no outro computador: mitigado pela religação por impressão BLAKE3 que já existe.
 - Restaurar apaga o que foi lido depois do backup: mitigado pela cópia automática antes da restauração e pela confirmação.
 
-## 9. Decisões abertas para o mantenedor
+## 9. Decisões do mantenedor
+
+Confirmadas em 2026-12-15: as quatro recomendações abaixo.
 
 1. **Formato:** banco SQLite dentro do ZIP (recomendado, seção 4) ou JSON por entidade como na auditoria.
 2. **Substituir ou mesclar** na primeira versão: recomendado substituir, com mesclagem numa fase seguinte.

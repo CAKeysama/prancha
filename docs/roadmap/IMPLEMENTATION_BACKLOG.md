@@ -18,7 +18,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | ID | Item | Estado atual | Prioridade | Complexidade | Depende de | Status |
 |---|---|---|---|---|---|---|
 | M02 | Observabilidade: logs, tela de falha, relatório (inclui A2) | PARCIAL | P0 | P | — | `TESTING` |
-| M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `READY` |
+| M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `TESTING` |
 | M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `READY` |
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `READY` |
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `READY` |
@@ -76,7 +76,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** M02.
 - **Arquivos:** `src-tauri/src/backup.rs` (novo), `db.rs`, `lib.rs`, `commands.rs`; configurações (Armazenamento); `src/services/api.ts`; `docs/PRIVACIDADE.md`, `docs/ARCHITECTURE.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M01-backup.md). Quatro decisões abertas na seção 9.
-- **Status:** `READY`.
+- **Status:** `TESTING` (versão 0.15.0; decisões da seção 9 confirmadas pelo mantenedor em 2026-12-15; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M03. Downloads resilientes
 

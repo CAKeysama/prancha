@@ -36,6 +36,7 @@ import { useTelemetry } from "../telemetry/telemetry-context";
 import { TelemetryDetails } from "../telemetry/TelemetryDetails";
 import { MalSettings } from "../mal/MalSettings";
 import { CopyReportButton } from "../diagnostics/Diagnostics";
+import { BackupGroup } from "../backup/Backup";
 import { FontChoice, SoundControls } from "./PreferenceControls";
 
 /** A opção escolhida na pesquisa, destacada por um instante. */
@@ -268,7 +269,7 @@ function StorageSection() {
     }
   };
   return (
-    <Section id="armazenamento" title="Armazenamento" description="Limpar caches não apaga suas HQs nem o progresso.">
+    <Section id="armazenamento" title="Armazenamento" description="Limpar caches não apaga suas HQs nem o progresso. Cópias de segurança no fim da página.">
       <SettingRow id="pasta" label="Pasta de dados do aplicativo" description={info ? <span className="font-mono text-xs break-all select-text">{info.dataDir}</span> : "Carregando…"}>
         <Button icon={FolderOpen} onClick={() => void api.openDataDir().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
           Abrir pasta
@@ -304,6 +305,7 @@ function StorageSection() {
           Limpar cache de páginas
         </Button>
       </SettingRow>
+      <BackupGroup anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
       <ConfirmDialog
         open={confirm !== null}
         title={confirm === "covers" ? "Limpar as miniaturas?" : "Limpar o cache de páginas?"}

@@ -4,8 +4,12 @@ import { invoke, type Channel } from "@tauri-apps/api/core";
 import type {
   AppErrorInfo,
   AppInfo,
+  BackupCopy,
+  BackupPreview,
+  BackupSource,
   CollectionInfo,
   DiagnosticsStatus,
+  RestoreOutcome,
   ComicDetails,
   ComicSummary,
   HomeData,
@@ -100,6 +104,15 @@ export const api = {
   diagnosticsStatus: () => call<DiagnosticsStatus>("diagnostics_status"),
   diagnosticsReport: () => call<string>("diagnostics_report"),
   diagnosticsOpenLogs: () => call<void>("diagnostics_open_logs"),
+
+  backupList: () => call<BackupCopy[]>("backup_list"),
+  /** `null` quando a pessoa cancela o diálogo de salvar. */
+  backupExport: () => call<string | null>("backup_export"),
+  backupPick: () => call<string | null>("backup_pick"),
+  backupInspect: (source: BackupSource) => call<BackupPreview>("backup_inspect", { source }),
+  /** Prepara a troca e reinicia o app. */
+  backupRestore: (source: BackupSource) => call<void>("backup_restore", { source }),
+  backupStatus: () => call<RestoreOutcome | null>("backup_status"),
 
   pickImportPaths: (mode: "files" | "folder") => call<string[] | null>("pick_import_paths", { mode }),
   startImport: (paths: string[]) => call<number>("start_import", { paths }),

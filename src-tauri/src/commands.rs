@@ -14,6 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 
+use crate::backup;
 use crate::core::Core;
 use crate::covers::{self, COVER_PARAMS_VERSION};
 use crate::error::{AppError, AppResult};
@@ -304,6 +305,96 @@ pub async fn open_data_dir(app: AppHandle, state: S<'_>) -> AppResult<()> {
     app.opener()
         .open_path(state.paths.data_dir.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| AppError::user("opener", format!("Não foi possível abrir a pasta ({e}).")))
+}
+
+// ---------------------------------------------------------------------------
+// Cópias de segurança
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn backup_list(state: S<'_>) -> AppResult<Vec<backup::AutoCopy>> {
+    blocking(&state, |c| Ok(backup::list(&c.paths.data_dir))).await
+}
+
+/// Pede o destino e exporta. `None` quando a pessoa cancela o diálogo.
+#[tauri::command]
+pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<String>> {
+    let dest = match e2e_pick() {
+        Some(picked) => picked.and_then(|paths| paths.into_iter().next()),
+        None => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                app.dialog()
+                    .file()
+                    .set_title("Exportar backup do Prancha")
+                    .set_file_name(backup::suggested_name())
+                    .add_filter("Backup do Prancha", &[backup::EXTENSION])
+                    .blocking_save_file()
+                    .and_then(|f| f.into_path().ok())
+            })
+            .await
+            .map_err(|e| AppError::user("internal", e.to_string()))?
+        }
+    };
+    let Some(dest) = dest else { return Ok(None) };
+    let dest = backup::with_extension(dest);
+    let version = app.package_info().version.to_string();
+    blocking(&state, move |c| {
+        backup::export(&c.paths.db, &c.paths.data_dir, &dest, &version)?;
+        log::info!("backup exportado");
+        Ok(Some(dest.to_string_lossy().to_string()))
+    })
+    .await
+}
+
+/// Escolhe um `.prancha-backup` para restaurar. `None` quando a pessoa cancela.
+#[tauri::command]
+pub async fn backup_pick(app: AppHandle) -> AppResult<Option<String>> {
+    let picked = match e2e_pick() {
+        Some(picked) => picked.and_then(|paths| paths.into_iter().next()),
+        None => tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_title("Restaurar backup do Prancha")
+                .add_filter("Backup do Prancha", &[backup::EXTENSION])
+                .blocking_pick_file()
+                .and_then(|f| f.into_path().ok())
+        })
+        .await
+        .map_err(|e| AppError::user("internal", e.to_string()))?,
+    };
+    Ok(picked.map(|p| p.to_string_lossy().to_string()))
+}
+
+/// Valida e mostra o que o backup traz. Não muda nada nos dados atuais.
+#[tauri::command]
+pub async fn backup_inspect(state: S<'_>, source: backup::Source) -> AppResult<backup::Preview> {
+    blocking(&state, move |c| backup::inspect(&c.paths.data_dir, &source)).await
+}
+
+/// Deixa o backup pronto para a troca e reinicia o app, que troca os dados antes de abrir o banco.
+#[tauri::command]
+pub async fn backup_restore(app: AppHandle, state: S<'_>, source: backup::Source) -> AppResult<()> {
+    blocking(&state, move |c| backup::prepare_restore(&c.paths.data_dir, &source)).await?;
+    log::info!("restauração preparada; reiniciando");
+    // Um instante para a resposta chegar à interface, que mostra "Reiniciando…".
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        // Nos testes E2E o app só fecha: quem reabre é o teste, que não acompanharia um processo novo.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PRANCHA_E2E_PICK_FILE").is_some() {
+            app.exit(0);
+            return;
+        }
+        app.restart();
+    });
+    Ok(())
+}
+
+/// Resultado da restauração feita nesta abertura, uma vez.
+#[tauri::command]
+pub fn backup_status() -> Option<backup::RestoreOutcome> {
+    backup::take_outcome()
 }
 
 // ---------------------------------------------------------------------------
