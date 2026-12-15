@@ -3,6 +3,22 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.15.0] - 2026-12-15
+
+Seus dados do Prancha ganham cópias de segurança: automáticas, todo dia e antes de cada atualização, e em arquivo, para guardar ou levar a outro computador.
+
+### Novidades
+
+- **Backup em arquivo**: em Configurações › Armazenamento › Cópias de segurança, "Exportar backup…" gera um arquivo `.prancha-backup` com a biblioteca, o progresso, os estados de leitura, as coleções, a Leitura Guiada, as obras online, os repositórios e a lista de extensões. Arquivos de HQ e capítulos baixados não entram: guarde essas pastas à parte.
+- **Restaurar**: "Restaurar de arquivo…" (ou soltar o `.prancha-backup` na janela) confere o backup sem mexer em nada e mostra o que ele traz, inclusive as extensões que vão precisar ser instaladas de novo. Confirmado, o Prancha reinicia com os dados do backup, e os dados de antes ficam numa cópia automática. Backup de uma versão mais nova ou arquivo estragado é recusado sem alterar nada.
+- **Cópias automáticas**: uma por dia (ficam as quatro mais novas), uma antes de cada atualização que muda o banco de dados (ficam duas) e uma antes de cada restauração. Todas aparecem na mesma tela, com "Restaurar".
+
+### Observações
+
+- O backup em arquivo não leva o acesso ao MyAnimeList (é preciso conectar de novo), a telemetria (o convite aparece de novo no outro computador), o registro de diagnóstico nem os dados guardados pelas extensões. Ele tem os títulos e os caminhos das suas HQs: guarde-o como guardaria a pasta de dados. Detalhes em `docs/PRIVACIDADE.md`.
+- Se não houver espaço no disco para a cópia antes de uma atualização do banco, o Prancha não atualiza o banco e avisa ao abrir, em vez de seguir sem cópia.
+- Depois de restaurar, as capas são recriadas, e HQs cujo arquivo está em outro lugar aparecem como ausentes e podem ser localizadas de novo.
+
 ## [0.14.0] - 2026-12-14
 
 Quando algo dá errado, o Prancha não fecha mais sem explicação: uma falha fica numa tela só, e um relatório de diagnóstico ajuda a contar o que aconteceu. Nada é enviado.
