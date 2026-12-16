@@ -3,6 +3,20 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.19.0] - 2026-12-16
+
+Dá para ler só com o mouse: um clique na lateral da página vira a página, e com zoom é só arrastar para ver o resto do quadro.
+
+### Novidades
+
+- **Clique nas laterais**: em Configurações › Leitura ou no painel do leitor, a opção "Clique nas laterais" faz o clique na esquerda ou na direita da página virar a página, no sentido da direção de leitura (na rolagem contínua, rola uma tela). O centro mostra ou esconde os controles. Ao ligar, as três áreas aparecem desenhadas por um instante. Vem desligada, para nada mudar para quem já lê pelo teclado ou pelos botões.
+- **Duplo clique para aproximar**: com a opção ligada, em página única ou dupla, o duplo clique no centro aproxima a 200% no ponto clicado; outro duplo clique volta ao ajuste.
+- **Arrastar com zoom**: quando a página passa do tamanho da janela, arrastar com o botão esquerdo do mouse move a página, com a mão aberta no cursor. Vale mesmo com a opção desligada, e soltar depois de arrastar nunca vira a página.
+
+### Observações
+
+- Na Leitura Guiada, no editor de regiões e com um painel do leitor aberto, o clique na página não faz nada disso. Os botões laterais e os atalhos de teclado continuam como estavam.
+
 ## [0.18.0] - 2026-12-16
 
 Cada HQ lembra como você gosta de lê-la: mangá da direita para a esquerda e quadrinho ocidental da esquerda para a direita convivem na mesma biblioteca sem trocar a configuração toda vez.
