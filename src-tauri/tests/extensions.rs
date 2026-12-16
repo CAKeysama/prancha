@@ -2137,7 +2137,7 @@ fn a_chapter_becomes_a_valid_cbz_in_the_library() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_chapter_is_read_page_by_page_without_writing_anything() {
+fn a_chapter_is_read_page_by_page_without_downloading_anything() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = pages_server();
     let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
@@ -2287,6 +2287,117 @@ fn a_page_list_that_expired_is_asked_again_after_a_failure() {
     assert!(sources::chapter_page(&core, chapter_id, 0).is_err());
     failing.store(false, Ordering::Relaxed);
     assert!(sources::chapter_page(&core, chapter_id, 0).is_ok());
+}
+
+/// Os arquivos do cache em disco das páginas online.
+fn cached_files(core: &Core) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(core.paths.data_dir.join("cache/online")).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect()
+}
+
+/// Só as páginas.
+fn cached_pages(core: &Core) -> Vec<std::path::PathBuf> {
+    cached_files(core).into_iter().filter(|p| p.extension().is_some_and(|x| x == "png")).collect()
+}
+
+fn age_files(paths: &[std::path::PathBuf], by: Duration) {
+    for path in paths {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - by).unwrap();
+    }
+}
+
+#[test]
+fn a_page_read_once_comes_from_the_disk_on_the_second_reading() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(cached_pages(&core).len(), 3);
+
+    let session = sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(session.page_count, 3);
+    for index in (0..3).rev() {
+        let (bytes, mime) = sources::chapter_page(&core, chapter_id, index).unwrap();
+        assert_eq!((bytes, mime), (common::png(40, 60, (index as u8).wrapping_mul(13)), "image/png"));
+    }
+    assert_eq!(server.seen().len(), 3, "a segunda leitura não pede nada à fonte");
+    assert!(!core.paths.data_dir.join("downloads").exists(), "o cache não é download");
+}
+
+#[test]
+fn downloading_a_chapter_read_online_copies_from_the_disk() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("completed", 3, 3), "{view:?}");
+    assert_eq!(server.seen().len(), 3, "baixar depois de ler não pede nada à fonte");
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    assert_eq!(core.pages.read_page(&info, 2).unwrap().0, common::png(40, 60, 26));
+}
+
+#[test]
+fn half_read_chapters_download_the_rest_from_the_source() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 3), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "a página lida veio do disco");
+    assert_eq!(requests_to(&server, "/1.png"), 1);
+    assert_eq!(requests_to(&server, "/2.png"), 1);
+}
+
+#[test]
+fn an_expired_page_is_asked_again_but_still_serves_when_the_source_fails() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failing = Arc::new(AtomicBool::new(false));
+    let flag = failing.clone();
+    let server = serve(move |_| if flag.load(Ordering::Relaxed) { Reply::status(503) } else { Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png") });
+    let chapter_id = chapter(&core, "obra", &format!("{}|0", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    age_files(&cached_pages(&core), Duration::from_secs(25 * 60 * 60));
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    assert_eq!(server.seen().len(), 2, "vencida depois de 24 h");
+
+    // Também a lista: o capítulo inteiro foi lido há mais de um dia.
+    age_files(&cached_files(&core), Duration::from_secs(25 * 60 * 60));
+    failing.store(true, Ordering::Relaxed);
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap().0, common::png(40, 60, 1), "sem a fonte, a cópia vencida serve");
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(core.page_cache.prune(), 1, "a limpeza tira o capítulo vencido");
+    assert!(cached_pages(&core).is_empty());
+}
+
+#[test]
+fn a_blocked_series_takes_its_cached_pages_along() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let kept = chapter(&core, "Comum", &format!("{}|0", server.base));
+    let blocked = chapter(&core, "Outra", &format!("{}|0", server.base));
+    for id in [kept, blocked] {
+        sources::open_chapter(&core, id, None).unwrap();
+        sources::chapter_page(&core, id, 0).unwrap();
+    }
+    assert_eq!(cached_pages(&core).len(), 2);
+    // A obra foi lida antes de os detalhes revelarem o que ela é.
+    core.db().execute("UPDATE online_series SET title = 'Obra Lolicon' WHERE remote_id = 'Outra'", []).unwrap();
+    assert_eq!(sources::forget_blocked(&core, &core.db()).unwrap(), 1);
+    assert_eq!(cached_pages(&core).len(), 1, "só a página da obra comum fica");
+    assert!(core.page_cache.size() > 0);
+    assert!(core.page_cache.clear() > 0);
+    assert!(cached_pages(&core).is_empty());
 }
 
 #[test]

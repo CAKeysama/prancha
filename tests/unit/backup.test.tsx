@@ -27,8 +27,11 @@ const PREVIEW: BackupPreview = {
   missingExtensions: [{ id: "ext", name: "Fonte Exemplo", version: "1.2.0", repository: "Repo" }],
 };
 
+let online = 0;
+
 beforeEach(() => {
   calls = [];
+  online = 3 * 1024 * 1024;
   copies = [{ name: "diaria-20261201-100000.db", kind: "daily", createdAt: Date.UTC(2026, 11, 1, 13), bytes: 2_500_000 }];
   preview = PREVIEW;
   outcome = null;
@@ -49,7 +52,12 @@ beforeEach(() => {
         case "pending_pdf_covers":
           return [];
         case "storage_info":
-          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0 };
+          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0, onlineBytes: online };
+        case "clear_online_cache": {
+          const freed = online;
+          online = 0;
+          return freed;
+        }
         case "backup_list":
           return copies;
         case "backup_export":
@@ -157,5 +165,19 @@ describe("Cópias de segurança", () => {
   it("reconhece o arquivo de backup pela extensão", () => {
     expect(isBackupFile("C:/x/Prancha-2026-12-15.PRANCHA-BACKUP")).toBe(true);
     expect(isBackupFile("C:/x/revista.cbz")).toBe(false);
+  });
+});
+
+describe("Páginas lidas online", () => {
+  it("mostram quanto ocupam e limpam depois de confirmar", async () => {
+    const { user } = await openStorage();
+    const usage = await screen.findByText("Páginas lidas online");
+    expect(usage.parentElement).toHaveTextContent("3 MB");
+    await user.click(screen.getByRole("button", { name: "Limpar páginas online" }));
+    const dialog = await screen.findByRole("dialog", { name: "Limpar as páginas lidas online?" });
+    expect(calls.some((c) => c.cmd === "clear_online_cache")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Limpar páginas" }));
+    expect(await screen.findByText("Páginas online removidas")).toBeInTheDocument();
+    expect(calls.filter((c) => c.cmd === "clear_online_cache")).toHaveLength(1);
   });
 });

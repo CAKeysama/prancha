@@ -212,6 +212,8 @@ export interface StorageInfo {
   databaseBytes: number;
   coversBytes: number;
   pagesBytes: number;
+  /** Páginas lidas online, guardadas por 24 h. */
+  onlineBytes: number;
 }
 
 export interface AppErrorInfo {

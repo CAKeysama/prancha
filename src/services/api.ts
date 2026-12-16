@@ -150,6 +150,7 @@ export const api = {
   storageInfo: () => call<StorageInfo>("storage_info"),
   clearCoverCache: () => call<number>("clear_cover_cache"),
   clearPageCache: () => call<number>("clear_page_cache"),
+  clearOnlineCache: () => call<number>("clear_online_cache"),
   regenerateCovers: () => call<void>("regenerate_covers"),
   verifyLibrary: () => call<{ missing: number; restored: number }>("verify_library"),
 

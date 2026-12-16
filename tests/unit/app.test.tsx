@@ -68,7 +68,7 @@ function setup() {
         case "get_app_info":
           return { version: "0.1.0", tauriVersion: "2", schemaVersion: 1 };
         case "storage_info":
-          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0 };
+          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0, onlineBytes: 0 };
         default:
           return null;
       }

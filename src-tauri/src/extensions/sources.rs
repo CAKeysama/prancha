@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 
 use super::net::{Access, Cancel, Limits, Request};
+use super::page_cache::ChapterSlot;
 use super::runtime::{ComicDetails, Filter, Installed, Page, PublicationStatus, SearchPage};
 use super::suwayomi::{self, Browse};
 use super::reading::{self, ReadState};
@@ -362,6 +363,8 @@ fn upsert_series(core: &Core, conn: &Connection, series: &NewSeries) -> AppResul
 /// Capítulo já na biblioteca é um arquivo da pessoa: continua lá, sem ligação com a obra.
 fn block_series(core: &Core, conn: &Connection, extension_id: &str, source_id: &str, remote_id: &str) -> AppResult<()> {
     conn.execute("INSERT OR IGNORE INTO blocked_series (extension_id, source_id, remote_id) VALUES (?1, ?2, ?3)", [extension_id, source_id, remote_id])?;
+    // Páginas lidas antes de a obra ser reconhecida também saem.
+    core.page_cache.forget_series(extension_id, source_id, remote_id);
     let id: Option<i64> = conn.query_row("SELECT id FROM online_series WHERE extension_id = ?1 AND source_id = ?2 AND remote_id = ?3", [extension_id, source_id, remote_id], |r| r.get(0)).optional()?;
     if let Some(id) = id {
         downloads::remove_partial_pages(core, conn, id)?;
@@ -887,6 +890,7 @@ struct ChapterRow {
     series_id: i64,
     title: String,
     remote_id: String,
+    series_remote: String,
     comic_id: Option<i64>,
     extension_id: String,
     source_id: String,
@@ -898,10 +902,10 @@ struct ChapterRow {
 
 fn chapter_row(conn: &Connection, id: i64) -> AppResult<ChapterRow> {
     conn.query_row(
-        "SELECT c.series_id, c.title, c.remote_id, c.comic_id, o.extension_id, o.source_id, o.title, o.genres, o.reader_mode, o.reader_direction
+        "SELECT c.series_id, c.title, c.remote_id, c.comic_id, o.extension_id, o.source_id, o.title, o.genres, o.reader_mode, o.reader_direction, o.remote_id
          FROM online_chapters c JOIN online_series o ON o.id = c.series_id WHERE c.id = ?1",
         [id],
-        |r| Ok(ChapterRow { series_id: r.get(0)?, title: r.get(1)?, remote_id: r.get(2)?, comic_id: r.get(3)?, extension_id: r.get(4)?, source_id: r.get(5)?, series_title: r.get(6)?, genres: r.get(7)?, reader_mode: r.get(8)?, reader_direction: r.get(9)? }),
+        |r| Ok(ChapterRow { series_id: r.get(0)?, title: r.get(1)?, remote_id: r.get(2)?, comic_id: r.get(3)?, extension_id: r.get(4)?, source_id: r.get(5)?, series_title: r.get(6)?, genres: r.get(7)?, reader_mode: r.get(8)?, reader_direction: r.get(9)?, series_remote: r.get(10)? }),
     )
     .optional()?
     .ok_or_else(|| AppError::user("chapter_not_found", "Este capítulo não está mais registrado."))
@@ -917,7 +921,13 @@ fn fetch_pages(core: &Core, id: i64, chapter: &ChapterRow, extension: &Installed
     let pages = if extension.bridged { suwayomi::pages(core, &chapter.remote_id, cancel)? } else { core.engine()?.pages(extension, cancel, &chapter.source_id, &chapter.remote_id)? };
     let pages = Arc::new(downloads::ordered_pages(pages)?);
     core.chapter_pages.put(id, pages.clone());
+    core.page_cache.put_page_count(&cache_slot(core, chapter), pages.len());
     Ok(pages)
+}
+
+/// Onde as páginas deste capítulo ficam no cache em disco.
+fn cache_slot(core: &Core, chapter: &ChapterRow) -> ChapterSlot {
+    core.page_cache.slot(&chapter.extension_id, &chapter.source_id, &chapter.series_remote, &chapter.remote_id)
 }
 
 /// Anterior e próximo na ordem de leitura, que não muda com a ordenação escolhida na tela.
@@ -945,7 +955,11 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
         }
         None => {
             let (extension, _) = usable(core, &chapter.extension_id, &chapter.source_id)?;
-            let count = fetch_pages(core, id, &chapter, &extension, cancel)?.len() as i64;
+            // Lido há menos de 24 h: o número de páginas já é conhecido, e as páginas vêm do cache.
+            let count = match core.page_cache.page_count(&cache_slot(core, &chapter)) {
+                Some(count) => count as i64,
+                None => fetch_pages(core, id, &chapter, &extension, cancel)?.len() as i64,
+            };
             let stored: Option<(i64, f64, i64)> = core.db().query_row("SELECT page_index, scroll_ratio, updated_at FROM chapter_progress WHERE chapter_id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
             // Como na biblioteca, um capítulo concluído recomeça ao reler. Um não concluído volta exatamente onde parou.
             let completed: bool = core.db().query_row("SELECT completed_at IS NOT NULL FROM online_chapters WHERE id = ?1", [id], |r| r.get(0))?;
@@ -973,7 +987,8 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
     })
 }
 
-/// Uma página, do arquivo se o capítulo estiver baixado e da fonte se não estiver. Nada fica gravado em disco.
+/// Uma página, do arquivo se o capítulo estiver baixado, do cache em disco se foi lida há menos de 24 h,
+/// e da fonte se não. A que vem da fonte fica gravada no cache (ver page_cache.rs).
 pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &'static str)> {
     let chapter = chapter_row(&core.db(), id)?;
     let local = local_file(&core.db(), chapter.comic_id);
@@ -981,26 +996,43 @@ pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &
         return Ok(core.pages.read_page(&info, index)?);
     }
     let (extension, source) = usable(core, &chapter.extension_id, &chapter.source_id)?;
-    let pages = match core.chapter_pages.get(id) {
-        Some(pages) => pages,
-        None => fetch_pages(core, id, &chapter, &extension, None)?,
+    let slot = cache_slot(core, &chapter);
+    if let Some((bytes, kind)) = core.page_cache.page(&slot, index, false) {
+        return Ok((bytes, mime_of(kind)));
+    }
+    let fetched = (|| {
+        let pages = match core.chapter_pages.get(id) {
+            Some(pages) => pages,
+            None => fetch_pages(core, id, &chapter, &extension, None)?,
+        };
+        let page = pages.get(index).ok_or_else(|| AppError::user("page_not_found", "Esta página não existe."))?;
+        let _permit = core.page_gate.enter();
+        downloads::wait_turn(core, &format!("{}/{}", chapter.extension_id, chapter.source_id), source.min_interval_ms, &Cancel::default())?;
+        downloads::fetch_page(core, &extension, page, index, None).inspect_err(|_| {
+            // Endereços de página podem expirar: a próxima tentativa pede a lista de novo.
+            core.chapter_pages.forget(id);
+        })
+    })();
+    let (bytes, kind) = match fetched {
+        Ok((bytes, kind)) => {
+            core.page_cache.put_page(&slot, index, &bytes, kind);
+            (bytes, kind)
+        }
+        // Sem a fonte, a cópia vencida ainda serve: a página de uma posição não costuma mudar.
+        Err(e) => core.page_cache.page(&slot, index, true).ok_or(e)?,
     };
-    let page = pages.get(index).ok_or_else(|| AppError::user("page_not_found", "Esta página não existe."))?;
-    let _permit = core.page_gate.enter();
-    downloads::wait_turn(core, &format!("{}/{}", chapter.extension_id, chapter.source_id), source.min_interval_ms, &Cancel::default())?;
-    let (bytes, kind) = downloads::fetch_page(core, &extension, page, index, None).inspect_err(|_| {
-        // Endereços de página podem expirar: a próxima tentativa pede a lista de novo.
-        core.chapter_pages.forget(id);
-    })?;
-    let mime = match kind {
+    Ok((bytes, mime_of(kind)))
+}
+
+fn mime_of(kind: &str) -> &'static str {
+    match kind {
         "png" => "image/png",
         "webp" => "image/webp",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
         "avif" => "image/avif",
         _ => "image/jpeg",
-    };
-    Ok((bytes, mime))
+    }
 }
 
 pub fn save_chapter_progress(conn: &Connection, id: i64, page_index: i64, page_count: i64, scroll_ratio: f64) -> AppResult<()> {

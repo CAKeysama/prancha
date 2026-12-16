@@ -708,6 +708,7 @@ pub struct StorageInfo {
     database_bytes: u64,
     covers_bytes: u64,
     pages_bytes: u64,
+    online_bytes: u64,
 }
 
 #[tauri::command]
@@ -723,6 +724,7 @@ pub async fn storage_info(state: S<'_>) -> AppResult<StorageInfo> {
             database_bytes: db_bytes,
             covers_bytes: dir_size(&c.paths.covers),
             pages_bytes: c.pages.cache_size(),
+            online_bytes: c.page_cache.size(),
         })
     })
     .await
@@ -748,6 +750,12 @@ pub async fn clear_cover_cache(state: S<'_>) -> AppResult<u64> {
 #[tauri::command]
 pub async fn clear_page_cache(state: S<'_>) -> AppResult<u64> {
     blocking(&state, |c| Ok(c.pages.clear_cache())).await
+}
+
+/// Apaga as páginas lidas online guardadas no disco. Capítulos baixados não são tocados.
+#[tauri::command]
+pub async fn clear_online_cache(state: S<'_>) -> AppResult<u64> {
+    blocking(&state, |c| Ok(c.page_cache.clear())).await
 }
 
 /// Refaz todas as capas (útil após trocar arquivos de lugar ou atualizar o app).

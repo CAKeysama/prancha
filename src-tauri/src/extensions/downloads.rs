@@ -657,27 +657,50 @@ fn download(core: &Arc<Core>, job: &Job) -> AppResult<()> {
     let info = chapter_info(&core.db(), id)?;
     let extension = install::runnable(core, &info.extension_id)?;
     let source = sources::source_row(&core.db(), &info.extension_id, &info.source_id)?;
-    let pages = ordered_pages(if extension.bridged { suwayomi::pages(core, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })?;
+    let fetch_list = || -> AppResult<Vec<Page>> {
+        ordered_pages(if extension.bridged { suwayomi::pages(core, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })
+    };
+    // Capítulo lido inteiro há menos de 24 h: as páginas vêm do cache em disco, sem consultar a fonte (M07).
+    let slot = core.page_cache.slot(&info.extension_id, &info.source_id, &info.series_remote, &info.chapter_remote);
+    let mut pages: Option<Vec<Page>> = None;
+    let total = match core.page_cache.complete(&slot) {
+        Some(count) => count,
+        None => pages.insert(fetch_list()?).len(),
+    };
     let temp = temp_dir(core, id);
     std::fs::create_dir_all(&temp)?;
 
-    let total = pages.len() as i64;
     let mut stored = existing_pages(&temp);
     let mut bytes: u64 = stored.values().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
-    let done = pages.iter().enumerate().filter(|(position, _)| stored.contains_key(&(position + 1))).count() as i64;
-    core.db().execute("UPDATE chapter_downloads SET pages_total = ?2, pages_done = ?3, bytes = ?4, updated_at = ?5 WHERE id = ?1", params![id, total, done, bytes as i64, now_ms()])?;
+    let done = (0..total).filter(|position| stored.contains_key(&(position + 1))).count() as i64;
+    core.db().execute("UPDATE chapter_downloads SET pages_total = ?2, pages_done = ?3, bytes = ?4, updated_at = ?5 WHERE id = ?1", params![id, total as i64, done, bytes as i64, now_ms()])?;
     notify(core, id);
     ensure_disk_space(core, &temp, bytes)?;
 
     let mut pages_done = done;
-    for (position, page) in pages.iter().enumerate() {
+    for position in 0..total {
         if stored.contains_key(&(position + 1)) {
             continue;
         }
         if job.cancel.load(Ordering::Relaxed) {
             return Err(AppError::user("cancelled", "Operação cancelada."));
         }
-        let (body, extension_name) = fetch_with_retries(core, job, source.min_interval_ms, &extension, page, position)?;
+        let (body, extension_name) = match core.page_cache.page(&slot, position, false) {
+            Some(cached) => cached,
+            None => {
+                // A página venceu no meio do caminho: agora sim a lista da fonte.
+                if pages.is_none() {
+                    let list = fetch_list()?;
+                    if list.len() != total {
+                        core.page_cache.forget_chapter(&slot);
+                        return Err(AppError::user("download_page", "O capítulo mudou na fonte. Tente baixar de novo."));
+                    }
+                    pages = Some(list);
+                }
+                let page = &pages.as_ref().expect("lista consultada acima")[position];
+                fetch_with_retries(core, job, source.min_interval_ms, &extension, page, position)?
+            }
+        };
         bytes += body.len() as u64;
         if bytes > MAX_CHAPTER_BYTES {
             return Err(AppError::user("download_page", "O capítulo passa do limite de tamanho."));
@@ -701,10 +724,10 @@ fn download(core: &Arc<Core>, job: &Job) -> AppResult<()> {
         std::fs::create_dir_all(parent)?;
     }
     let partial = temp.join("capitulo.cbz.part");
-    let mut ordered: Vec<(usize, PathBuf)> = stored.into_iter().filter(|(number, _)| *number <= pages.len()).collect();
+    let mut ordered: Vec<(usize, PathBuf)> = stored.into_iter().filter(|(number, _)| *number <= total).collect();
     ordered.sort_by_key(|(number, _)| *number);
     write_cbz(&partial, &ordered, &comic_info_xml(&info))?;
-    validate_cbz(&partial, pages.len())?;
+    validate_cbz(&partial, total)?;
     status_of(core, id)?;
     std::fs::rename(&partial, &target)?;
     register(core, &info, &target)

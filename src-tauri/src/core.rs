@@ -10,6 +10,7 @@ use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::extensions::downloads::Downloads;
 use crate::extensions::net::Net;
+use crate::extensions::page_cache::PageCache;
 use crate::extensions::runtime::SourceEngine;
 use crate::extensions::sources::{ChapterPages, Gate, Requests};
 use crate::extensions::suwayomi::Suwayomi;
@@ -26,6 +27,8 @@ pub struct AppPaths {
     pub db: PathBuf,
     pub covers: PathBuf,
     pub pages_cache: PathBuf,
+    /// Páginas lidas online (M07). Ver extensions/page_cache.rs.
+    pub online_cache: PathBuf,
 }
 
 impl AppPaths {
@@ -34,6 +37,7 @@ impl AppPaths {
             db: data_dir.join("prancha.db"),
             covers: data_dir.join("cache").join("covers"),
             pages_cache: data_dir.join("cache").join("pages"),
+            online_cache: data_dir.join("cache").join("online"),
             data_dir,
         };
         std::fs::create_dir_all(&p.covers)?;
@@ -58,6 +62,7 @@ pub struct Core {
     /// Separada das capas: a página que a pessoa está lendo não espera uma grade de capas.
     pub page_gate: Gate,
     pub chapter_pages: ChapterPages,
+    pub page_cache: PageCache,
     /// Também só no primeiro uso: sem repositório do Mihon, nada é baixado nem iniciado.
     pub suwayomi: Suwayomi,
     /// Notificações do sistema operacional, ligadas pelo app Tauri. Sem ele (testes), só a central.
@@ -88,7 +93,8 @@ impl Core {
         let importer = Importer::spawn(move || db::open(&db_path), paths.covers.clone(), emit.clone())?;
         // Capas pendentes ou geradas com parâmetros antigos são refeitas em segundo plano.
         importer.enqueue_covers();
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: Gate::default(), chapter_pages: ChapterPages::default(), suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
+        let page_cache = PageCache::new(paths.online_cache.clone());
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: Gate::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {

@@ -4,6 +4,7 @@ pub mod downloads;
 pub mod install;
 pub mod minors;
 pub mod net;
+pub mod page_cache;
 pub mod reading;
 pub mod recommended;
 pub mod repository;

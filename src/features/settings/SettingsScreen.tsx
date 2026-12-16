@@ -239,10 +239,18 @@ function LicensesDialog({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
+type CacheKind = "covers" | "pages" | "online";
+
+const CACHE_TEXT: Record<CacheKind, { title: string; confirm: string; body: string; done: string }> = {
+  covers: { title: "Limpar as miniaturas?", confirm: "Limpar miniaturas", body: "As capas são recriadas em segundo plano. HQs, favoritos, coleções e progresso não mudam.", done: "Miniaturas removidas" },
+  pages: { title: "Limpar o cache de páginas?", confirm: "Limpar cache", body: "As próximas aberturas de arquivos CBR e CB7 podem demorar um pouco mais. Nada mais é alterado.", done: "Cache de páginas limpo" },
+  online: { title: "Limpar as páginas lidas online?", confirm: "Limpar páginas", body: "Os capítulos lidos voltam a ser buscados na fonte. Capítulos baixados e o progresso não mudam.", done: "Páginas online removidas" },
+};
+
 function StorageSection() {
   const toast = useToast();
   const [info, setInfo] = useState<StorageInfo | null>(null);
-  const [confirm, setConfirm] = useState<null | "covers" | "pages">(null);
+  const [confirm, setConfirm] = useState<null | CacheKind>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [covers, setCovers] = useState<{ total: number; done: number } | null>(null);
   const refresh = () => void api.storageInfo().then(setInfo).catch(() => undefined);
@@ -255,12 +263,12 @@ function StorageSection() {
       }),
     [],
   );
-  const clear = async (what: "covers" | "pages") => {
+  const clear = async (what: CacheKind) => {
     setConfirm(null);
     setBusy(what);
     try {
-      const freed = what === "covers" ? await api.clearCoverCache() : await api.clearPageCache();
-      toast.success(what === "covers" ? "Miniaturas removidas" : "Cache de páginas limpo", `${formatBytes(freed)} liberados.${what === "covers" ? " As capas estão sendo recriadas." : ""}`);
+      const freed = what === "covers" ? await api.clearCoverCache() : what === "online" ? await api.clearOnlineCache() : await api.clearPageCache();
+      toast.success(CACHE_TEXT[what].done, `${formatBytes(freed)} liberados.${what === "covers" ? " As capas estão sendo recriadas." : ""}`);
       refresh();
     } catch (e) {
       toast.error("Não foi possível limpar o cache", errorMessage(e));
@@ -278,11 +286,12 @@ function StorageSection() {
       <Anchor id="uso">
         <p className="font-medium">Espaço usado</p>
         {info ? (
-          <dl className="mt-2 grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+          <dl className="mt-2 grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
             {[
               ["Catálogo (banco de dados)", info.databaseBytes],
               ["Miniaturas de capas", info.coversBytes],
               ["Cache de páginas (CBR/CB7)", info.pagesBytes],
+              ["Páginas lidas online", info.onlineBytes],
             ].map(([label, bytes]) => (
               <div key={label as string} className="rounded-md border border-border bg-surface px-3 py-2">
                 <dt className="text-xs text-muted">{label}</dt>
@@ -305,17 +314,20 @@ function StorageSection() {
           Limpar cache de páginas
         </Button>
       </SettingRow>
+      <SettingRow id="limpar-online" label="Limpar páginas lidas online" description="Páginas de capítulos lidos online, guardadas por 24 horas para voltar e baixar sem usar a internet. Até 1 GB.">
+        <Button icon={Trash2} loading={busy === "online"} onClick={() => setConfirm("online")}>
+          Limpar páginas online
+        </Button>
+      </SettingRow>
       <BackupGroup anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm === "covers" ? "Limpar as miniaturas?" : "Limpar o cache de páginas?"}
-        confirmLabel={confirm === "covers" ? "Limpar miniaturas" : "Limpar cache"}
+        title={confirm ? CACHE_TEXT[confirm].title : ""}
+        confirmLabel={confirm ? CACHE_TEXT[confirm].confirm : ""}
         onCancel={() => setConfirm(null)}
         onConfirm={() => void clear(confirm!)}
       >
-        {confirm === "covers"
-          ? "As capas são recriadas em segundo plano. HQs, favoritos, coleções e progresso não mudam."
-          : "As próximas aberturas de arquivos CBR e CB7 podem demorar um pouco mais. Nada mais é alterado."}
+        {confirm && CACHE_TEXT[confirm].body}
       </ConfirmDialog>
     </Section>
   );

@@ -25,7 +25,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `TESTING` |
 | M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `TESTING` |
 | M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `TESTING` |
-| M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `NOT_STARTED` |
+| M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `TESTING` |
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `NOT_STARTED` |
 | M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `NOT_STARTED` |
 | M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `NOT_STARTED` |
@@ -151,7 +151,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src-tauri/src/extensions/sources.rs`, `extensions/downloads.rs`, `pages.rs`, tela de armazenamento.
 - **Critérios de aceitação:** segunda leitura e download depois de ler sem requisição; validade e limite respeitados; obra bloqueada apaga o cache dela.
 - **Testes:** servidor local que conta pedidos; expiração; descarte do mais antigo.
-- **Status:** `NOT_STARTED`.
+- **Especificação:** [M07-cache-de-paginas-online.md](specs/M07-cache-de-paginas-online.md).
+- **Status:** `TESTING` (versão 0.22.0; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M08. Pré-carregamento pela página atual
 

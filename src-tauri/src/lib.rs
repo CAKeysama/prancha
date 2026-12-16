@@ -167,6 +167,10 @@ pub fn run() {
                         if let Err(e) = extensions::sources::prune_stale(&core, &core.db()) {
                             log::warn!("limpeza de obras antigas falhou: {e}");
                         }
+                        let expired = core.page_cache.prune();
+                        if expired > 0 {
+                            log::info!("cache de páginas online: {expired} capítulos vencidos removidos");
+                        }
                         // Por último, e depois de a janela abrir: capítulos novos das obras da biblioteca.
                         std::thread::sleep(extensions::sources::LIBRARY_CHECK_DELAY.saturating_sub(opened.elapsed()));
                         match backup::daily(&core.paths.db, &core.paths.data_dir) {
@@ -247,6 +251,7 @@ pub fn run() {
             commands::storage_info,
             commands::clear_cover_cache,
             commands::clear_page_cache,
+            commands::clear_online_cache,
             commands::regenerate_covers,
             commands::verify_library,
             commands::updates_snapshot,
