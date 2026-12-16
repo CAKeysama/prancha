@@ -1123,6 +1123,7 @@ mod pastas {
         set(&file, FILE_ATTRIBUTE_NORMAL);
         w.core.folders.rescan(w.view().id);
         wait_until("arquivo baixado entrar", || w.comic(&file).is_some());
-        assert_eq!(w.view().cloud_only, 0);
+        // A contagem da tela sai no fim da rodada, um instante depois de a HQ entrar no banco.
+        wait_until("contagem de arquivos na nuvem zerar", || w.view().cloud_only == 0);
     }
 }
