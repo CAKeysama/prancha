@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M12 (evolução de E6) |
-| Status | `TESTING` (implementado com a recomendação da seção 8, à espera da confirmação do mantenedor) |
+| Status | `TESTING` (implementado com a recomendação da seção 8, confirmada pelo mantenedor em 2026-12-16) |
 | Prioridade | P1 |
 | Complexidade | P |
 | Depende de | nada |

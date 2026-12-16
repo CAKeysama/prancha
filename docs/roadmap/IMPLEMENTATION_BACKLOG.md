@@ -106,7 +106,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** nenhuma. Coordenar o número da migração com o PR #53.
 - **Arquivos:** migração 0012, `db.rs`, `formats/comicinfo.rs`, `import.rs`, `library.rs`, `extensions/sources.rs`, `commands.rs`; `ReaderScreen.tsx`, `ChapterReaderScreen.tsx`, `ReaderPanels.tsx`, `DetailsScreen.tsx`, `api.ts`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M12-leitura-por-hq.md). Decisão de comportamento na seção 8.
-- **Status:** `TESTING` (versão 0.18.0, com a recomendação da seção 8; falta a confirmação do mantenedor, o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.18.0, com a recomendação da seção 8, confirmada pelo mantenedor em 2026-12-16; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M10. Clique por zonas e arrastar com zoom
 
