@@ -326,6 +326,7 @@ export function CollectionDetailScreen({ id }: { id: number }) {
           title: collection.name,
           base: { collectionId: id },
           collectionId: id,
+          filterKey: `collection:${id}`,
           onBack: () => nav.navigate({ name: "collections" }),
           backLabel: "Coleções",
           emptyIcon: FolderHeart,

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
 
 use crate::error::AppResult;
 use crate::natural::natural_cmp;
@@ -34,6 +35,10 @@ fn configure(conn: &Connection) -> AppResult<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.create_collation("NATSORT", natural_cmp)?;
+    // O mesmo `fold` do texto de busca (minúsculas, sem acentos), para a pesquisa por campo na biblioteca.
+    conn.create_scalar_function("prancha_fold", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::text::fold(&s)))
+    })?;
     Ok(())
 }
 

@@ -1,4 +1,5 @@
 import type { SortKey } from "./types";
+import { sanitizeLibraryFilters, type SavedFilters } from "./library-filters";
 import { DEFAULT_SHORTCUTS, type ShortcutMap, sanitizeShortcuts } from "./shortcuts";
 
 type ThemePreference = "dark" | "light" | "system";
@@ -41,6 +42,8 @@ export interface Settings {
   "library.sort": SortKey;
   "library.sortDesc": boolean;
   "library.duplicates": DuplicatePolicy;
+  /** Filtros e ordenação de cada lista (biblioteca, favoritos, coleções…), lembrados entre sessões. */
+  "library.filters": Record<string, SavedFilters>;
   "reader.mode": ReaderMode;
   "reader.direction": ReadingDirection;
   "reader.fit": FitMode;
@@ -86,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "library.sort": "title",
   "library.sortDesc": false,
   "library.duplicates": "skip",
+  "library.filters": {},
   "reader.mode": "single",
   "reader.direction": "ltr",
   "reader.fit": "page",
@@ -154,6 +158,8 @@ export function sanitizeSettings(raw: Record<string, unknown>): Settings {
       if (typeof value === "string" && allowed.includes(value)) (out as unknown as Record<string, unknown>)[key] = value;
     } else if (key === "reader.shortcuts") {
       out[key] = sanitizeShortcuts(value);
+    } else if (key === "library.filters") {
+      out[key] = sanitizeLibraryFilters(value);
     } else if (key === "onboarding") {
       out[key] = sanitizeOnboarding(value);
     } else if (key === "sound.volume") {

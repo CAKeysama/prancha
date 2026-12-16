@@ -296,19 +296,30 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
     await expect(page.getByText("1 resultado")).toBeVisible();
     await page.getByRole("button", { name: "Limpar pesquisa" }).click();
     // Abrir cada formato no teste anterior deixou 5 HQs em andamento; a Farol foi concluída.
+    // Filtros de três estados: um clique inclui, outro exclui, o terceiro limpa.
     await page.getByRole("button", { name: "Filtrar" }).click();
-    await page.getByRole("button", { name: "Em andamento", exact: true }).click();
+    const filtros = page.getByRole("dialog", { name: "Filtros" });
+    await filtros.getByRole("button", { name: "Em andamento", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(5);
-    await page.getByRole("button", { name: "Em andamento", exact: true }).click();
-    await page.getByRole("button", { name: "Concluído", exact: true }).click();
+    await filtros.getByRole("button", { name: "Em andamento, incluído" }).click();
+    await expect(page.getByRole("button", { name: "Limpar filtro Exceto Em andamento" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ver detalhes de O Farol de Papel" })).toBeVisible();
+    await shot(page, "06c-biblioteca-filtro-excluir");
+    await filtros.getByRole("button", { name: "Em andamento, excluído" }).click();
+    await filtros.getByRole("button", { name: "Concluído", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(1);
-    await page.getByRole("button", { name: "Concluído", exact: true }).click();
-    await page.getByLabel("Tipo de arquivo").selectOption("pdf");
+    await filtros.getByRole("button", { name: "Concluído, incluído" }).click();
+    await filtros.getByRole("button", { name: "Concluído, excluído" }).click();
+    await filtros.getByRole("button", { name: "PDF", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Limpar filtro PDF" })).toBeVisible();
-    await page.getByLabel("Tipo de arquivo").selectOption("");
+    await filtros.getByRole("button", { name: "Limpar filtros" }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Filtros" })).toHaveCount(0);
+    // Pesquisa com campo e exclusão.
+    await page.getByLabel(/Pesquisar por título/).fill("-farol");
+    await expect(page.getByRole("button", { name: "Ver detalhes de O Farol de Papel" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Limpar pesquisa" }).click();
   });
 
   test("detalhes, edição, favoritos e coleções", async () => {

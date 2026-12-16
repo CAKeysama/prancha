@@ -50,6 +50,7 @@ function Screen({ route }: { route: Route }) {
           key="library"
           preset={{
             title: "Minha biblioteca",
+            filterKey: "library",
             base: {},
             persistSort: true,
             emptyIcon: Library,
@@ -65,6 +66,7 @@ function Screen({ route }: { route: Route }) {
           key="continue"
           preset={{
             title: "Continuar lendo",
+            filterKey: "continue",
             base: { statuses: ["reading"] },
             defaultSort: "recentProgress",
             defaultDesc: true,
@@ -81,6 +83,7 @@ function Screen({ route }: { route: Route }) {
           key="recent"
           preset={{
             title: "Recentes",
+            filterKey: "recent",
             base: { openedOnly: true },
             defaultSort: "opened",
             defaultDesc: true,
@@ -96,6 +99,7 @@ function Screen({ route }: { route: Route }) {
           key="favorites"
           preset={{
             title: "Favoritos",
+            filterKey: "favorites",
             base: { favoritesOnly: true },
             emptyIcon: Star,
             emptyTitle: "Nenhum favorito",

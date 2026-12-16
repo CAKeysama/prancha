@@ -9,7 +9,7 @@ use common::*;
 use prancha_lib::covers::COVER_PARAMS_VERSION;
 use prancha_lib::formats::{self, ComicFormat};
 use prancha_lib::import::{self, DuplicatePolicy, ItemResult};
-use prancha_lib::library::{self, LibraryQuery, MetadataPatch};
+use prancha_lib::library::{self, FieldTerm, LibraryQuery, MetadataPatch};
 use prancha_lib::pages::PageService;
 use prancha_lib::db;
 use rusqlite::Connection;
@@ -554,6 +554,122 @@ fn search_filters_and_sorting() {
     assert_eq!(by_progress[0], "Ação Total 01");
     // Recentes: apenas abertas
     assert_eq!(titles(&e, LibraryQuery { opened_only: true, ..Default::default() }), vec!["Ação Total 01"]);
+}
+
+fn field(field: &str, value: &str, exclude: bool) -> FieldTerm {
+    FieldTerm { field: field.into(), value: value.into(), exclude }
+}
+
+fn tag_and_credit(e: &Env, id: i64, title: &str, writer: Option<&str>, publisher: Option<&str>, tags: &[&str]) {
+    let mut conn = db::open(&e.db_path).unwrap();
+    library::update_metadata(
+        &mut conn,
+        id,
+        &MetadataPatch {
+            title: title.into(),
+            series: None,
+            issue_number: None,
+            volume: None,
+            year: None,
+            writer: writer.map(Into::into),
+            artist: None,
+            publisher: publisher.map(Into::into),
+            summary: None,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn search_terms_exclusions_and_fields_combine() {
+    let e = env();
+    let (a, b, c) = seed(&e);
+    tag_and_credit(&e, a, "Ação Total 01", Some("Ana Roteirista"), Some("Editora Sol"), &["ação", "policial"]);
+    tag_and_credit(&e, b, "Mangá Legal 2", Some("Kenji Autor"), Some("Editora Lua"), &["shonen", "comédia"]);
+    let q = |f: fn(&mut LibraryQuery)| {
+        let mut q = LibraryQuery { sort: Some("title".into()), ..Default::default() };
+        f(&mut q);
+        titles(&e, q)
+    };
+    // Frase entre aspas chega pronta em `words`; acento e caixa não importam.
+    assert_eq!(q(|q| q.words = vec!["mangá legal".into()]), vec!["Mangá Legal 2"]);
+    assert_eq!(q(|q| q.words = vec!["legal mangá".into()]), Vec::<String>::new());
+    // -palavra
+    assert_eq!(q(|q| q.excluded_words = vec!["acao".into()]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    // Campo: autor, editora, tag (com e sem acento).
+    assert_eq!(q(|q| q.fields = vec![field("writer", "kenji", false)]), vec!["Mangá Legal 2"]);
+    assert_eq!(q(|q| q.fields = vec![field("publisher", "editora", false)]), vec!["Ação Total 01", "Mangá Legal 2"]);
+    assert_eq!(q(|q| q.fields = vec![field("tag", "comedia", false)]), vec!["Mangá Legal 2"]);
+    // Excluir um campo mantém quem não tem o campo preenchido.
+    assert_eq!(q(|q| q.fields = vec![field("tag", "shonen", true)]), vec!["Ação Total 01", "Diário de Bordo"]);
+    assert_eq!(q(|q| q.fields = vec![field("writer", "ana", true)]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    // A palavra do campo não vaza para o texto livre: "sol" só existe na editora.
+    assert_eq!(q(|q| q.fields = vec![field("writer", "sol", false)]), Vec::<String>::new());
+    // Campo desconhecido e termo vazio são ignorados.
+    assert_eq!(q(|q| q.fields = vec![field("estado", "x", false), field("tag", "  ", false)]).len(), 3);
+    // Estados, formatos e favoritas: incluir e excluir.
+    library::mark_opened(&e.conn, a, 3).unwrap();
+    library::set_favorite(&e.conn, c, true).unwrap();
+    assert_eq!(q(|q| q.exclude_statuses = vec!["reading".into()]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    assert_eq!(q(|q| q.exclude_statuses = vec!["bogus".into()]).len(), 3);
+    assert_eq!(q(|q| q.exclude_formats = vec!["cb7".into(), "folder".into()]), vec!["Ação Total 01"]);
+    assert_eq!(q(|q| q.exclude_favorites = true), vec!["Ação Total 01", "Mangá Legal 2"]);
+    // Tudo junto: não lidas, sem favoritas, editora "lua", sem a tag "policial".
+    assert_eq!(
+        q(|q| {
+            q.statuses = vec!["unread".into()];
+            q.exclude_favorites = true;
+            q.fields = vec![field("publisher", "lua", false), field("tag", "policial", true)];
+        }),
+        vec!["Mangá Legal 2"]
+    );
+}
+
+/// Medição do M09: rode com `cargo test --release --test backend -- --ignored library_filters_stay_fast --nocapture`.
+#[test]
+#[ignore]
+fn library_filters_stay_fast_with_20k_comics() {
+    let e = env();
+    {
+        let tx = e.conn.unchecked_transaction().unwrap();
+        for i in 0..20_000 {
+            tx.execute(
+                "INSERT INTO comics (path, file_name, title, format, file_size, file_mtime, page_count, status, favorite, writer, publisher, search_text, added_at, fingerprint, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 1, 0, 10, ?5, ?6, ?7, ?8, ?9, 0, ?1, 0)",
+                rusqlite::params![
+                    format!("/x/{i}.cbz"),
+                    format!("{i}.cbz"),
+                    format!("HQ {i}"),
+                    if i % 3 == 0 { "pdf" } else { "cbz" },
+                    ["unread", "reading", "completed"][i % 3],
+                    (i % 7 == 0) as i64,
+                    format!("Autor {}", i % 50),
+                    format!("Editora {}", i % 20),
+                    format!("hq {i} autor {} editora {}", i % 50, i % 20),
+                ],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let query = LibraryQuery {
+        words: vec!["hq".into()],
+        excluded_words: vec!["editora 3".into()],
+        fields: vec![field("writer", "autor 1", false), field("tag", "x", true)],
+        statuses: vec!["unread".into(), "reading".into()],
+        exclude_formats: vec!["pdf".into()],
+        exclude_favorites: true,
+        sort: Some("title".into()),
+        ..Default::default()
+    };
+    library::list_comics(&e.conn, &query).unwrap();
+    let start = std::time::Instant::now();
+    let found = library::list_comics(&e.conn, &query).unwrap();
+    let took = start.elapsed();
+    println!("{} HQs em {took:?}", found.len());
+    assert!(!found.is_empty());
+    assert!(took.as_millis() < 100, "filtros levaram {took:?}");
 }
 
 #[test]

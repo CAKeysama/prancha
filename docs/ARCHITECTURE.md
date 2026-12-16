@@ -42,7 +42,7 @@ A CSP restringe imagens/conexões a `self`, `ipc` e `prancha.localhost`.
 | Banco | SQLite (`rusqlite` bundled), WAL, `synchronous=NORMAL`, chaves estrangeiras com `ON DELETE CASCADE` | Consistente após fechamento inesperado (testado com encerramento forçado no E2E). |
 | Migrações | Lista ordenada em `db.rs`, versão em `PRAGMA user_version`, cada uma em transação | Simples e verificável; banco mais novo que o app é recusado com mensagem clara. |
 | Ordenação natural | `natural.rs`, também registrada como *collation* SQLite `NATSORT` | "Vol 2" antes de "Vol 10" na interface e nas consultas. |
-| Busca | Coluna `search_text` sem acentos e minúscula (título, arquivo, série, autores, editora, número, tags) com `LIKE` por termo | Rápida para dezenas de milhares de itens; "acao" encontra "Ação". |
+| Busca | Coluna `search_text` sem acentos e minúscula (título, arquivo, série, autores, editora, número, tags) com `LIKE` por termo; `autor:`, `serie:`, `editora:` e `tag:` comparam só o campo pela função SQL `prancha_fold`; `-termo` exclui | Rápida para dezenas de milhares de itens (9 ms com 20 mil e todos os filtros); "acao" encontra "Ação". |
 | Lista grande | `@tanstack/react-virtual` na grade e na lista | Só as linhas visíveis são montadas. |
 | Comunicação de progresso | Eventos `import:progress`, `library:changed`, `covers:progress`, `notifications:changed` | A interface não faz polling. |
 

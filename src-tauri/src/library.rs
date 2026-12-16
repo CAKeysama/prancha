@@ -142,14 +142,32 @@ pub struct CoverRef {
 #[serde(rename_all = "camelCase", default)]
 pub struct LibraryQuery {
     pub text: Option<String>,
+    /// Termos prontos da pesquisa (aspas já resolvidas): cada um precisa aparecer no texto de busca.
+    pub words: Vec<String>,
+    /// Termos que não podem aparecer (`-palavra`).
+    pub excluded_words: Vec<String>,
+    /// Pesquisa por campo (`autor:`, `serie:`, `editora:`, `tag:`), com ou sem `-` na frente.
+    pub fields: Vec<FieldTerm>,
     pub statuses: Vec<String>,
+    pub exclude_statuses: Vec<String>,
     pub favorites_only: bool,
+    pub exclude_favorites: bool,
     pub formats: Vec<String>,
+    pub exclude_formats: Vec<String>,
     pub collection_id: Option<i64>,
     pub opened_only: bool,
     pub sort: Option<String>,
     pub descending: bool,
     pub limit: Option<i64>,
+}
+
+/// Um termo de pesquisa num campo. `field`: `writer`, `series`, `publisher` ou `tag`; outro valor é ignorado.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FieldTerm {
+    pub field: String,
+    pub value: String,
+    pub exclude: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -266,28 +284,56 @@ pub fn list_comics(conn: &Connection, q: &LibraryQuery) -> AppResult<Vec<ComicSu
     let mut wheres: Vec<String> = Vec::new();
     let mut args: Vec<Box<dyn ToSql>> = Vec::new();
 
+    let mut like = |clause: &str, term: &str| {
+        let term = fold(term);
+        let term = term.trim();
+        if !term.is_empty() {
+            wheres.push(clause.to_string());
+            args.push(Box::new(format!("%{}%", escape_like(term))));
+        }
+    };
     if let Some(text) = q.text.as_deref() {
         for token in fold(text).split_whitespace() {
-            wheres.push("c.search_text LIKE ? ESCAPE '\\'".into());
-            args.push(Box::new(format!("%{}%", escape_like(token))));
+            like("c.search_text LIKE ? ESCAPE '\\'", token);
         }
     }
-    let statuses: Vec<&String> =
-        q.statuses.iter().filter(|s| matches!(s.as_str(), "unread" | "reading" | "completed")).collect();
-    if !statuses.is_empty() {
-        wheres.push(format!("c.status IN ({})", vec!["?"; statuses.len()].join(",")));
-        for s in statuses {
-            args.push(Box::new(s.clone()));
-        }
+    for word in &q.words {
+        like("c.search_text LIKE ? ESCAPE '\\'", word);
     }
+    for word in &q.excluded_words {
+        like("c.search_text NOT LIKE ? ESCAPE '\\'", word);
+    }
+    for term in &q.fields {
+        let test = match term.field.as_str() {
+            "writer" => "prancha_fold(c.writer) LIKE ? ESCAPE '\\'",
+            "series" => "prancha_fold(c.series) LIKE ? ESCAPE '\\'",
+            "publisher" => "prancha_fold(c.publisher) LIKE ? ESCAPE '\\'",
+            "tag" => "EXISTS (SELECT 1 FROM comic_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.comic_id = c.id AND prancha_fold(t.name) LIKE ? ESCAPE '\\')",
+            _ => continue,
+        };
+        // Excluir também deixa passar quem não tem o campo preenchido.
+        let clause = if term.exclude { format!("NOT coalesce({test}, 0)") } else { test.to_string() };
+        like(&clause, &term.value);
+    }
+    let known = |list: &[String]| -> Vec<String> { list.iter().filter(|s| matches!(s.as_str(), "unread" | "reading" | "completed")).cloned().collect() };
+    let mut set = |column: &str, values: Vec<String>, negate: bool| {
+        if values.is_empty() {
+            return;
+        }
+        wheres.push(format!("c.{column} {}IN ({})", if negate { "NOT " } else { "" }, vec!["?"; values.len()].join(",")));
+        for v in values {
+            args.push(Box::new(v));
+        }
+    };
+    set("status", known(&q.statuses), false);
+    set("status", known(&q.exclude_statuses), true);
+    set("format", q.formats.clone(), false);
+    set("format", q.exclude_formats.clone(), true);
     if q.favorites_only {
         wheres.push("c.favorite = 1".into());
     }
-    if !q.formats.is_empty() {
-        wheres.push(format!("c.format IN ({})", vec!["?"; q.formats.len()].join(",")));
-        for f in &q.formats {
-            args.push(Box::new(f.clone()));
-        }
+    if q.exclude_favorites {
+        wheres.push("c.favorite = 0".into());
     }
     if let Some(cid) = q.collection_id {
         wheres.push("EXISTS (SELECT 1 FROM comic_collections cc WHERE cc.comic_id = c.id AND cc.collection_id = ?)".into());

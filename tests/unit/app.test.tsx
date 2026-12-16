@@ -411,7 +411,7 @@ describe("biblioteca", () => {
   it("pesquisa sem resultado diz isso e oferece limpar", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];
-    overrides.list_comics = (args) => ((args.query as { text?: string }).text ? [] : comics);
+    overrides.list_comics = (args) => ((args.query as { words?: string[] }).words?.length ? [] : comics);
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
@@ -475,7 +475,7 @@ describe("biblioteca", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
   });
 
-  it("pesquisa envia o texto ao banco", async () => {
+  it("pesquisa envia os termos ao banco", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];
     const user = userEvent.setup();
@@ -483,8 +483,62 @@ describe("biblioteca", () => {
     await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
     await user.type(await screen.findByLabelText(/Pesquisar por título/), "saga");
     await waitFor(() =>
-      expect(calls.some((c) => c.cmd === "list_comics" && (c.args.query as { text?: string }).text === "saga")).toBe(true),
+      expect(calls.some((c) => c.cmd === "list_comics" && (c.args.query as { words?: string[] }).words?.join() === "saga")).toBe(true),
     );
+  });
+
+  it("pesquisa com campos e exclusão vai separada ao banco", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.type(await screen.findByLabelText(/Pesquisar por título/), 'autor:"Ana Lu" -spoiler estado:lido');
+    await waitFor(() => {
+      const query = calls.filter((c) => c.cmd === "list_comics").at(-1)?.args.query as Record<string, unknown>;
+      expect(query).toMatchObject({ excludedWords: ["spoiler"], fields: [{ field: "writer", value: "Ana Lu", exclude: false }], statuses: ["completed"] });
+    });
+  });
+
+  it("filtros de três estados ficam salvos e voltam ao reabrir", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    const user = userEvent.setup();
+    const lastQuery = () => calls.filter((c) => c.cmd === "list_comics").at(-1)?.args.query as Record<string, unknown>;
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.click(await screen.findByRole("button", { name: "Filtrar" }));
+    const panel = screen.getByRole("dialog", { name: "Filtros" });
+    await user.click(within(panel).getByRole("button", { name: "PDF" }));
+    expect(within(panel).getByRole("button", { name: "PDF, incluído" })).toBeInTheDocument();
+    await waitFor(() => expect(lastQuery()).toMatchObject({ formats: ["pdf"] }));
+    await user.click(within(panel).getByRole("button", { name: "PDF, incluído" }));
+    await user.click(within(panel).getByRole("button", { name: "Concluído" }));
+    await user.click(within(panel).getByRole("button", { name: "Concluído, incluído" }));
+    await user.click(within(panel).getByRole("radio", { name: "Sem favoritos" }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ excludeFormats: ["pdf"], excludeStatuses: ["completed"], excludeFavorites: true }));
+    const active = screen.getByRole("group", { name: "Filtros ativos" });
+    expect(within(active).getByText("Exceto PDF")).toBeInTheDocument();
+    expect(within(active).getByText("Exceto Concluído")).toBeInTheDocument();
+    expect(within(active).getByText("Exceto Favoritos")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(settings["library.filters"]).toEqual({ library: { statuses: { completed: "exclude" }, favorites: "exclude", formats: { pdf: "exclude" } } }),
+    );
+
+    // Reiniciar: os filtros voltam, e abrir a lista não grava nada.
+    unmount();
+    calls = [];
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    const restored = await screen.findByRole("group", { name: "Filtros ativos" });
+    expect(within(restored).getByText("Exceto PDF")).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === "set_setting" && c.args.key === "library.filters")).toBe(false);
+
+    // Tirar o último filtro esquece a lista.
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto PDF" }));
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto Concluído" }));
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto Favoritos" }));
+    await waitFor(() => expect(settings["library.filters"]).toEqual({}));
   });
 });
 

@@ -24,7 +24,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `TESTING` |
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `TESTING` |
 | M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `TESTING` |
-| M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `NOT_STARTED` |
+| M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `TESTING` |
 | M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `NOT_STARTED` |
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `NOT_STARTED` |
 | M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `NOT_STARTED` |
@@ -139,8 +139,9 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P1 / M. **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/src/library.rs`, `src/features/library/LibraryScreen.tsx`, `src/domain/types.ts`, `src/domain/settings.ts`, parser novo em `src/domain/`.
 - **Critérios de aceitação:** excluir funciona em cada filtro; escolha sobrevive a reiniciar; campo desconhecido vira texto livre.
-- **Testes:** parser por tabela; `list_comics` por combinação; biblioteca gerada de 20 mil itens com consulta abaixo de 100 ms (meta a confirmar).
-- **Status:** `NOT_STARTED`.
+- **Testes:** parser por tabela; `list_comics` por combinação; biblioteca gerada de 20 mil itens com consulta abaixo de 100 ms (medido: 9 ms).
+- **Especificação:** [M09-filtros-persistidos.md](specs/M09-filtros-persistidos.md).
+- **Status:** `TESTING` (versão 0.21.0; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M07. Cache em disco das páginas online
 

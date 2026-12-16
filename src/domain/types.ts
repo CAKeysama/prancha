@@ -76,11 +76,27 @@ export interface CollectionInfo {
 
 export type SortKey = "title" | "added" | "opened" | "progress" | "recentProgress";
 
+/** Campos da pesquisa avançada (`autor:`, `serie:`, `editora:`, `tag:`). */
+export type SearchField = "writer" | "series" | "publisher" | "tag";
+
+export interface FieldTerm {
+  field: SearchField;
+  value: string;
+  exclude: boolean;
+}
+
 export interface LibraryQuery {
   text?: string;
+  /** Termos prontos da pesquisa: cada um precisa aparecer (frases entre aspas chegam inteiras). */
+  words?: string[];
+  excludedWords?: string[];
+  fields?: FieldTerm[];
   statuses?: ReadStatus[];
+  excludeStatuses?: ReadStatus[];
   favoritesOnly?: boolean;
+  excludeFavorites?: boolean;
   formats?: ComicFormat[];
+  excludeFormats?: ComicFormat[];
   collectionId?: number;
   openedOnly?: boolean;
   sort?: SortKey;

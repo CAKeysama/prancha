@@ -80,7 +80,7 @@ A etapa termina quando os sete itens estiverem `COMPLETED`.
 
 ### Etapa 2. Evolução de funcionalidades
 
-M09, M07, M08, M06, M13, M24, M26, M21, E8, depois M11, M15, M17 e M30. Termina quando M09, M07, M08, M06 e M13 (os P1) estiverem `COMPLETED`; os P2 podem seguir em paralelo com a etapa 3.
+M09, M07, M08, M06, M13, M24, M26, M21, E8, depois M11, M15, M17 e M30. Especificações escritas: [M09](specs/M09-filtros-persistidos.md). Termina quando M09, M07, M08, M06 e M13 (os P1) estiverem `COMPLETED`; os P2 podem seguir em paralelo com a etapa 3.
 
 ### Etapa 3. Evolução arquitetural
 
