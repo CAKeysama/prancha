@@ -189,3 +189,22 @@ export function clickZoneAction(x: number, width: number, direction: ReadingDire
 export function isDrag(dx: number, dy: number): boolean {
   return Math.hypot(dx, dy) > DRAG_THRESHOLD_PX;
 }
+
+/** Ajustes de imagem das páginas (M11). */
+export interface PageLook {
+  dim: number;
+  grayscale: boolean;
+  invert: boolean;
+}
+
+/** O `filter` CSS das páginas, ou `none`. Só muda a exibição: o arquivo e as capas ficam como estão. */
+export function pageFilter({ dim, grayscale, invert }: PageLook): string {
+  const parts: string[] = [];
+  if (grayscale) parts.push("grayscale(1)");
+  if (invert) parts.push("invert(1)");
+  const level = Math.min(80, Math.max(0, Math.round(dim)));
+  if (level > 0) parts.push(`brightness(${(100 - level) / 100})`);
+  return parts.length ? parts.join(" ") : "none";
+}
+
+export const BACKGROUND_LABELS = { theme: "Do tema", black: "Preto", white: "Branco" } as const;

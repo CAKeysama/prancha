@@ -37,6 +37,7 @@ import {
   isContinuous,
   chapterStartLabel,
   nextMode,
+  pageFilter,
   pageIndicator,
   spreadIndexOf,
   zoomIn,
@@ -262,6 +263,9 @@ export function ReaderScreen({ id }: { id: number }) {
   }
   return <Reader key={session.comic.id} content={content} pdf={pdf} zoomState={zoomState} />;
 }
+
+/** O fundo atrás das páginas (M11). */
+const READER_BACKGROUND = { theme: "bg-reader", black: "bg-black", white: "bg-white" } as const;
 
 export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: ReaderContent; pdf: PDFDocumentProxy | null; zoomState: [number, Dispatch<SetStateAction<number>>] }) {
   const nav = useNav();
@@ -728,7 +732,15 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   );
 
   return (
-    <div ref={root} role="region" className="relative flex h-full flex-col overflow-hidden bg-reader text-fg" onMouseMove={showControls} aria-label={`Leitor: ${content.title}`}>
+    <div
+      ref={root}
+      role="region"
+      className={cn("relative flex h-full flex-col overflow-hidden text-fg", READER_BACKGROUND[settings["reader.background"]])}
+      // Os ajustes de imagem chegam às páginas por esta variável; capas, miniaturas e a Leitura Guiada não a usam.
+      style={{ "--page-filter": pageFilter({ dim: settings["reader.dim"], grayscale: settings["reader.grayscale"], invert: settings["reader.invert"] }) } as React.CSSProperties}
+      onMouseMove={showControls}
+      aria-label={`Leitor: ${content.title}`}
+    >
       {/* Barra superior */}
       <header
         inert={barsInert}

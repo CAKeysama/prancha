@@ -88,7 +88,7 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
             setFailure({ src, message });
           })
         }
-        className="block h-full w-full select-none"
+        className="p-page block h-full w-full select-none"
         style={{ objectFit: flush ? "fill" : "contain" }}
       />
     </div>
@@ -151,7 +151,7 @@ function PdfPage({ index, width, height, pdf, onSize }: Omit<PageViewProps, "src
   return (
     <div className="relative shrink-0 bg-white" style={{ width, height }}>
       {rendering && <PageLoading />}
-      <canvas ref={canvas} aria-label={`Página ${index + 1}`} aria-busy={rendering || undefined} role="img" className="block h-full w-full" />
+      <canvas ref={canvas} aria-label={`Página ${index + 1}`} aria-busy={rendering || undefined} role="img" className="p-page block h-full w-full" />
     </div>
   );
 }

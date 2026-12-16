@@ -10,7 +10,8 @@ import { IconButton } from "../../src/components/Button";
 import { TOOLTIP_DELAY_MS } from "../../src/components/Tooltip";
 import type { ChapterReadInfo, ChapterView, LibrarySeries, SeriesCard, SourceSummary } from "../../src/domain/online";
 import { usePreload } from "../../src/features/reader/PageView";
-import { clickZoneAction, isDrag, readerChoiceLabel } from "../../src/domain/reader";
+import { clickZoneAction, isDrag, pageFilter, readerChoiceLabel } from "../../src/domain/reader";
+import { sanitizeSettings } from "../../src/domain/settings";
 import { DOUBLE_CLICK_MS } from "../../src/features/reader/usePagePointer";
 
 describe("Tooltip dos botões só com ícone", () => {
@@ -607,6 +608,44 @@ describe("Leitor", () => {
     });
     expect(calls.some((c) => c.cmd === "comic_set_reader_mode" || c.cmd === "comic_set_reader_direction")).toBe(false);
     expect(screen.queryByRole("button", { name: "Usar como padrão" })).toBeNull();
+  });
+
+  it("ajustes de imagem: valem para as páginas e não para as miniaturas do índice, e Restaurar volta ao normal", async () => {
+    await openReader();
+    const region = screen.getByRole("region", { name: /^Leitor:/ });
+    expect(region.style.getPropertyValue("--page-filter")).toBe("none");
+    expect(region.className).toContain("bg-reader");
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Tons de cinza" }));
+    await userEvent.click(screen.getByRole("switch", { name: /Inverter cores/ }));
+    await userEvent.click(within(screen.getByRole("radiogroup", { name: "Fundo" })).getByRole("radio", { name: "Preto" }));
+    await waitFor(() => expect(region.style.getPropertyValue("--page-filter")).toBe("grayscale(1) invert(1)"));
+    expect(region.className).toContain("bg-black");
+    expect(screen.getAllByRole("img", { name: /^Página / }).every((img) => img.classList.contains("p-page"))).toBe(true);
+    await waitFor(() => {
+      const saved = calls.filter((c) => c.cmd === "set_setting").map((c) => [c.args.key, c.args.value]);
+      expect(saved).toContainEqual(["reader.grayscale", true]);
+      expect(saved).toContainEqual(["reader.background", "black"]);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(region.style.getPropertyValue("--page-filter")).toBe("none"));
+    expect(region.className).toContain("bg-reader");
+
+    // O índice mostra as miniaturas como são.
+    await userEvent.click(screen.getByRole("button", { name: /Fechar configurações de leitura/ }));
+    await userEvent.keyboard("i");
+    const index = screen.getByRole("complementary", { name: "Índice de páginas" });
+    expect(index.querySelector("img.p-page")).toBeNull();
+  });
+
+  it("escurecer e os demais ajustes viram um filtro só, e valores salvos estranhos voltam ao seguro", () => {
+    expect(pageFilter({ dim: 0, grayscale: false, invert: false })).toBe("none");
+    expect(pageFilter({ dim: 30, grayscale: true, invert: false })).toBe("grayscale(1) brightness(0.7)");
+    expect(pageFilter({ dim: 500, grayscale: false, invert: true })).toBe("invert(1) brightness(0.2)");
+    const s = sanitizeSettings({ "reader.dim": 95, "reader.background": "roxo", "reader.invert": "sim" });
+    expect(s["reader.dim"]).toBe(80);
+    expect(s["reader.background"]).toBe("theme");
+    expect(s["reader.invert"]).toBe(false);
   });
 
   it("uma HQ sem escolha segue o padrão e não oferece Usar como padrão", async () => {

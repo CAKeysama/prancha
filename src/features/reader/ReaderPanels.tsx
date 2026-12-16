@@ -3,10 +3,10 @@ import { EyeOff, Keyboard, RotateCcw, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { Kbd } from "../../components/Feedback";
-import { Segmented, Select, Switch } from "../../components/Form";
+import { Segmented, Select, Slider, Switch } from "../../components/Form";
 import { cn } from "../../components/cn";
-import { FIT_LABELS, MODE_LABELS } from "../../domain/reader";
-import type { ClickZones, ControlsBehavior, FitMode, ReaderMode, ReadingDirection, WheelBehavior } from "../../domain/settings";
+import { BACKGROUND_LABELS, FIT_LABELS, MODE_LABELS } from "../../domain/reader";
+import { MAX_DIM, type ClickZones, type ControlsBehavior, type FitMode, type ReaderBackground, type ReaderMode, type ReadingDirection, type WheelBehavior } from "../../domain/settings";
 import { SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKey, type ShortcutMap } from "../../domain/shortcuts";
 import { useSettings } from "../../app/settings-context";
 import type { PageSrc } from "../../services/urls";
@@ -169,6 +169,7 @@ export function ReaderSettingsPanel({
             { value: "always", label: "Sempre visíveis" },
           ]}
         />
+        <ImageSettings />
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">
           <Button size="sm" icon={Keyboard} onClick={onShowShortcuts}>
             Atalhos de teclado
@@ -194,6 +195,57 @@ export function ReaderSettingsPanel({
         A leitura volta para a página 1 e a posição salva é substituída.
       </ConfirmDialog>
     </SidePanel>
+  );
+}
+
+/**
+ * Ajustes de imagem (M11): fundo, escurecer, tons de cinza e inverter. Só mudam a exibição das páginas do leitor;
+ * capas, miniaturas e a Leitura Guiada ficam como são.
+ */
+function ImageSettings() {
+  const { settings, update } = useSettings();
+  const dim = settings["reader.dim"];
+  const changed = settings["reader.background"] !== "theme" || dim > 0 || settings["reader.grayscale"] || settings["reader.invert"];
+  return (
+    <section aria-labelledby="reader-image" className="space-y-4 border-t border-border pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="reader-image" className="text-sm font-semibold">
+          Imagem
+        </h3>
+        {changed && (
+          <button
+            type="button"
+            className="text-xs text-muted underline underline-offset-2 hover:text-fg"
+            onClick={() => {
+              void update("reader.background", "theme");
+              void update("reader.dim", 0);
+              void update("reader.grayscale", false);
+              void update("reader.invert", false);
+            }}
+          >
+            Restaurar
+          </button>
+        )}
+      </div>
+      <Segmented<ReaderBackground>
+        label="Fundo"
+        value={settings["reader.background"]}
+        onChange={(v) => void update("reader.background", v)}
+        size="sm"
+        options={(["theme", "black", "white"] as ReaderBackground[]).map((value) => ({ value, label: BACKGROUND_LABELS[value] }))}
+      />
+      <Slider
+        label="Escurecer"
+        min={0}
+        max={MAX_DIM}
+        step={10}
+        value={dim}
+        valueText={dim === 0 ? "Não" : `${dim}%`}
+        onChange={(v) => void update("reader.dim", v)}
+      />
+      <Switch label="Tons de cinza" checked={settings["reader.grayscale"]} onChange={(v) => void update("reader.grayscale", v)} />
+      <Switch label="Inverter cores" description="Páginas brancas ficam escuras, para ler à noite." checked={settings["reader.invert"]} onChange={(v) => void update("reader.invert", v)} />
+    </section>
   );
 }
 

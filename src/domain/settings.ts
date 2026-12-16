@@ -13,6 +13,8 @@ type EndBehavior = "stay" | "library";
 export type ControlsBehavior = "autohide" | "always";
 /** Clique nas laterais da página: desligado (padrão) ou vira a página pelos lados. */
 export type ClickZones = "off" | "sides";
+/** Fundo atrás das páginas: o do tema, preto ou branco. */
+export type ReaderBackground = "theme" | "black" | "white";
 type LibraryView = "grid" | "list";
 type ThumbSize = "small" | "medium" | "large";
 type Density = "comfortable" | "compact";
@@ -52,6 +54,12 @@ export interface Settings {
   "reader.end": EndBehavior;
   "reader.controls": ControlsBehavior;
   "reader.clickZones": ClickZones;
+  /** Ajustes de imagem (M11): valem só para as páginas do leitor, nunca para capas nem para a Leitura Guiada. */
+  "reader.background": ReaderBackground;
+  /** Quanto escurecer as páginas, de 0 a 80 (%). */
+  "reader.dim": number;
+  "reader.grayscale": boolean;
+  "reader.invert": boolean;
   "reader.shortcuts": ShortcutMap;
   /** Plugin de fontes de leitura: sem ele, nada de Explorar, extensões ou repositórios. */
   "plugins.online": boolean;
@@ -98,6 +106,10 @@ export const DEFAULT_SETTINGS: Settings = {
   "reader.end": "stay",
   "reader.controls": "autohide",
   "reader.clickZones": "off",
+  "reader.background": "theme",
+  "reader.dim": 0,
+  "reader.grayscale": false,
+  "reader.invert": false,
   "reader.shortcuts": DEFAULT_SHORTCUTS,
   "plugins.online": false,
   "notifications.chapters": true,
@@ -134,6 +146,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   "reader.end": ["stay", "library"],
   "reader.controls": ["autohide", "always"],
   "reader.clickZones": ["off", "sides"],
+  "reader.background": ["theme", "black", "white"],
 };
 
 function sanitizeOnboarding(v: unknown): OnboardingState {
@@ -146,6 +159,9 @@ function sanitizeOnboarding(v: unknown): OnboardingState {
   const step = typeof o.step === "number" && Number.isInteger(o.step) && o.step >= 0 && o.step < ONBOARDING_STEPS.length ? o.step : 0;
   return { status, step, readerTip: o.readerTip === true, flow: 2 };
 }
+
+/** O máximo de "Escurecer": acima disso a página fica ilegível. */
+export const MAX_DIM = 80;
 
 /** Mescla valores salvos com os padrões, descartando o que for inválido. */
 export function sanitizeSettings(raw: Record<string, unknown>): Settings {
@@ -162,6 +178,8 @@ export function sanitizeSettings(raw: Record<string, unknown>): Settings {
       out[key] = sanitizeLibraryFilters(value);
     } else if (key === "onboarding") {
       out[key] = sanitizeOnboarding(value);
+    } else if (key === "reader.dim") {
+      if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.round(Math.min(MAX_DIM, Math.max(0, value)));
     } else if (key === "sound.volume") {
       if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.round(Math.min(100, Math.max(0, value)));
     } else if (key === "notifications.nativeMutedUntil") {

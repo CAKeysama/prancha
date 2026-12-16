@@ -49,6 +49,12 @@ describe("Leitura Guiada: estados", () => {
     expect(await screen.findByTestId("guided-progress")).toHaveTextContent("1 de 1");
   });
 
+  it("os ajustes de imagem do leitor não valem na Leitura Guiada", async () => {
+    open(() => ({ pageIndex: 0, source: "auto", regions: [region("a", 0.1, 0.9)], panels: [], needsReview: false }));
+    expect(await screen.findByTestId("guided-progress")).toBeInTheDocument();
+    expect(screen.getByTestId("guided-reader").style.getPropertyValue("--page-filter")).toBe("none");
+  });
+
   it("região duvidosa aparece marcada e pede revisão", async () => {
     open(() => ({ pageIndex: 0, source: "auto", regions: [region("a", 0.1, 0.4)], panels: [], needsReview: true }));
     expect(await screen.findByRole("button", { name: "Corrigir regiões (há regiões duvidosas)" })).toBeInTheDocument();
