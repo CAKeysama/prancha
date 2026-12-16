@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.28.0] - 2026-12-16
+
+Os capítulos que saíram nas obras que você acompanha ficam numa lista só, por dia, para ler em sequência.
+
+### Novidades
+
+- **Novidades em Notificações**: o filtro "Capítulos novos" da central mostra os capítulos que chegaram nas obras da biblioteca, agrupados por dia ("Hoje", "Ontem", …). Cada linha tem Ler, marcar como lido e baixar. "Não lidos" deixa só o que falta ler, e o capítulo marcado como lido sai da lista. As teclas J e K andam pela lista. Os avisos de capítulos novos continuam em "Todas as categorias", e marcar como lido aqui não atualiza o MyAnimeList.
+
 ## [0.27.0] - 2026-12-16
 
 Organize vários quadrinhos de uma vez: selecione com Ctrl ou Shift e aplique a mesma ação a todos.
