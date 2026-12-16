@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M13 |
-| Status | `TESTING` (versão 0.25.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 |
 | Complexidade | M |
 | Depende de | nada |

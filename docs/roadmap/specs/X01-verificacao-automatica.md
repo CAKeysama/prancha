@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | X01 (fora do plano original) |
-| Status | `TESTING` (versão 0.31.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 (pedido do mantenedor) |
 | Complexidade | M |
 | Depende de | nada |

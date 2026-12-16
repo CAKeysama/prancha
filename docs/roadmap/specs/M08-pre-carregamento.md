@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M08 |
-| Status | `TESTING` (versão 0.23.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 |
 | Complexidade | M |
 | Depende de | M07 |

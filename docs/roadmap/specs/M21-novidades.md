@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M21 |
-| Status | `TESTING` (versão 0.28.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P2 |
 | Complexidade | M |
 | Depende de | nada |

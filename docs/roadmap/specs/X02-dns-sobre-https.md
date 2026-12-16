@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | X02 (fora do plano original) |
-| Status | `TESTING` (versão 0.32.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 (pedido do mantenedor) |
 | Complexidade | M |
 | Depende de | X01 (mesma tela de opções; as janelas de verificação passam a usar o túnel) |

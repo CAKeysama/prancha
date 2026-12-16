@@ -55,7 +55,7 @@ Legenda: ✅ concluída · 🟡 parcial · ⛔ bloqueada · ⬜ pendente
 | 9 | Início, Biblioteca (grade/lista, busca, filtros, ordenação), Detalhes, Favoritos, Recentes, Coleções | 3,8 | fluxos exercitados no app real | ✅ |
 | 10 | Leitor (página única/dupla/vertical, ajustes, zoom, RTL, tela cheia, atalhos, progresso) | 7,8 | progresso sobrevive a reinício | ✅ |
 | 11 | Tutorial de primeira execução | 9,10 | E2E: exibir, importar de verdade, pular, persistir, reabrir | ✅ |
-| 12 | Configurações (aparência, leitura, biblioteca, armazenamento, geral, licenças) | 8 | todas as opções exibidas funcionam | ✅ (pastas monitoradas a partir da 0.24.0) |
+| 12 | Configurações (aparência, leitura, biblioteca, armazenamento, geral, licenças) | 8 | todas as opções exibidas funcionam | ✅ (pastas monitoradas a partir da 0.14.0) |
 | 13 | Testes unitários/integração/E2E + relatório | todos | `docs/TEST_REPORT.md` com resultados reais | ✅ |
 | 14 | Validação visual com capturas | 9–12 | `artifacts/screenshots/` revisado | ✅ (inclui revisão pelas diretrizes da Apple) |
 | 15 | Instalador Windows (NSIS/MSI) + README/ARCHITECTURE | todos | instalador gerado e verificado | ✅ NSIS instalado/executado/desinstalado em modo silencioso; MSI gerado, não instalado |
@@ -74,7 +74,7 @@ Legenda: ✅ concluída · 🟡 parcial · ⛔ bloqueada · ⬜ pendente
 ## 5. Limitações conhecidas
 
 1. EPUB e outros formatos de livro digital não são suportados (são relatados como "Formato não suportado").
-2. Pastas monitoradas chegaram na 0.24.0 ([M06](roadmap/specs/M06-pastas-monitoradas.md)); pastas do OneDrive e de rede reais ainda não foram conferidas no Windows.
+2. Pastas monitoradas chegaram na 0.14.0 ([M06](roadmap/specs/M06-pastas-monitoradas.md)); pastas do OneDrive e de rede reais ainda não foram conferidas no Windows.
 3. Na primeira pintura, a janela nativa usa fundo escuro; quem escolheu o tema claro pode ver um instante de fundo escuro antes do conteúdo (o conteúdo em si já nasce no tema certo).
 4. Binários e instaladores não são assinados digitalmente.
 5. Ver também "Não verificado / limitações" em `TEST_REPORT.md`.

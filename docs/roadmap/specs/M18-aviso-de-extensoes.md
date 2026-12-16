@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M18 |
-| Status | `TESTING` (versão 0.20.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P2 |
 | Complexidade | P |
 | Depende de | nada |

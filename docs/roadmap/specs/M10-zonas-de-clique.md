@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M10 |
-| Status | `TESTING` (versão 0.19.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 |
 | Complexidade | P |
 | Depende de | nada (convém vir depois de M12, que também mexe no painel do leitor) |

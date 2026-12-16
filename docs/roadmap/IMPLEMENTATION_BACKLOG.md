@@ -76,7 +76,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** M02.
 - **Arquivos:** `src-tauri/src/backup.rs` (novo), `db.rs`, `lib.rs`, `commands.rs`; configurações (Armazenamento); `src/services/api.ts`; `docs/PRIVACIDADE.md`, `docs/ARCHITECTURE.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M01-backup.md). Quatro decisões abertas na seção 9.
-- **Status:** `TESTING` (versão 0.15.0; decisões da seção 9 confirmadas pelo mantenedor em 2026-12-15; falta o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; decisões da seção 9 confirmadas pelo mantenedor em 2026-12-15; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M03. Downloads resilientes
 
@@ -86,7 +86,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** M02.
 - **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `net.rs` (`Retry-After`), `backup.rs` (espaço livre compartilhado; a feature de `windows-sys` já veio no M01), `src/features/online/DownloadsScreen.tsx`, `docs/ARCHITECTURE.md`, `docs/TEST_REPORT.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M03-downloads-resilientes.md).
-- **Status:** `TESTING` (versão 0.16.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
 
 ### M20. AVIF
 
@@ -96,7 +96,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `src-tauri/src/extensions/sources.rs`, `src-tauri/src/covers.rs` (`validate_page`, `avif_dimensions`), `docs/extensions/COMPATIBILITY.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 5 e 6](specs/M20-avif.md).
-- **Status:** `TESTING` (versão 0.17.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
 
 ### M12. Modo e direção por HQ local
 
@@ -106,7 +106,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** nenhuma. Coordenar o número da migração com o PR #53.
 - **Arquivos:** migração 0012, `db.rs`, `formats/comicinfo.rs`, `import.rs`, `library.rs`, `extensions/sources.rs`, `commands.rs`; `ReaderScreen.tsx`, `ChapterReaderScreen.tsx`, `ReaderPanels.tsx`, `DetailsScreen.tsx`, `api.ts`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M12-leitura-por-hq.md). Decisão de comportamento na seção 8.
-- **Status:** `TESTING` (versão 0.18.0, com a recomendação da seção 8, confirmada pelo mantenedor em 2026-12-16; falta o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0, com a recomendação da seção 8, confirmada pelo mantenedor em 2026-12-16; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M10. Clique por zonas e arrastar com zoom
 
@@ -116,7 +116,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Dependências:** nenhuma (depois de M12, que mexe no mesmo painel).
 - **Arquivos:** `src/domain/settings.ts`, `src/domain/settings-search.ts`, `src/features/reader/Views.tsx`, `ReaderScreen.tsx`, `ReaderPanels.tsx`, `SettingsScreen.tsx`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M10-zonas-de-clique.md). O que mudou na implementação está na seção 8.
-- **Status:** `TESTING` (versão 0.19.0; falta o E2E e a conferência visual no Windows com WebView2, com mouse e touchpad).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2, com mouse e touchpad).
 
 ## Etapa 1, restante
 
@@ -128,7 +128,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src-tauri/src/notifications.rs` (novo `Kind`), `extensions/repository.rs`, `src/features/online/ExtensionsScreen.tsx`, barra lateral.
 - **Critérios de aceitação:** um aviso para N extensões; nada para extensões incompatíveis; "Atualizar todas" mantém a verificação de assinatura e isola a falha de uma extensão.
 - **Testes:** Rust para o agrupamento e o filtro de incompatíveis; unitário do contador. Detalhes na [especificação](specs/M18-aviso-de-extensoes.md).
-- **Status:** `TESTING` (versão 0.20.0; falta a conferência visual no Windows com WebView2). "Atualizar todas" deixa de fora, para a revisão uma a uma, as versões que pedem permissões novas.
+- **Status:** `TESTING` (versão 0.14.0; falta a conferência visual no Windows com WebView2). "Atualizar todas" deixa de fora, para a revisão uma a uma, as versões que pedem permissões novas.
 
 ## Etapa 2
 
@@ -141,7 +141,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Critérios de aceitação:** excluir funciona em cada filtro; escolha sobrevive a reiniciar; campo desconhecido vira texto livre.
 - **Testes:** parser por tabela; `list_comics` por combinação; biblioteca gerada de 20 mil itens com consulta abaixo de 100 ms (medido: 9 ms).
 - **Especificação:** [M09-filtros-persistidos.md](specs/M09-filtros-persistidos.md).
-- **Status:** `TESTING` (versão 0.21.0; falta o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M07. Cache em disco das páginas online
 
@@ -152,7 +152,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Critérios de aceitação:** segunda leitura e download depois de ler sem requisição; validade e limite respeitados; obra bloqueada apaga o cache dela.
 - **Testes:** servidor local que conta pedidos; expiração; descarte do mais antigo.
 - **Especificação:** [M07-cache-de-paginas-online.md](specs/M07-cache-de-paginas-online.md).
-- **Status:** `TESTING` (versão 0.22.0; falta o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M08. Pré-carregamento pela página atual
 
@@ -163,7 +163,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Critérios de aceitação:** abrir na página 30 entrega a 30 primeiro; intervalo da fonte respeitado.
 - **Testes:** servidor local com atraso; salto da 3 para a 40.
 - **Especificação:** [M08-pre-carregamento.md](specs/M08-pre-carregamento.md).
-- **Status:** `TESTING` (versão 0.23.0; falta o E2E e a conferência visual no Windows com WebView2).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2).
 
 ### M06. Pastas monitoradas
 
@@ -173,7 +173,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src-tauri/src/import.rs`, módulo novo de observação, migração `library_folders`, configurações.
 - **Critérios de aceitação:** arquivo copiado aos poucos só entra completo; pasta de rede desconectada não marca tudo como ausente; arquivo do OneDrive só na nuvem não é baixado à força.
 - **Testes:** [especificação, seção 8](specs/M06-pastas-monitoradas.md).
-- **Status:** `TESTING` (versão 0.24.0; falta o E2E e a conferência visual no Windows com WebView2, com uma pasta do OneDrive e uma de rede reais).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2, com uma pasta do OneDrive e uma de rede reais).
 
 ### M13. Grupos de tradução e capítulos faltando
 
@@ -183,7 +183,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** WIT e `extensions/runtime.rs`, `extensions/suwayomi.rs`, migração, `extensions/sources.rs`, `extensions/reading.rs`, `src/features/online/SeriesScreen.tsx`, `docs/extensions/EXTENSION_API.md`.
 - **Critérios de aceitação:** esconder um grupo não apaga progresso; próximo capítulo respeita o filtro; capítulo 16.5 não conta como falta.
 - **Testes:** [especificação, seção 7](specs/M13-grupos-e-capitulos-faltando.md).
-- **Status:** `TESTING` (versão 0.25.0; falta o E2E e a conferência visual no Windows com WebView2, com uma obra real de vários grupos). Desvio: o grupo vem só da ponte do Mihon; o contrato WebAssembly não muda, porque um campo novo no `record chapter` quebraria as extensões compiladas.
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2, com uma obra real de vários grupos). Desvio: o grupo vem só da ponte do Mihon; o contrato WebAssembly não muda, porque um campo novo no `record chapter` quebraria as extensões compiladas.
 
 ### M24. Aviso de obra parecida ao guardar
 
@@ -193,7 +193,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src-tauri/src/extensions/sources.rs`, `src/features/online/SeriesScreen.tsx`.
 - **Critérios de aceitação:** título vazio não casa com tudo; o aviso nunca bloqueia.
 - **Testes:** caixa diferente, id MAL igual com títulos diferentes. Detalhes na [especificação, seção 7](specs/M24-obra-parecida.md).
-- **Status:** `TESTING` (versão 0.26.0; falta a conferência visual no Windows com WebView2). O aviso fica na página da obra, não num diálogo ao guardar, e também aponta HQs locais da mesma série.
+- **Status:** `TESTING` (versão 0.14.0; falta a conferência visual no Windows com WebView2). O aviso fica na página da obra, não num diálogo ao guardar, e também aponta HQs locais da mesma série.
 
 ### M26. Seleção múltipla e ações em lote
 
@@ -203,7 +203,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src/features/library/LibraryScreen.tsx`, `ComicItem.tsx`, comandos em lote em `commands.rs` e `library.rs`.
 - **Critérios de aceitação:** ação em lote é tudo ou nada; marcar lido em lote não envia ao MyAnimeList; remover pede confirmação com a contagem.
 - **Testes:** Shift+clique depois de filtrar seleciona só os visíveis. Detalhes na [especificação, seção 7](specs/M26-selecao-multipla.md).
-- **Status:** `TESTING` (versão 0.27.0; falta o E2E e a conferência visual no Windows com WebView2). Desvios: remover em lote não manda arquivos para a Lixeira, e baixar em lote não é transacional (seção 8 da especificação).
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2). Desvios: remover em lote não manda arquivos para a Lixeira, e baixar em lote não é transacional (seção 8 da especificação).
 
 ### M21. Novidades na tela de notificações
 
@@ -213,7 +213,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Arquivos:** `src-tauri/src/notifications.rs`, `src/features/notifications/NotificationsScreen.tsx`.
 - **Critérios de aceitação:** agrupamento no fuso local; marcar lido manualmente não sincroniza com o MAL.
 - **Testes:** os da auditoria (M21). Detalhes na [especificação, seção 7](specs/M21-novidades.md).
-- **Status:** `TESTING` (versão 0.28.0; falta o E2E e a conferência visual no Windows com WebView2). Sem ações em lote nesta lista.
+- **Status:** `TESTING` (versão 0.14.0; falta o E2E e a conferência visual no Windows com WebView2). Sem ações em lote nesta lista.
 
 ### E8. Impressão digital das extensões Mihon no desktop
 
@@ -229,8 +229,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 
 | ID | Descrição | Estado atual | Arquivos principais | Critério de aceitação central | Status |
 |---|---|---|---|---|---|
-| M11 | Painel "Imagem" no leitor: fundo, cortar margens, dividir páginas largas, brilho, tons de cinza, inverter | AUSENTE | `PageView.tsx`, `ReaderPanels.tsx`, comando de análise de margens | Filtros não afetam capas nem a Leitura Guiada | `IN_PROGRESS` (parte 1, fundo e filtros, em `TESTING` na 0.29.0; [especificação](specs/M11-ajustes-de-imagem.md)) |
-| M15 | Marcadores por página (tecla B) | AUSENTE | migração `bookmarks`, leitor, detalhes | Marcador sobrevive à religação do arquivo e ao download do capítulo | `TESTING` (0.30.0; [especificação](specs/M15-marcadores.md)) |
+| M11 | Painel "Imagem" no leitor: fundo, cortar margens, dividir páginas largas, brilho, tons de cinza, inverter | AUSENTE | `PageView.tsx`, `ReaderPanels.tsx`, comando de análise de margens | Filtros não afetam capas nem a Leitura Guiada | `IN_PROGRESS` (parte 1, fundo e filtros, em `TESTING` na 0.14.0; [especificação](specs/M11-ajustes-de-imagem.md)) |
+| M15 | Marcadores por página (tecla B) | AUSENTE | migração `bookmarks`, leitor, detalhes | Marcador sobrevive à religação do arquivo e ao download do capítulo | `TESTING` (0.14.0; [especificação](specs/M15-marcadores.md)) |
 | M17 | Filtros das fontes no Explorar e preferências das fontes Mihon | PARCIAL | `ExploreScreen.tsx`, `extensions/suwayomi.rs` | Cada tipo de filtro vai e volta pela ponte; valores inválidos recusados | `NOT_STARTED` |
 | M30 | Associação de arquivos, instância única, `prancha://` com confirmação, Jump List | AUSENTE | `tauri.conf.json`, `lib.rs`, plugins oficiais | Dois cliques num CBZ abrem no Prancha aberto ou fechado | `NOT_STARTED` |
 
@@ -288,5 +288,5 @@ Em 16/12/2026 o mantenedor decidiu implementar dois deles, por causa dos bloquei
 
 | ID | Descrição | Status |
 |---|---|---|
-| X01 | Passagem automática da verificação anti-robô (Cloudflare) para as fontes do Mihon, pelo navegador do sistema numa janela fora da tela | `TESTING` (0.31.0; [especificação](specs/X01-verificacao-automatica.md)) |
-| X02 | DNS sobre HTTPS para as fontes (extensões próprias, servidor das fontes do Mihon por um túnel local e janelas de verificação), AdGuard, Cloudflare ou Google | `TESTING` (0.32.0; [especificação](specs/X02-dns-sobre-https.md)) |
+| X01 | Passagem automática da verificação anti-robô (Cloudflare) para as fontes do Mihon, pelo navegador do sistema numa janela fora da tela | `TESTING` (0.14.0; [especificação](specs/X01-verificacao-automatica.md)) |
+| X02 | DNS sobre HTTPS para as fontes (extensões próprias, servidor das fontes do Mihon por um túnel local e janelas de verificação), AdGuard, Cloudflare ou Google | `TESTING` (0.14.0; [especificação](specs/X02-dns-sobre-https.md)) |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M07 |
-| Status | `TESTING` (versão 0.22.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 |
 | Complexidade | M |
 | Depende de | nada (o `Cache-Control` do protocolo já existia) |

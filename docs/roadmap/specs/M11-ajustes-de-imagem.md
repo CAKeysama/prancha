@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M11 |
-| Status | `IN_PROGRESS`: parte 1 em `TESTING` (versão 0.29.0); parte 2 (margens e páginas largas) `NOT_STARTED` |
+| Status | `IN_PROGRESS`: parte 1 em `TESTING` (versão 0.14.0); parte 2 (margens e páginas largas) `NOT_STARTED` |
 | Prioridade | P2 |
 | Complexidade | M |
 | Depende de | M12 |

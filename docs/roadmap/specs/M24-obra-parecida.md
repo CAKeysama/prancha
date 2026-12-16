@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M24 |
-| Status | `TESTING` (versão 0.26.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P2 |
 | Complexidade | P |
 | Depende de | nada |

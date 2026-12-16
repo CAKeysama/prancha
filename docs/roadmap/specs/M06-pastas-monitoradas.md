@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M06 |
-| Status | `TESTING` (versão 0.24.0) |
+| Status | `TESTING` (versão 0.14.0) |
 | Prioridade | P1 |
 | Complexidade | M |
 | Depende de | M02 (registro de diagnóstico) |
