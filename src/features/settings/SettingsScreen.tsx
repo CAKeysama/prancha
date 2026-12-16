@@ -37,6 +37,7 @@ import { TelemetryDetails } from "../telemetry/TelemetryDetails";
 import { MalSettings } from "../mal/MalSettings";
 import { CopyReportButton } from "../diagnostics/Diagnostics";
 import { BackupGroup } from "../backup/Backup";
+import { WatchedFolders } from "./WatchedFolders";
 import { FontChoice, SoundControls } from "./PreferenceControls";
 
 /** A opção escolhida na pesquisa, destacada por um instante. */
@@ -647,7 +648,7 @@ function NotificationsSection() {
         {row("notif-falhas", "notifications.downloadsFailed", "Falhas de download", "Capítulos que não puderam ser baixados.")}
         {row("notif-sincronizacao", "notifications.sync", "Problemas de sincronização", "Quando a fonte de uma obra acompanhada não responde.")}
         {row("notif-extensoes", "notifications.extensions", "Versões novas das extensões", "Um aviso só para todas as extensões instaladas que podem ser atualizadas.")}
-        {row("notif-biblioteca", "notifications.library", "Avisos da biblioteca", "Importações com arquivos recusados e HQs cujo arquivo foi movido ou excluído.")}
+        {row("notif-biblioteca", "notifications.library", "Avisos da biblioteca", "HQs novas das pastas monitoradas, importações com arquivos recusados e HQs cujo arquivo foi movido ou excluído.")}
       </Section>
       <Section id="notificacoes-sistema" title="Notificações do sistema operacional" description="Só com o Prancha em segundo plano. A central guarda tudo mesmo com elas desligadas.">
         <Anchor id="notif-nativas">
@@ -1116,6 +1117,7 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                       Recriar capas
                     </Button>
                   </SettingRow>
+                  <WatchedFolders anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
                 </Section>
               )}
 

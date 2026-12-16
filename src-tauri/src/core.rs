@@ -15,6 +15,7 @@ use crate::extensions::page_queue::PageQueue;
 use crate::extensions::runtime::SourceEngine;
 use crate::extensions::sources::{ChapterPages, Gate, Requests};
 use crate::extensions::suwayomi::Suwayomi;
+use crate::folders::Folders;
 use crate::import::{EVENT_LIBRARY, Emit, Importer};
 use crate::library;
 use crate::mal::Mal;
@@ -72,6 +73,8 @@ pub struct Core {
     pub telemetry: Arc<Telemetry>,
     /// Integração com o MyAnimeList. Sem conta conectada, não faz nada. Ver mal/mod.rs.
     pub mal: Arc<Mal>,
+    /// Pastas monitoradas (M06). Só começam a ser observadas com `Folders::start`. Ver folders.rs.
+    pub folders: Folders,
 }
 
 impl Core {
@@ -95,7 +98,7 @@ impl Core {
         // Capas pendentes ou geradas com parâmetros antigos são refeitas em segundo plano.
         importer.enqueue_covers();
         let page_cache = PageCache::new(paths.online_cache.clone());
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal, folders: Folders::default() })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
@@ -109,9 +112,11 @@ impl Core {
 
     /// Confere se os arquivos ainda existem e atualiza o indicador `missing`.
     /// Usa uma conexão própria para não segurar o banco principal.
+    /// As HQs de uma pasta monitorada indisponível (rede, disco externo) ficam como estão.
     pub fn verify_files(&self) -> AppResult<(usize, usize)> {
         let conn = db::open(&self.paths.db)?;
-        let infos = library::all_file_infos(&conn)?;
+        let offline = crate::folders::unavailable_roots(&conn)?;
+        let infos: Vec<_> = library::all_file_infos(&conn)?.into_iter().filter(|i| !offline.iter().any(|root| Path::new(&i.path).starts_with(root))).collect();
         let (mut missing, mut restored) = (0, 0);
         let started = db::now_ms();
         let mut gone = NewNotification::new(Kind::FilesMissing).grouped(crate::notifications::DOWNLOADS_WINDOW_MS);

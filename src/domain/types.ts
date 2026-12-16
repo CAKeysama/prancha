@@ -207,6 +207,25 @@ export interface RestoreOutcome {
   message: string | null;
 }
 
+/** Pasta monitorada (M06): arquivos novos nela entram sozinhos na biblioteca. */
+export interface LibraryFolder {
+  id: number;
+  path: string;
+  name: string;
+  /** Falso quando a pasta não pode ser lida (rede, disco externo): as HQs dela não ficam ausentes. */
+  available: boolean;
+  /** Procurando ou esperando um arquivo terminar de ser copiado. */
+  scanning: boolean;
+  comics: number;
+  missing: number;
+  /** Arquivos só na nuvem (OneDrive), deixados lá. */
+  cloudOnly: number;
+  /** Arquivos que não abriram (até 20). Conteúdo repetido não conta. */
+  problems: Array<{ name: string; message: string }>;
+  problemCount: number;
+  lastScanAt: number | null;
+}
+
 export interface StorageInfo {
   dataDir: string;
   databaseBytes: number;

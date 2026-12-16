@@ -27,7 +27,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `TESTING` |
 | M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `TESTING` |
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `TESTING` |
-| M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `NOT_STARTED` |
+| M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `TESTING` |
 | M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `NOT_STARTED` |
 | M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `NOT_STARTED` |
 | M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `NOT_STARTED` |
@@ -172,8 +172,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P1 / M. **Dependências:** M02. Dependência nova `notify` (justificar no PR).
 - **Arquivos:** `src-tauri/src/import.rs`, módulo novo de observação, migração `library_folders`, configurações.
 - **Critérios de aceitação:** arquivo copiado aos poucos só entra completo; pasta de rede desconectada não marca tudo como ausente; arquivo do OneDrive só na nuvem não é baixado à força.
-- **Testes:** os da auditoria (M06).
-- **Status:** `NOT_STARTED`.
+- **Testes:** [especificação, seção 8](specs/M06-pastas-monitoradas.md).
+- **Status:** `TESTING` (versão 0.24.0; falta o E2E e a conferência visual no Windows com WebView2, com uma pasta do OneDrive e uma de rede reais).
 
 ### M13. Grupos de tradução e capítulos faltando
 

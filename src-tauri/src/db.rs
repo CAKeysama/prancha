@@ -24,6 +24,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_remove_adult_filter.sql"),
     include_str!("../migrations/0011_myanimelist.sql"),
     include_str!("../migrations/0012_reader_prefs.sql"),
+    include_str!("../migrations/0013_library_folders.sql"),
 ];
 
 pub fn schema_version() -> i64 {

@@ -58,6 +58,7 @@ A CSP restringe imagens/conexões a `self`, `ipc` e `prancha.localhost`.
   3. mesma impressão de um item presente → "Duplicata" (padrão) ou importação como novo item (Configurações › Biblioteca);
   4. mesmo nome com conteúdo diferente → item novo (o nome nunca é usado para deduplicar).
 - **Arquivos movidos/excluídos:** verificados ao iniciar (em segundo plano), ao abrir detalhes e ao abrir o leitor. O item fica marcado como ausente; os detalhes oferecem "Localizar arquivo…", que compara a impressão digital e pede confirmação se o conteúdo for diferente.
+- **Pastas monitoradas** (`folders.rs`, M06): uma thread própria procura nas pastas escolhidas ao abrir o app (antes da verificação de ausentes) e as observa com `notify`. Um arquivo só entra quando tamanho e data param de mudar por 3 s e nenhum programa o tem aberto para escrita; passa pelo mesmo `process_one`, então duplicatas e religações seguem as regras acima. Repetidos e arquivos que não abrem ficam em `library_folder_skips` e só são relidos quando mudam. Uma pasta inteira inacessível (rede, disco externo) não marca nada como ausente, nem na verificação da abertura; arquivos do OneDrive só na nuvem (atributos `RECALL_ON_*`/`OFFLINE`) não são abertos. A pasta de dados do Prancha nunca é observada.
 - **Remover** tira o item do catálogo. **Excluir o original** é opcional, explícito e usa a Lixeira do sistema (`trash`), nunca exclusão definitiva.
 
 ## Capas

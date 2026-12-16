@@ -86,6 +86,8 @@ pub enum Kind {
     FilesMissing,
     /// Extensões instaladas com versão nova no próprio repositório. Uma notificação junta todas.
     ExtensionUpdates,
+    /// HQs que entraram sozinhas pelas pastas monitoradas.
+    FolderComics,
 }
 
 /// O que uma notificação pode fazer. O destino vem das referências gravadas, nunca de uma rota.
@@ -134,6 +136,7 @@ impl Kind {
             Kind::ImportProblems => "import_problems",
             Kind::FilesMissing => "files_missing",
             Kind::ExtensionUpdates => "extension_updates",
+            Kind::FolderComics => "folder_comics",
         }
     }
 
@@ -147,7 +150,7 @@ impl Kind {
             Kind::UpdateAvailable | Kind::UpdateInstalled | Kind::UpdateFailed | Kind::ExtensionUpdates => Category::Updates,
             Kind::DownloadCompleted | Kind::DownloadFailed => Category::Downloads,
             Kind::SyncFailed => Category::System,
-            Kind::ImportProblems | Kind::FilesMissing => Category::Library,
+            Kind::ImportProblems | Kind::FilesMissing | Kind::FolderComics => Category::Library,
         }
     }
 
@@ -159,7 +162,7 @@ impl Kind {
             Kind::DownloadCompleted => "notifications.downloadsCompleted",
             Kind::DownloadFailed => "notifications.downloadsFailed",
             Kind::SyncFailed => "notifications.sync",
-            Kind::ImportProblems | Kind::FilesMissing => "notifications.library",
+            Kind::ImportProblems | Kind::FilesMissing | Kind::FolderComics => "notifications.library",
             Kind::ExtensionUpdates => "notifications.extensions",
         }
     }
@@ -186,6 +189,8 @@ impl Kind {
             Kind::FilesMissing if count == 1 => &[Action::OpenComic],
             Kind::FilesMissing => &[Action::OpenLibrary],
             Kind::ExtensionUpdates => &[Action::OpenExtensions],
+            Kind::FolderComics if count == 1 => &[Action::OpenComic],
+            Kind::FolderComics => &[Action::OpenLibrary],
         }
     }
 
@@ -215,6 +220,8 @@ impl Kind {
             Kind::FilesMissing => ("Arquivos não encontrados".into(), format!("{count} HQs estão com o arquivo ausente. Os detalhes de cada uma oferecem Localizar arquivo.")),
             Kind::ExtensionUpdates if count <= 1 => ("Extensão com versão nova".into(), format!("{first} pode ser atualizada em Extensões.")),
             Kind::ExtensionUpdates => (format!("{count} extensões com versão nova"), format!("{} Atualize em Extensões.", list_items(items, count))),
+            Kind::FolderComics if count <= 1 => ("HQ nova na biblioteca".into(), format!("{first} entrou pela pasta {subject}.")),
+            Kind::FolderComics => (format!("{count} HQs novas na biblioteca"), format!("{} Vieram das pastas monitoradas.", list_items(items, count))),
         }
     }
 }

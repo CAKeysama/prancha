@@ -786,6 +786,43 @@ pub async fn verify_library(state: S<'_>) -> AppResult<VerifyResult> {
 }
 
 // ---------------------------------------------------------------------------
+// Pastas monitoradas
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn library_folders_list(state: S<'_>) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, |c| c.folders.view(&c.db())).await
+}
+
+/// A pasta vem do seletor de pastas da interface (`pick_import_paths`).
+#[tauri::command]
+pub async fn library_folder_add(state: S<'_>, path: String) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, move |c| {
+        crate::folders::add(&c.db(), Path::new(&path), &c.paths.data_dir)?;
+        c.folders.reload();
+        c.folders.view(&c.db())
+    })
+    .await
+}
+
+/// Para de observar a pasta. As HQs dela continuam na biblioteca.
+#[tauri::command]
+pub async fn library_folder_remove(state: S<'_>, id: i64) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, move |c| {
+        crate::folders::remove(&c.db(), id)?;
+        c.folders.reload();
+        c.folders.view(&c.db())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_folder_rescan(state: S<'_>, id: i64) -> AppResult<()> {
+    state.folders.rescan(id);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Atualizações
 // ---------------------------------------------------------------------------
 

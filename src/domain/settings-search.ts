@@ -51,6 +51,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "duplicados", place: "biblioteca", title: "Arquivos duplicados", description: "Ignorar ou importar mesmo assim.", keywords: ["duplicata", "repetido", "cópia", "importar", "importação"] },
   { id: "ordenacao", place: "biblioteca", title: "Ordenação padrão da biblioteca", description: "Título, data de adição, último acesso ou progresso.", keywords: ["ordem", "ordenar", "classificar", "crescente", "decrescente"] },
   { id: "verificar", place: "biblioteca", title: "Verificar arquivos", description: "Procura HQs cujos arquivos foram movidos ou excluídos.", keywords: ["ausente", "faltando", "movido", "excluído", "perdido"] },
+  { id: "pastas", place: "biblioteca", title: "Pastas monitoradas", description: "Arquivos novos nas pastas escolhidas entram sozinhos na biblioteca.", keywords: ["pasta", "monitorar", "observar", "automático", "importar", "importação", "onedrive", "rede", "disco externo", "movido", "renomeado"] },
   { id: "capas", place: "biblioteca", title: "Atualizar capas", description: "Recria todas as miniaturas a partir dos arquivos.", keywords: ["capas", "miniaturas", "recriar", "regenerar", "thumbnail"] },
 
   { id: "notif-capitulos", place: "notificacoes", title: "Capítulos novos", description: "Avisa quando uma obra acompanhada recebe capítulos.", keywords: ["notificação", "aviso", "capítulo", "lançamento", "acompanhar", "novidade"] },
@@ -59,7 +60,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "notif-falhas", place: "notificacoes", title: "Falhas de download", description: "Capítulos que não puderam ser baixados.", keywords: ["notificação", "erro", "falha", "download"] },
   { id: "notif-sincronizacao", place: "notificacoes", title: "Problemas de sincronização", description: "Obras acompanhadas que não puderam ser verificadas.", keywords: ["notificação", "sincronizar", "fonte", "erro", "sistema"] },
   { id: "notif-extensoes", place: "notificacoes", title: "Versões novas das extensões", description: "Um aviso só para as extensões instaladas que podem ser atualizadas.", keywords: ["notificação", "extensão", "atualizar", "versão nova", "plugin", "fonte"] },
-  { id: "notif-biblioteca", place: "notificacoes", title: "Avisos da biblioteca", description: "Importações com problemas e arquivos que sumiram.", keywords: ["notificação", "importação", "arquivo ausente", "biblioteca"] },
+  { id: "notif-biblioteca", place: "notificacoes", title: "Avisos da biblioteca", description: "HQs novas das pastas monitoradas, importações com problemas e arquivos que sumiram.", keywords: ["notificação", "importação", "arquivo ausente", "biblioteca"] },
   { id: "notif-nativas", place: "notificacoes", title: "Notificações do sistema operacional", description: "Avisos fora da janela do Prancha.", keywords: ["notificação nativa", "windows", "desktop", "área de trabalho", "pop-up", "silenciar", "não perturbe"] },
 
   { id: "sons", place: "sons", title: "Sons da interface", description: "Sons curtos ao adicionar, concluir e receber avisos.", keywords: ["som", "áudio", "efeito sonoro", "silenciar", "mudo", "barulho", "aviso sonoro"] },

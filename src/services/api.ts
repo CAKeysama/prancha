@@ -17,6 +17,7 @@ import type {
   MetadataPatch,
   ReadStatus,
   ReaderSession,
+  LibraryFolder,
   StorageInfo,
 } from "../domain/types";
 import type { GuidedPage, GuidedRegion } from "../domain/guided";
@@ -153,6 +154,10 @@ export const api = {
   clearOnlineCache: () => call<number>("clear_online_cache"),
   regenerateCovers: () => call<void>("regenerate_covers"),
   verifyLibrary: () => call<{ missing: number; restored: number }>("verify_library"),
+  libraryFolders: () => call<LibraryFolder[]>("library_folders_list"),
+  libraryFolderAdd: (path: string) => call<LibraryFolder[]>("library_folder_add", { path }),
+  libraryFolderRemove: (id: number) => call<LibraryFolder[]>("library_folder_remove", { id }),
+  libraryFolderRescan: (id: number) => call<void>("library_folder_rescan", { id }),
 
   updatesSnapshot: () => call<UpdatesSnapshot>("updates_snapshot"),
   updatesCheck: () => call<UpdatesSnapshot>("updates_check"),

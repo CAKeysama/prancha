@@ -8,6 +8,7 @@ pub mod db;
 pub mod diagnostics;
 pub mod error;
 pub mod extensions;
+pub mod folders;
 pub mod formats;
 pub mod guided;
 pub mod import;
@@ -161,6 +162,13 @@ pub fn run() {
                         if let Err(e) = extensions::downloads::on_startup(&core) {
                             log::warn!("downloads não retomados: {e}");
                         }
+                        // Antes da verificação: um arquivo movido dentro de uma pasta monitorada é religado, e não dado como ausente.
+                        match core.folders.start(&core) {
+                            Ok(ready) => {
+                                let _ = ready.recv_timeout(std::time::Duration::from_secs(120));
+                            }
+                            Err(e) => log::warn!("pastas monitoradas não iniciadas: {e}"),
+                        }
                         if let Err(e) = core.verify_files() {
                             log::warn!("verificação de arquivos falhou: {e}");
                         }
@@ -254,6 +262,10 @@ pub fn run() {
             commands::clear_online_cache,
             commands::regenerate_covers,
             commands::verify_library,
+            commands::library_folders_list,
+            commands::library_folder_add,
+            commands::library_folder_remove,
+            commands::library_folder_rescan,
             commands::updates_snapshot,
             commands::updates_check,
             commands::updates_decline,
