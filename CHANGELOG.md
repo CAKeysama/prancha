@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.29.0] - 2026-12-16
+
+Leia à noite sem ofuscar: o leitor ganha fundo preto ou branco, escurecer, tons de cinza e cores invertidas.
+
+### Novidades
+
+- **Ajustes de imagem no leitor**: em Configurações de leitura › Imagem, escolha o fundo (do tema, preto ou branco), escureça as páginas até 80%, use tons de cinza ou inverta as cores. Os ajustes valem para todas as leituras e só mudam a exibição: o arquivo, as capas, as miniaturas do índice e a Leitura Guiada ficam como são. "Restaurar" volta ao normal.
+
 ## [0.28.0] - 2026-12-16
 
 Os capítulos que saíram nas obras que você acompanha ficam numa lista só, por dia, para ler em sequência.
