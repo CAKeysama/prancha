@@ -3,6 +3,20 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.16.0] - 2026-12-16
+
+Downloads de capítulos aguentam melhor uma conexão instável: uma falha no meio não joga fora as páginas que já vieram.
+
+### Novidades
+
+- **Novas tentativas automáticas**: quando uma página falha por rede instável, demora ou erro passageiro do site (como 429 e 5xx), o Prancha pede de novo até três vezes, esperando 2, 4 e 8 segundos (ou o tempo que o site pedir, até um minuto). O intervalo entre pedidos de cada fonte continua valendo. Página inexistente ou arquivo que não é imagem falham na hora, sem espera.
+- **Páginas guardadas na falha**: se o capítulo falhar mesmo assim, as páginas já baixadas ficam guardadas, também depois de fechar e abrir o app, e "Tentar de novo" continua da primeira que faltou. A tela Downloads mostra quantas páginas já estão salvas. "Limpar histórico" apaga essas páginas.
+- **Espaço em disco**: antes de começar um capítulo e antes de montar o arquivo, o Prancha confere se há espaço livre na unidade dos downloads e, se não houver, avisa em vez de deixar um arquivo pela metade.
+
+### Observações
+
+- Uma página com problema pode ocupar a fonte dela por até cerca de 15 segundos antes de o capítulo falhar; downloads de outras fontes continuam enquanto isso. 
+
 ## [0.15.0] - 2026-12-15
 
 Seus dados do Prancha ganham cópias de segurança: automáticas, todo dia e antes de cada atualização, e em arquivo, para guardar ou levar a outro computador.
