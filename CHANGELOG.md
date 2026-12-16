@@ -3,6 +3,22 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.18.0] - 2026-12-16
+
+Cada HQ lembra como você gosta de lê-la: mangá da direita para a esquerda e quadrinho ocidental da esquerda para a direita convivem na mesma biblioteca sem trocar a configuração toda vez.
+
+### Novidades
+
+- **Modo e direção por HQ**: trocar o modo de página ou a direção de leitura no leitor (inclusive pelo atalho D) agora vale só para a HQ aberta, e ela abre assim da próxima vez. Nas obras das fontes, a direção passa a ser guardada por obra, como o modo já era. As outras HQs continuam com o padrão das configurações.
+- **Usar como padrão**: no painel de configurações do leitor, ao lado de "Só nesta HQ", leva o modo e a direção que estão na tela para todas as leituras, sem mexer no que cada HQ já tem.
+- **Mangá pelo ComicInfo**: um CBZ cujo `ComicInfo.xml` diz `Manga=YesAndRightToLeft` já abre da direita para a esquerda ao ser adicionado. Uma escolha sua vale mais.
+- **Detalhes da HQ**: quando a HQ tem modo ou direção próprios, os detalhes mostram, por exemplo, "Leitura: Da direita para a esquerda, página dupla", com "Voltar ao padrão".
+
+### Observações
+
+- Antes, trocar o modo dentro de uma HQ mudava o padrão de todas. Para mudar o padrão, use "Usar como padrão" no leitor ou Configurações › Leitura.
+- HQs que já estavam na biblioteca começam sem escolha própria e seguem o padrão.
+
 ## [0.17.0] - 2026-12-16
 
 Fontes que publicam as páginas em AVIF agora funcionam: os capítulos abrem no leitor e podem ser baixados.
