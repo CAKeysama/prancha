@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH, LOCATION};
+use reqwest::header::{CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH, LOCATION, RETRY_AFTER};
 use reqwest::{StatusCode, Url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -73,6 +73,8 @@ pub struct Response {
     pub url: String,
     pub content_type: Option<String>,
     pub etag: Option<String>,
+    /// `Retry-After` em segundos, quando o servidor pede para esperar. A forma com data é ignorada.
+    pub retry_after: Option<Duration>,
     pub body: Vec<u8>,
 }
 
@@ -322,6 +324,7 @@ async fn read_response(builder: reqwest::RequestBuilder, url: String, check_type
         return Err(NetError::Blocked(format!("tipo de conteúdo inesperado: {}", content_type.unwrap_or_default())));
     }
     let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let retry_after = response.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
     if response.content_length().is_some_and(|n| n > max) {
         return Err(NetError::TooLarge);
     }
@@ -333,7 +336,7 @@ async fn read_response(builder: reqwest::RequestBuilder, url: String, check_type
         }
         body.extend_from_slice(&chunk);
     }
-    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, body })))
+    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, retry_after, body })))
 }
 
 /// A causa mais específica, sem o endereço completo que o `reqwest` repete em cada nível.

@@ -1501,7 +1501,7 @@ pub async fn download_retry(state: S<'_>, id: i64) -> AppResult<()> {
 
 #[tauri::command]
 pub async fn downloads_clear_finished(state: S<'_>) -> AppResult<usize> {
-    blocking(&state, |c| downloads::clear_finished(&c.db())).await
+    blocking(&state, downloads::clear_finished).await
 }
 
 #[cfg(test)]

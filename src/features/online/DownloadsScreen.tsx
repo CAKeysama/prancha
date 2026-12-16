@@ -12,6 +12,12 @@ import { onDownloadChanged } from "../../services/events";
 
 const ACTIVE = new Set(["queued", "running", "paused"]);
 
+/** Numa falha, as páginas salvas ficam: "Tentar de novo" continua da primeira que faltou. */
+function pagesFact(item: DownloadView): string {
+  const count = `${item.pagesDone} de ${item.pagesTotal} páginas`;
+  return item.status === "failed" && item.pagesDone > 0 ? `${count} já salvas` : count;
+}
+
 export function DownloadsScreen() {
   const nav = useNav();
   const toast = useToast();
@@ -87,7 +93,7 @@ export function DownloadsScreen() {
             const speed = speeds[item.id];
             const facts = [
               DOWNLOAD_STATUS_LABELS[item.status],
-              item.pagesTotal > 0 ? `${item.pagesDone} de ${item.pagesTotal} páginas` : null,
+              item.pagesTotal > 0 ? pagesFact(item) : null,
               item.bytes > 0 ? formatBytes(item.bytes) : null,
               item.status === "running" && speed ? `${formatBytes(speed)}/s` : null,
             ].filter(Boolean);

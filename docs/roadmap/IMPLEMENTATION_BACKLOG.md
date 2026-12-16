@@ -19,7 +19,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 |---|---|---|---|---|---|---|
 | M02 | Observabilidade: logs, tela de falha, relatório (inclui A2) | PARCIAL | P0 | P | — | `TESTING` |
 | M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `TESTING` |
-| M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `READY` |
+| M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `TESTING` |
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `READY` |
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `READY` |
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `READY` |
@@ -84,9 +84,9 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Estado atual:** PARCIAL. Retomada só depois de pausa; "tentar de novo" manual recomeça do zero.
 - **Prioridade / complexidade:** P1 / P.
 - **Dependências:** M02.
-- **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `src-tauri/Cargo.toml` (feature de `windows-sys`), `src/features/online/DownloadsScreen.tsx`, `docs/ARCHITECTURE.md`, `docs/TEST_REPORT.md`.
+- **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `net.rs` (`Retry-After`), `backup.rs` (espaço livre compartilhado; a feature de `windows-sys` já veio no M01), `src/features/online/DownloadsScreen.tsx`, `docs/ARCHITECTURE.md`, `docs/TEST_REPORT.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M03-downloads-resilientes.md).
-- **Status:** `READY`.
+- **Status:** `TESTING` (versão 0.16.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
 
 ### M20. AVIF
 

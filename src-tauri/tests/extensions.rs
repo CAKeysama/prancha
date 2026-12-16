@@ -1276,6 +1276,8 @@ fn core_with_fixture(hosts: &[&str]) -> (tempfile::TempDir, Arc<Core>, TestRepo)
     repo.publish(&[entry]);
     repository::add(&core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
     install::install(&core, &repo.id, EXT).unwrap();
+    // As esperas entre tentativas de uma página (2, 4 e 8 s no app) ficam curtas nos testes.
+    downloads::simulate_retry_unit(&core, Duration::from_millis(5));
     (dir, Arc::new(core), repo)
 }
 
@@ -2198,7 +2200,7 @@ fn repeated_or_missing_positions_fail_the_chapter() {
 }
 
 #[test]
-fn an_invalid_page_fails_and_cleans_only_its_own_files() {
+fn an_invalid_page_fails_and_keeps_only_its_own_saved_pages() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = serve(|seen| match seen.path.as_str() {
         "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
@@ -2214,8 +2216,168 @@ fn an_invalid_page_fails_and_cleans_only_its_own_files() {
     assert_eq!(view.status, "failed");
     assert!(view.error.as_deref().unwrap().contains("Página 2"), "{view:?}");
     assert!(view.comic_id.is_none());
-    assert!(!core.paths.data_dir.join("downloads/tmp").join(view.id.to_string()).exists());
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert!(temp.join("0001.png").exists(), "a página que veio fica para a próxima tentativa");
+    assert_eq!(server.seen().iter().filter(|s| s.path == "/1.png").count(), 1, "o que não é imagem não é pedido de novo");
     assert!(std::path::Path::new(&good_file).exists(), "o concluído continua lá");
+    assert!(!core.paths.data_dir.join("downloads/tmp").join(good.id.to_string()).exists(), "o temporário do concluído sai");
+}
+
+/// Servidor de páginas em que `/n.png` falha com `status` enquanto `failures` dela não acabarem.
+fn flaky_server(page: &'static str, status: u16, failures: Arc<std::sync::atomic::AtomicUsize>) -> http::Server {
+    serve(move |seen| {
+        if seen.path == page && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(status);
+        }
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number.wrapping_mul(13))).header("Content-Type", "image/png")
+    })
+}
+
+fn requests_to(server: &http::Server, path: &str) -> usize {
+    server.seen().iter().filter(|s| s.path == path).count()
+}
+
+#[test]
+fn a_page_that_fails_twice_is_asked_again_and_the_chapter_completes() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = flaky_server("/6.png", 503, Arc::new(2.into()));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base)));
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 3);
+    assert_eq!(requests_to(&server, "/0.png"), 1);
+}
+
+#[test]
+fn a_page_that_keeps_failing_keeps_the_saved_pages_through_a_restart_and_the_retry_continues() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    let server = flaky_server("/6.png", 500, failures.clone());
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("failed", 6, 8), "{view:?}");
+    assert!(view.error.as_deref().unwrap().contains("Página 7"), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 4, "a primeira vez e mais 3 tentativas");
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6);
+
+    downloads::on_startup(&core).unwrap();
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6, "reabrir o app não apaga as páginas de uma falha");
+
+    failures.store(0, Ordering::SeqCst);
+    downloads::retry(&core, view.id).unwrap();
+    let view = wait_until(&core, view.id, &["completed", "failed"]);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "as páginas salvas não são pedidas de novo");
+    assert_eq!(requests_to(&server, "/7.png"), 1);
+    assert!(!temp.exists());
+}
+
+#[test]
+fn not_found_and_non_images_fail_at_once_and_clearing_the_history_removes_their_pages() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|seen| match seen.path.as_str() {
+        "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
+        _ => Reply::status(404),
+    });
+    let text = serve(|_| Reply::ok("<html>não é imagem</html>").header("Content-Type", "image/png"));
+    let started = Instant::now();
+    let missing = downloaded(&core, chapter(&core, "falta", &format!("{}|0,1", server.base)));
+    let not_image = downloaded(&core, chapter(&core, "texto", &format!("{}|0", text.base)));
+    assert_eq!((missing.status.as_str(), not_image.status.as_str()), ("failed", "failed"));
+    assert!(started.elapsed() < Duration::from_secs(10), "sem esperar: {:?}", started.elapsed());
+    assert_eq!((requests_to(&server, "/1.png"), text.seen().len()), (1, 1));
+
+    let temp = core.paths.data_dir.join("downloads/tmp").join(missing.id.to_string());
+    assert!(temp.join("0001.png").exists());
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 2);
+    assert!(!temp.exists(), "limpar o histórico apaga as páginas que a falha deixou");
+}
+
+#[test]
+fn a_busy_server_is_asked_again_after_its_retry_after() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let busy = Arc::new(AtomicBool::new(true));
+    let server = serve(move |_| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if busy.swap(false, Ordering::SeqCst) {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 2);
+    assert!(times[1] - times[0] >= Duration::from_secs(1), "esperou o que o servidor pediu: {:?}", times[1] - times[0]);
+}
+
+#[test]
+fn retries_still_honor_the_source_interval() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    core.db().execute("UPDATE extension_sources SET min_interval_ms = 200", []).unwrap();
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(2));
+    let server = serve(move |seen| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if seen.path == "/0.png" && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(502);
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 4);
+    for pair in times.windows(2) {
+        // Uma pequena folga para o relógio do servidor, que marca a chegada e não a saída do pedido.
+        assert!(pair[1] - pair[0] >= Duration::from_millis(190), "intervalo entre pedidos: {:?}", pair[1] - pair[0]);
+    }
+}
+
+#[test]
+fn cancelling_during_a_retry_wait_is_immediate() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|_| Reply::status(503));
+    let id = downloads::enqueue(&core, &[chapter(&core, "obra", &format!("{}|0", server.base))]).unwrap()[0];
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while server.seen().is_empty() {
+        assert!(Instant::now() < give_up);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let asked = Instant::now();
+    downloads::cancel(&core, id).unwrap();
+    wait_until(&core, id, &["cancelled"]);
+    assert!(asked.elapsed() < Duration::from_secs(1), "cancelou em {:?}", asked.elapsed());
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[test]
+fn a_full_disk_fails_the_chapter_before_fetching_anything() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_free_space(&core, Some(100 * 1024 * 1024));
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!(view.status, "failed");
+    let message = view.error.clone().unwrap();
+    assert!(message.starts_with("Espaço em disco insuficiente"), "{message}");
+    assert!(!message.contains(&*core.paths.data_dir.to_string_lossy()), "sem o caminho: {message}");
+    assert!(server.seen().is_empty());
+    let cbz = walkdir::WalkDir::new(core.paths.data_dir.join("downloads")).into_iter().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cbz" || x == "part")).count();
+    assert_eq!(cbz, 0, "nenhum CBZ, nem parcial");
+
+    downloads::simulate_free_space(&core, Some(10 * 1024 * 1024 * 1024));
+    downloads::retry(&core, view.id).unwrap();
+    assert_eq!(wait_until(&core, view.id, &["completed", "failed"]).status, "completed");
 }
 
 #[test]
@@ -2337,7 +2499,7 @@ fn a_download_can_be_cancelled_and_retried() {
     downloads::retry(&core, id).unwrap();
     let view = wait_until(&core, id, &["completed", "failed"]);
     assert_eq!((view.status.as_str(), view.pages_done), ("completed", 10), "{view:?}");
-    assert_eq!(downloads::clear_finished(&core.db()).unwrap(), 1);
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 1);
     assert!(downloads::list(&core.db(), 10).unwrap().is_empty());
     assert!(view.comic_id.is_some_and(|comic| library::file_info(&core.db(), comic).is_ok()), "o histórico sai, o arquivo fica");
 }

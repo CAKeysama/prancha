@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M03 (evolução de E4) |
-| Status | `READY` |
+| Status | `TESTING` |
 | Prioridade | P1 |
 | Complexidade | P |
 | Depende de | M02 (motivo de cada tentativa vai para o log) |

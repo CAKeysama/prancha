@@ -46,6 +46,7 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
   let dir = "";
   let delay = 0;
   let failing: string | null = null;
+  let dropOnce: string | null = null;
   const seen: string[] = [];
 
   const stopServer = () =>
@@ -63,6 +64,12 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
         // O formato real publicado pela Keiyoushi, sem nenhum dado dela.
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ index_v2: `${base}/mihon/index.pb`, meta: { name: "Keiyoushi", website: "https://example.test", signingKeyFingerprint: "abc" } }));
+        return;
+      }
+      if (dropOnce && path.includes(dropOnce)) {
+        // A conexão cai uma vez, sem resposta: o download pede de novo sozinho.
+        dropOnce = null;
+        req.socket.destroy();
         return;
       }
       if (failing && path.includes(failing)) {
@@ -399,17 +406,27 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
     await expect(row).toContainText("Concluído");
     await expect(row.getByRole("button", { name: "Ler" })).toBeVisible();
 
-    // Uma página com erro falha o capítulo, com o motivo; depois de corrigida, repetir conclui.
+    // Uma queda de conexão é repetida sozinha. Uma página que segue com erro falha o capítulo
+    // depois das novas tentativas (2, 4 e 8 s), com o motivo e as páginas já salvas;
+    // depois de corrigida, repetir conclui sem pedir de novo o que já veio.
     await openSeries(page, "farol", "Farol de Papel");
+    const before = seen.length;
+    const asked = (file: string) => seen.slice(before).filter((path) => path.includes(`/cap-03/${file}`)).length;
+    dropOnce = "/cap-03/02.png";
     failing = "/cap-03/03.png";
     await chapterRow(page, "O remetente").getByRole("button", { name: "Baixar", exact: true }).click();
     await nav(page, "Downloads");
     const failed = downloadRow(page, "O remetente");
-    await expect(failed).toContainText("Falhou");
+    await expect(failed).toContainText("Falhou", { timeout: 60_000 });
     await expect(failed).toContainText("500");
+    await expect(failed).toContainText(/2 de \d+ páginas já salvas/);
+    expect(asked("02.png")).toBe(2);
+    expect(asked("03.png")).toBe(4);
+    await page.screenshot({ path: join(SHOTS, "downloads-falha.png") });
     failing = null;
     await failed.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(failed).toContainText("Concluído");
+    expect(asked("01.png")).toBe(1);
   });
 
   test("telas nos dois temas e na janela pequena", async () => {

@@ -133,9 +133,11 @@ extensions/downloads.rs         fila persistente → CBZ → import::process_one
 
 **Rede.** Tudo que sai em nome de um repositório ou de uma extensão passa por `net.rs`. A interface recebe capas e páginas pelo protocolo do app, em `/online-cover/<id>` e `/online-page/<capítulo>/<índice>`, e a CSP continua sem endereços externos.
 
+**Downloads que falham.** Cada página é gravada em `downloads/tmp/<id>` (`.part` e depois `rename`). Rede caída, demora e respostas 408, 429 e 5xx são pedidas de novo até 3 vezes, com espera de 2, 4 e 8 s (ou o `Retry-After` do servidor, se for maior, até 60 s); cada tentativa passa de novo pela vez da fonte (`wait_turn`), e cancelar ou pausar durante a espera vale na hora. 404, bloqueio de endereço, imagem inválida e limites falham de primeira. Numa falha, as páginas salvas ficam, inclusive depois de reabrir o app, e "Tentar de novo" continua da primeira que faltou; o temporário sai no sucesso, no cancelamento, ao limpar o histórico e quando a obra é bloqueada. Antes de começar e antes de montar o CBZ, a unidade dos downloads precisa ter 200 MB livres ou o dobro do que o capítulo já ocupa (`download_disk_full`, sem caminho na mensagem). Cada nova tentativa vai para o registro de diagnóstico, com o número do download e a página, sem endereço.
+
 **Sem polling.** Os downloads avisam por evento (`downloads:changed`), e a fila usa `Condvar`. A sincronização só roda a pedido, com `ETag`. Pesquisas e obras abertas são canceladas quando a tela muda.
 
-**Limites conhecidos.** A compilação de um componente não pode ser interrompida. Um download que falha recomeça do zero. O comportamento de rede das extensões nativas foi provado contra servidores locais e, em HTTPS público, só com a demonstração. As fontes do plugin foram conferidas com sites de verdade uma vez, sem teste permanente.
+**Limites conhecidos.** A compilação de um componente não pode ser interrompida. O comportamento de rede das extensões nativas foi provado contra servidores locais e, em HTTPS público, só com a demonstração. As fontes do plugin foram conferidas com sites de verdade uma vez, sem teste permanente.
 
 ## Central de notificações
 

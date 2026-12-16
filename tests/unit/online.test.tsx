@@ -761,6 +761,8 @@ describe("Downloads", () => {
     expect(rows[0]!.textContent).toContain("2 de 5 páginas");
     expect(within(rows[0]!).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     expect(rows[2]!.textContent).toContain("o servidor respondeu 500");
+    expect(rows[2]!.textContent).toContain("2 de 5 páginas já salvas");
+    expect(rows[0]!.textContent).not.toContain("já salvas");
     expect(within(rows[3]!).getByRole("button", { name: "Ler" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Pausar Capítulo 1" }));
