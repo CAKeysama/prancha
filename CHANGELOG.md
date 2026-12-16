@@ -3,6 +3,16 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.23.0] - 2026-12-16
+
+Na leitura online, a página que você está vendo chega primeiro, mesmo depois de pular para o meio do capítulo.
+
+### Melhorias
+
+- **A página na tela passa na frente**: nos capítulos online, a página aberta e as seguintes são buscadas antes das outras. Ao pular da página 3 para a 40, as páginas perto da 3 que ainda esperavam a vez desistem, e a 40 não fica atrás delas.
+- **Mais páginas prontas à frente**: o leitor de capítulos online deixa 4 páginas à frente carregando, em vez de 2, sem atrasar a página na tela.
+- **Página que falhou uma vez**: quando uma imagem não aparece mas o app consegue entregá-la logo depois, ela é pedida de novo sozinha antes de mostrar "Página indisponível".
+
 ## [0.22.0] - 2026-12-16
 
 Capítulos lidos online ficam guardados por um dia: voltar, reler ou baixar depois não gasta internet.
