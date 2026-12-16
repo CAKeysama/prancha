@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.25.0] - 2026-12-16
+
+Obras com vários grupos de tradução ficam com uma lista limpa, e o Prancha avisa quando faltam capítulos.
+
+### Novidades
+
+- **Grupos de tradução**: nas obras do Mihon em que o mesmo capítulo vem de vários grupos, cada capítulo mostra o grupo, e a linha "Grupos" na página da obra esconde os que você não quer. Os capítulos escondidos saem da lista, das contagens, do "Continuar", das novidades e do próximo capítulo no leitor. Nada é apagado: o progresso volta junto quando você mostra o grupo de novo.
+- **Capítulos faltando**: a página da obra avisa "Faltam 2 capítulos (13–14)" quando a numeração pula, e o leitor diz o mesmo no começo do capítulo seguinte. Capítulos como o 16.5 não contam como falta.
+
 ## [0.24.0] - 2026-12-16
 
 Escolha as pastas onde guarda suas HQs e os arquivos novos entram sozinhos na biblioteca.
