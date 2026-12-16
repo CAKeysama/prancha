@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.30.0] - 2026-12-16
+
+Marque as páginas que quer reencontrar: uma tecla no leitor e elas ficam à mão nos detalhes e na página da obra.
+
+### Novidades
+
+- **Marcadores de página**: no leitor, a tecla B (ou o botão na barra de cima) marca ou desmarca a página. O índice de páginas mostra as marcadas e leva direto a elas, e os detalhes da HQ e a página da obra listam os marcadores, que abrem a leitura naquela página. O marcador de um capítulo continua lá depois de baixá-lo ou de apagar o arquivo baixado, e o de uma HQ continua depois de religar o arquivo movido. Marcar não muda o progresso nem o estado de leitura.
+
 ## [0.29.0] - 2026-12-16
 
 Leia à noite sem ofuscar: o leitor ganha fundo preto ou branco, escurecer, tons de cinza e cores invertidas.
