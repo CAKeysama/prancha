@@ -277,6 +277,7 @@ fn build_new_comic(format: ComicFormat, path: &Path, listing: &Listing, fp: Stri
         summary: info.summary,
         tags: info.tags,
         field_sources: sources,
+        reader_direction: info.manga_rtl.then(|| "rtl".to_string()),
     }
 }
 

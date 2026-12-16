@@ -1,6 +1,6 @@
 // Regras puras do leitor (testadas em tests/unit/reader.test.ts).
 
-import type { FitMode, ReaderMode } from "./settings";
+import type { FitMode, ReaderMode, ReadingDirection } from "./settings";
 
 export interface Size {
   width: number;
@@ -134,6 +134,14 @@ export const MODE_LABELS: Record<ReaderMode, string> = {
   vertical: "Rolagem vertical",
   webtoon: "Webtoon",
 };
+
+/** "da direita para a esquerda, página dupla": o que foi escolhido para uma obra. Sem escolha, `null`. */
+export function readerChoiceLabel(mode: ReaderMode | null, direction: ReadingDirection | null): string | null {
+  const parts = [direction && (direction === "rtl" ? "da direita para a esquerda" : "da esquerda para a direita"), mode && MODE_LABELS[mode].toLowerCase()].filter(Boolean);
+  if (parts.length === 0) return null;
+  const text = parts.join(", ");
+  return text[0]!.toUpperCase() + text.slice(1);
+}
 
 export const FIT_LABELS: Record<FitMode, string> = {
   page: "Ajustar à página",

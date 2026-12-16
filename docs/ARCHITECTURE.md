@@ -68,6 +68,8 @@ Ordem: `ComicInfo.xml` (`Page Type="FrontCover"`) → imagem nomeada como capa (
 
 `reading_progress(comic_id, page_index, page_count, scroll_ratio)`. A interface agrupa gravações (700 ms nos modos paginados, 1 s na rolagem) e força a gravação ao sair do leitor, trocar de HQ, ocultar a janela e no fechamento (`onCloseRequested`). Chegar à última página marca "Concluído"; HQs concluídas recomeçam da página 1 mantendo o estado. Na rolagem vertical, `scroll_ratio` guarda a posição dentro da página.
 
+**Modo e direção por obra (migração 0012).** `comics.reader_mode` e `comics.reader_direction`, e `online_series.reader_mode` e `online_series.reader_direction`, guardam o que a pessoa escolheu no leitor para aquela HQ ou obra; `NULL` segue `reader.mode` e `reader.direction`. Trocar o modo, a direção ou usar o atalho de direção grava só na obra (`comic_set_reader_mode`, `comic_set_reader_direction`, `series_set_reader_mode`, `series_set_reader_direction`). "Usar como padrão", no painel do leitor, grava o que está na tela nas configurações sem mexer nas escolhas de cada obra, e "Voltar ao padrão", nos detalhes da HQ, limpa a escolha. Na importação, `Manga=YesAndRightToLeft` no ComicInfo grava `reader_direction = 'rtl'`; a importação só cria HQs novas, então nunca passa por cima de uma escolha. A detecção de páginas em tira escolhe webtoon sem gravar nada numa HQ da biblioteca (ela se repete a cada abertura); numa obra das fontes, ela continua gravando o modo, para os próximos capítulos.
+
 ## Leitura Guiada
 
 Roda inteira no computador, sem OCR, rede ou dependência nova. Fica dentro do leitor: ao sair, a página e o estado de leitura continuam como estavam.

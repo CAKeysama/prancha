@@ -843,26 +843,25 @@ mod tests {
     fn migrar_faz_copia_antes_e_guarda_so_as_duas_mais_novas() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prancha.db");
-        for round in 0..3 {
-            {
-                let conn = Connection::open(&path).unwrap();
-                if round == 0 {
-                    for sql in &db::MIGRATIONS[..10] {
-                        conn.execute_batch(sql).unwrap();
-                    }
-                }
-                // Volta a versão para forçar uma migração na próxima abertura.
-                conn.pragma_update(None, "user_version", 10).unwrap();
-                if round > 0 {
-                    conn.execute_batch("DROP TABLE mal_sync_queue; DROP TABLE mal_lookups; DROP TABLE mal_links; DROP TABLE mal_account;").unwrap();
-                }
+        // Um banco parado na versão anterior à atual, copiado de novo a cada rodada para forçar a migração.
+        let older = db::schema_version() - 1;
+        let template = dir.path().join("modelo.db");
+        {
+            let conn = Connection::open(&template).unwrap();
+            for sql in &db::MIGRATIONS[..older as usize] {
+                conn.execute_batch(sql).unwrap();
             }
+            conn.pragma_update(None, "user_version", older).unwrap();
+        }
+        for _ in 0..3 {
+            fs::copy(&template, &path).unwrap();
             db::open(&path).unwrap();
             std::thread::sleep(Duration::from_millis(1100));
         }
         let copies = list(dir.path());
         assert_eq!(copies.len(), 2);
-        assert!(copies.iter().all(|c| c.kind == AutoKind::Migration && c.name.starts_with("antes-da-v10-para-v11-")));
+        let prefix = format!("antes-da-v{older}-para-v{}-", db::schema_version());
+        assert!(copies.iter().all(|c| c.kind == AutoKind::Migration && c.name.starts_with(&prefix)), "{copies:?}");
         // Um banco novo, que não migra de versão nenhuma, não faz cópia.
         let fresh = tempfile::tempdir().unwrap();
         db::open(&fresh.path().join("prancha.db")).unwrap();

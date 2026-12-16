@@ -1,5 +1,7 @@
 // Modelos compartilhados com o backend (espelham as structs serializadas em Rust).
 
+import type { ReaderMode, ReadingDirection } from "./settings";
+
 export type ComicFormat = "cbz" | "cbr" | "cb7" | "cbt" | "pdf" | "folder";
 export type ReadStatus = "unread" | "reading" | "completed";
 export type CoverKind = "pending" | "metadata" | "format" | "first_page" | "placeholder";
@@ -49,6 +51,9 @@ export interface ComicDetails extends ComicSummary {
   tags: string[];
   collections: CollectionRef[];
   fieldSources: Partial<Record<string, FieldSource>>;
+  /** Escolhidos para esta HQ. `null` segue o padrão das configurações. */
+  readerMode: ReaderMode | null;
+  readerDirection: ReadingDirection | null;
 }
 
 export interface CoverRef {
@@ -109,6 +114,8 @@ export interface ReaderSession {
   path: string;
   pageCount: number;
   start: Progress;
+  readerMode: ReaderMode | null;
+  readerDirection: ReadingDirection | null;
 }
 
 type ImportItemStatus = "added" | "relinked" | "duplicate" | "skipped" | "failed";

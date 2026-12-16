@@ -21,7 +21,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `TESTING` |
 | M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `TESTING` |
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `TESTING` |
-| M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `READY` |
+| M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `TESTING` |
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `READY` |
 | M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `NOT_STARTED` |
 | M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `NOT_STARTED` |
@@ -104,9 +104,9 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Estado atual:** PARCIAL. Modo por obra só no online; direção só global.
 - **Prioridade / complexidade:** P1 / P.
 - **Dependências:** nenhuma. Coordenar o número da migração com o PR #53.
-- **Arquivos:** migração nova, `db.rs`, `formats/comicinfo.rs`, `import.rs`, `library.rs`, `extensions/sources.rs`, `commands.rs`; `ReaderScreen.tsx`, `ChapterReaderScreen.tsx`, `ReaderPanels.tsx`, `DetailsScreen.tsx`, `api.ts`.
+- **Arquivos:** migração 0012, `db.rs`, `formats/comicinfo.rs`, `import.rs`, `library.rs`, `extensions/sources.rs`, `commands.rs`; `ReaderScreen.tsx`, `ChapterReaderScreen.tsx`, `ReaderPanels.tsx`, `DetailsScreen.tsx`, `api.ts`.
 - **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M12-leitura-por-hq.md). Decisão de comportamento na seção 8.
-- **Status:** `READY`.
+- **Status:** `TESTING` (versão 0.18.0, com a recomendação da seção 8; falta a confirmação do mantenedor, o E2E e a conferência visual no Windows com WebView2).
 
 ### M10. Clique por zonas e arrastar com zoom
 

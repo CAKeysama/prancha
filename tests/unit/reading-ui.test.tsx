@@ -10,6 +10,7 @@ import { IconButton } from "../../src/components/Button";
 import { TOOLTIP_DELAY_MS } from "../../src/components/Tooltip";
 import type { ChapterReadInfo, ChapterView, LibrarySeries, SeriesCard, SourceSummary } from "../../src/domain/online";
 import { usePreload } from "../../src/features/reader/PageView";
+import { readerChoiceLabel } from "../../src/domain/reader";
 
 describe("Tooltip dos botões só com ícone", () => {
   beforeEach(() => {
@@ -460,9 +461,9 @@ describe("Obras na biblioteca", () => {
 describe("Leitor", () => {
   const comic = { id: 7, title: "Teste", fileName: "t.cbz", format: "cbz", pageCount: 5, coverKind: "placeholder", coverRev: 1, favorite: false, status: "reading", missing: false, addedAt: 1, lastOpenedAt: 2, progress: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 } };
 
-  async function openReader() {
+  async function openReader(chosen: { readerMode?: string | null; readerDirection?: string | null } = {}) {
     handlers.get_home = () => ({ total: 1, continueReading: [comic], recentlyAdded: [comic], favorites: [], recentlyOpened: [comic] });
-    handlers.open_comic = () => ({ comic, path: "t.cbz", pageCount: 5, start: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 } });
+    handlers.open_comic = () => ({ comic, path: "t.cbz", pageCount: 5, start: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 }, readerMode: null, readerDirection: null, ...chosen });
     render(<App />);
     await userEvent.click(await screen.findByRole("button", { name: "Continuar leitura" }));
     await screen.findByRole("region", { name: "Leitor: Teste" });
@@ -566,6 +567,48 @@ describe("Leitor", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Ir para a página 4" }));
     expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 4 de 5");
     expect(document.activeElement).toHaveAttribute("data-reader-viewport");
+  });
+
+  it("trocar modo e direção numa HQ grava só nela, sem mudar o padrão", async () => {
+    await openReader();
+    await userEvent.keyboard("m");
+    await userEvent.keyboard("d");
+    await waitFor(() => {
+      expect(calls.find((c) => c.cmd === "comic_set_reader_mode")?.args).toEqual({ id: 7, mode: "double" });
+      expect(calls.find((c) => c.cmd === "comic_set_reader_direction")?.args).toEqual({ id: 7, direction: "rtl" });
+    });
+    expect(calls.filter((c) => c.cmd === "set_setting" && String(c.args.key).startsWith("reader."))).toEqual([]);
+  });
+
+  it("abre com o modo e a direção desta HQ, e Usar como padrão leva os dois para todas", async () => {
+    await openReader({ readerMode: "double", readerDirection: "rtl" });
+    expect(screen.getByRole("button", { name: /atual: Página dupla/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    expect(screen.getByLabelText("Direção de leitura")).toHaveValue("rtl");
+    expect(screen.getByText(/Só nesta HQ/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Usar como padrão" }));
+    await waitFor(() => {
+      const saved = calls.filter((c) => c.cmd === "set_setting").map((c) => [c.args.key, c.args.value]);
+      expect(saved).toContainEqual(["reader.mode", "double"]);
+      expect(saved).toContainEqual(["reader.direction", "rtl"]);
+    });
+    expect(calls.some((c) => c.cmd === "comic_set_reader_mode" || c.cmd === "comic_set_reader_direction")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Usar como padrão" })).toBeNull();
+  });
+
+  it("uma HQ sem escolha segue o padrão e não oferece Usar como padrão", async () => {
+    await openReader();
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    expect(screen.getByLabelText("Direção de leitura")).toHaveValue("ltr");
+    expect(screen.getByText("Só nesta HQ")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Usar como padrão" })).toBeNull();
+  });
+
+  it("descreve a escolha de uma HQ nos detalhes", () => {
+    expect(readerChoiceLabel("double", "rtl")).toBe("Da direita para a esquerda, página dupla");
+    expect(readerChoiceLabel(null, "ltr")).toBe("Da esquerda para a direita");
+    expect(readerChoiceLabel("webtoon", null)).toBe("Webtoon");
+    expect(readerChoiceLabel(null, null)).toBeNull();
   });
 
   it("sem atalho para a ação, a dica do botão não mostra parênteses vazios", async () => {

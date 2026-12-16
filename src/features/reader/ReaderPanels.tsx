@@ -65,6 +65,10 @@ export function SidePanel({ title, onClose, children, side = "right" }: { title:
 export function ReaderSettingsPanel({
   mode,
   onMode,
+  direction,
+  onDirection,
+  scope,
+  onMakeDefault,
   onFit,
   onClose,
   onResetProgress,
@@ -74,6 +78,12 @@ export function ReaderSettingsPanel({
 }: {
   mode: ReaderMode;
   onMode: (mode: ReaderMode) => void;
+  direction: ReadingDirection;
+  onDirection: (direction: ReadingDirection) => void;
+  /** Até onde valem modo e direção ("Só nesta HQ"). Sem isto, valem para todas as leituras. */
+  scope?: string;
+  /** Só quando o que está na tela é diferente do padrão. */
+  onMakeDefault?: () => void;
   /** Como os botões da barra: trocar o ajuste volta o zoom a 100%. */
   onFit: (fit: FitMode) => void;
   onClose: () => void;
@@ -95,14 +105,23 @@ export function ReaderSettingsPanel({
             </option>
           ))}
         </Select>
-        <Select
-          label="Direção de leitura"
-          value={settings["reader.direction"]}
-          onChange={(e) => void update("reader.direction", e.target.value as ReadingDirection)}
-        >
+        <Select label="Direção de leitura" value={direction} onChange={(e) => onDirection(e.target.value as ReadingDirection)}>
           <option value="ltr">Esquerda → direita</option>
           <option value="rtl">Direita → esquerda (mangá)</option>
         </Select>
+        {scope && (
+          <p className="-mt-3 text-xs text-muted">
+            {scope}
+            {onMakeDefault && (
+              <>
+                {" · "}
+                <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={onMakeDefault}>
+                  Usar como padrão
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {mode !== "webtoon" && (
           <Segmented<FitMode>
             label="Ajuste da imagem"

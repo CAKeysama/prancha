@@ -1,7 +1,7 @@
 // Repositórios, extensões, fontes e downloads, como chegam do backend.
 
 import type { ReaderChapter } from "./reader";
-import type { ReaderMode } from "./settings";
+import type { ReaderMode, ReadingDirection } from "./settings";
 import type { ReadStatus } from "./types";
 
 /** Extensões do Mihon rodam no Suwayomi, fora do isolamento do Prancha. */
@@ -248,6 +248,7 @@ export interface ChapterSession {
   comicId: number | null;
   genres: string[];
   readerMode: ReaderMode | null;
+  readerDirection: ReadingDirection | null;
 }
 
 export interface SeriesResume {

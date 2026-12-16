@@ -43,7 +43,7 @@ import {
   type Size,
 } from "../../domain/reader";
 import { actionForKey, formatKey, keyFromEvent, resolveArrow, type ShortcutAction } from "../../domain/shortcuts";
-import type { FitMode, ReaderMode } from "../../domain/settings";
+import type { FitMode, ReaderMode, ReadingDirection } from "../../domain/settings";
 import type { ReaderSession } from "../../domain/types";
 import { api, ApiError, errorMessage } from "../../services/api";
 import { openPdf } from "../../services/pdf";
@@ -108,6 +108,14 @@ export interface ReaderContent {
   webtoonHint: boolean;
   /** Sem isto, a escolha do modo vale para todas as leituras. */
   saveMode?: (mode: ReaderMode) => void;
+  /** Direção guardada para esta obra. Sem ela, vale a das configurações. */
+  chosenDirection: ReadingDirection | null;
+  /** Sem isto, a escolha da direção vale para todas as leituras. */
+  saveDirection?: (direction: ReadingDirection) => void;
+  /** Até onde vale a escolha feita no leitor ("Só nesta HQ"), ao lado de "Usar como padrão". */
+  scope?: string;
+  /** A detecção de páginas em tira não vira escolha guardada: numa HQ da biblioteca ela se repete a cada abertura. */
+  forgetDetectedMode?: boolean;
   /** A cada página que passa. */
   onPage?: (page: number) => void;
   /** Ainda vem mais um capítulo depois da última página. */
@@ -149,8 +157,13 @@ export function ReaderScreen({ id }: { id: number }) {
       chapters: [{ title: null, first: 0, count: pageCount, guidedComicId: session.comic.id }],
       backLabel: "Biblioteca",
       backTitle: "Voltar à biblioteca",
-      chosenMode: null,
+      chosenMode: session.readerMode,
       webtoonHint: false,
+      saveMode: (mode) => void api.comicSetReaderMode(session.comic.id, mode).catch(() => undefined),
+      chosenDirection: session.readerDirection,
+      saveDirection: (direction) => void api.comicSetReaderDirection(session.comic.id, direction).catch(() => undefined),
+      scope: "Só nesta HQ",
+      forgetDetectedMode: true,
     };
   }, [session, pageCount]);
 
@@ -228,8 +241,9 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   const toast = useToast();
   const { settings, update } = useSettings();
   const onboarding = useOnboarding();
-  const { pageCount, chapters, saveMode, onPage, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
-  const direction = settings["reader.direction"];
+  const { pageCount, chapters, saveMode, saveDirection, forgetDetectedMode, onPage, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
+  const [chosenDirection, setChosenDirection] = useState(content.chosenDirection);
+  const direction: ReadingDirection = chosenDirection ?? settings["reader.direction"];
   const fit = settings["reader.fit"];
   const rtl = direction === "rtl";
   const shortcuts = settings["reader.shortcuts"];
@@ -278,8 +292,8 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
 
   // Uma obra em tiras continua assim nos próximos capítulos, sem precisar descobrir de novo.
   useEffect(() => {
-    if (tall && chosenMode === null) saveMode?.("webtoon");
-  }, [tall, chosenMode, saveMode]);
+    if (tall && chosenMode === null && !forgetDetectedMode) saveMode?.("webtoon");
+  }, [tall, chosenMode, saveMode, forgetDetectedMode]);
 
   useEffect(() => {
     onPage?.(page);
@@ -389,6 +403,16 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     if (saveMode) saveMode(m);
     else void update("reader.mode", m);
   };
+  const setDirection = (d: ReadingDirection) => {
+    setChosenDirection(d);
+    if (saveDirection) saveDirection(d);
+    else void update("reader.direction", d);
+  };
+  /** O que está na tela passa a valer para todas as leituras. As escolhas de cada obra continuam. */
+  const makeDefault = () => {
+    void update("reader.mode", mode);
+    void update("reader.direction", direction);
+  };
   const togglePanel = (name: "settings" | "index") => setPanel((p) => (p === name ? null : name));
 
   // ---- Controles: ocultar automaticamente, com forma clara de reaparecer ----
@@ -472,7 +496,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
         case "cycleMode":
           return setMode(nextMode(mode));
         case "toggleDirection":
-          return void update("reader.direction", rtl ? "ltr" : "rtl");
+          return setDirection(rtl ? "ltr" : "rtl");
         case "fullscreen":
           return void toggleFullscreen();
         case "toggleControls":
@@ -714,6 +738,10 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           <ReaderSettingsPanel
             mode={mode}
             onMode={setMode}
+            direction={direction}
+            onDirection={setDirection}
+            scope={content.scope}
+            onMakeDefault={mode !== settings["reader.mode"] || direction !== settings["reader.direction"] ? makeDefault : undefined}
             onFit={setFit}
             onClose={() => setPanel(null)}
             onResetProgress={resetProgress}

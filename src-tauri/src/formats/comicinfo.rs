@@ -16,6 +16,8 @@ pub struct ComicInfo {
     pub tags: Vec<String>,
     /// Índice (na ordem das páginas) marcado como `FrontCover`.
     pub front_cover: Option<usize>,
+    /// `Manga=YesAndRightToLeft`: a leitura é da direita para a esquerda. Só `Yes` não diz a direção.
+    pub manga_rtl: bool,
 }
 
 fn split_list(s: &str) -> Vec<String> {
@@ -83,6 +85,7 @@ pub fn parse(xml: &[u8]) -> Option<ComicInfo> {
         summary: field("Summary"),
         tags,
         front_cover,
+        manga_rtl: field("Manga").is_some_and(|m| m.eq_ignore_ascii_case("YesAndRightToLeft")),
     })
 }
 
@@ -118,6 +121,21 @@ mod tests {
         assert_eq!(info.artist.as_deref(), Some("Beto Desenhista, Cida Cor"));
         assert_eq!(info.tags, vec!["aventura", "ficção"]);
         assert_eq!(info.front_cover, Some(1));
+    }
+
+    #[test]
+    fn only_yes_and_right_to_left_means_right_to_left() {
+        let manga = |value: Option<&str>| {
+            let field = value.map(|v| format!("<Manga>{v}</Manga>")).unwrap_or_default();
+            parse(format!("<ComicInfo><Title>T</Title>{field}</ComicInfo>").as_bytes()).unwrap().manga_rtl
+        };
+        assert!(manga(Some("YesAndRightToLeft")));
+        assert!(manga(Some("yesandrighttoleft")));
+        assert!(manga(Some(" YESANDRIGHTTOLEFT ")));
+        assert!(!manga(Some("Yes")), "mangá sem dizer a direção");
+        assert!(!manga(Some("No")));
+        assert!(!manga(Some("Unknown")));
+        assert!(!manga(None));
     }
 
     #[test]

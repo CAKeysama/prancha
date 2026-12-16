@@ -880,6 +880,7 @@ pub struct ChapterSession {
     pub comic_id: Option<i64>,
     pub genres: Vec<String>,
     pub reader_mode: Option<String>,
+    pub reader_direction: Option<String>,
 }
 
 struct ChapterRow {
@@ -892,14 +893,15 @@ struct ChapterRow {
     series_title: String,
     genres: String,
     reader_mode: Option<String>,
+    reader_direction: Option<String>,
 }
 
 fn chapter_row(conn: &Connection, id: i64) -> AppResult<ChapterRow> {
     conn.query_row(
-        "SELECT c.series_id, c.title, c.remote_id, c.comic_id, o.extension_id, o.source_id, o.title, o.genres, o.reader_mode
+        "SELECT c.series_id, c.title, c.remote_id, c.comic_id, o.extension_id, o.source_id, o.title, o.genres, o.reader_mode, o.reader_direction
          FROM online_chapters c JOIN online_series o ON o.id = c.series_id WHERE c.id = ?1",
         [id],
-        |r| Ok(ChapterRow { series_id: r.get(0)?, title: r.get(1)?, remote_id: r.get(2)?, comic_id: r.get(3)?, extension_id: r.get(4)?, source_id: r.get(5)?, series_title: r.get(6)?, genres: r.get(7)?, reader_mode: r.get(8)? }),
+        |r| Ok(ChapterRow { series_id: r.get(0)?, title: r.get(1)?, remote_id: r.get(2)?, comic_id: r.get(3)?, extension_id: r.get(4)?, source_id: r.get(5)?, series_title: r.get(6)?, genres: r.get(7)?, reader_mode: r.get(8)?, reader_direction: r.get(9)? }),
     )
     .optional()?
     .ok_or_else(|| AppError::user("chapter_not_found", "Este capítulo não está mais registrado."))
@@ -967,6 +969,7 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
         comic_id,
         genres: serde_json::from_str(&chapter.genres).unwrap_or_default(),
         reader_mode: chapter.reader_mode,
+        reader_direction: chapter.reader_direction,
     })
 }
 
@@ -1031,10 +1034,19 @@ pub fn reset_chapter_progress(conn: &Connection, id: i64) -> AppResult<()> {
 }
 
 pub fn set_reader_mode(conn: &Connection, series_id: i64, mode: &str) -> AppResult<()> {
-    if !matches!(mode, "single" | "double" | "vertical" | "webtoon") {
+    if !library::READER_MODES.contains(&mode) {
         return Err(AppError::user("bad_request", "Modo de leitura inválido."));
     }
     conn.execute("UPDATE online_series SET reader_mode = ?2 WHERE id = ?1", params![series_id, mode])?;
+    Ok(())
+}
+
+/// A direção desta obra, para todos os capítulos dela.
+pub fn set_reader_direction(conn: &Connection, series_id: i64, direction: &str) -> AppResult<()> {
+    if !library::READER_DIRECTIONS.contains(&direction) {
+        return Err(AppError::user("bad_request", "Direção de leitura inválida."));
+    }
+    conn.execute("UPDATE online_series SET reader_direction = ?2 WHERE id = ?1", params![series_id, direction])?;
     Ok(())
 }
 

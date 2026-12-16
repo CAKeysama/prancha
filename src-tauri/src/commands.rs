@@ -489,6 +489,8 @@ pub struct ReaderSession {
     path: String,
     page_count: i64,
     start: Progress,
+    #[serde(flatten)]
+    reader: library::ReaderPrefs,
 }
 
 #[tauri::command]
@@ -521,9 +523,10 @@ pub async fn open_comic(state: S<'_>, id: i64) -> AppResult<ReaderSession> {
         }
         let start = library::mark_opened(&db, id, count.max(1))?;
         let comic = library::summary(&db, id)?;
+        let reader = library::reader_prefs(&db, id)?;
         drop(db);
         library_changed(c);
-        Ok(ReaderSession { comic, path: info.path, page_count: count, start })
+        Ok(ReaderSession { comic, path: info.path, page_count: count, start, reader })
     })
     .await
 }
@@ -1344,6 +1347,21 @@ pub async fn series_forget(state: S<'_>, id: i64) -> AppResult<()> {
 #[tauri::command]
 pub async fn series_set_chapter_sort(state: S<'_>, id: i64, sort: String) -> AppResult<SeriesCard> {
     blocking(&state, move |c| sources::set_chapter_sort(&c.db(), id, &sort)).await
+}
+
+#[tauri::command]
+pub async fn comic_set_reader_mode(state: S<'_>, id: i64, mode: Option<String>) -> AppResult<()> {
+    blocking(&state, move |c| library::set_reader_mode(&c.db(), id, mode.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn comic_set_reader_direction(state: S<'_>, id: i64, direction: Option<String>) -> AppResult<()> {
+    blocking(&state, move |c| library::set_reader_direction(&c.db(), id, direction.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn series_set_reader_direction(state: S<'_>, id: i64, direction: String) -> AppResult<()> {
+    blocking(&state, move |c| sources::set_reader_direction(&c.db(), id, &direction)).await
 }
 
 #[tauri::command]

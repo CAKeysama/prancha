@@ -201,6 +201,9 @@ function ChapterStream({ first, zoomState, onOpen, fromChapters }: { first: Chap
       chosenMode: first.readerMode,
       webtoonHint: webtoonHint(first.genres, first.pageCount),
       saveMode: (mode) => void api.seriesSetReaderMode(first.seriesId, mode).catch(() => undefined),
+      chosenDirection: first.readerDirection,
+      saveDirection: (direction) => void api.seriesSetReaderDirection(first.seriesId, direction).catch(() => undefined),
+      scope: "Só nesta obra",
       onPage,
       waitingForNext: nextId !== null,
       ending: (

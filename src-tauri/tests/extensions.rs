@@ -2214,6 +2214,11 @@ fn the_reading_mode_is_remembered_per_series() {
     sources::set_reader_mode(&core.db(), session.series_id, "webtoon").unwrap();
     assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_mode.as_deref(), Some("webtoon"));
     assert_eq!(code(sources::set_reader_mode(&core.db(), session.series_id, "lado")), "bad_request");
+
+    assert_eq!(session.reader_direction, None);
+    sources::set_reader_direction(&core.db(), session.series_id, "rtl").unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_direction.as_deref(), Some("rtl"));
+    assert_eq!(code(sources::set_reader_direction(&core.db(), session.series_id, "ttb")), "bad_request");
 }
 
 #[test]

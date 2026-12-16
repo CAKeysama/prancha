@@ -69,6 +69,50 @@ pub struct ComicDetails {
     pub tags: Vec<String>,
     pub collections: Vec<CollectionRef>,
     pub field_sources: Value,
+    #[serde(flatten)]
+    pub reader: ReaderPrefs,
+}
+
+/// Modo e direção escolhidos para uma HQ. `None` segue o padrão das configurações.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderPrefs {
+    pub reader_mode: Option<String>,
+    pub reader_direction: Option<String>,
+}
+
+pub const READER_MODES: &[&str] = &["single", "double", "vertical", "webtoon"];
+pub const READER_DIRECTIONS: &[&str] = &["ltr", "rtl"];
+
+fn checked<'a>(value: Option<&'a str>, allowed: &[&str], what: &str) -> AppResult<Option<&'a str>> {
+    match value {
+        Some(v) if !allowed.contains(&v) => Err(AppError::user("bad_request", format!("{what} inválido."))),
+        other => Ok(other),
+    }
+}
+
+pub fn reader_prefs(conn: &Connection, id: i64) -> AppResult<ReaderPrefs> {
+    conn.query_row("SELECT reader_mode, reader_direction FROM comics WHERE id = ?1", [id], |r| Ok(ReaderPrefs { reader_mode: r.get(0)?, reader_direction: r.get(1)? }))
+        .optional()?
+        .ok_or(AppError::NotFound)
+}
+
+/// Grava o modo desta HQ. `None` volta ao padrão.
+pub fn set_reader_mode(conn: &Connection, id: i64, mode: Option<&str>) -> AppResult<()> {
+    let mode = checked(mode, READER_MODES, "Modo de leitura")?;
+    if conn.execute("UPDATE comics SET reader_mode = ?2 WHERE id = ?1", params![id, mode])? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Grava a direção desta HQ. `None` volta ao padrão.
+pub fn set_reader_direction(conn: &Connection, id: i64, direction: Option<&str>) -> AppResult<()> {
+    let direction = checked(direction, READER_DIRECTIONS, "Direção de leitura")?;
+    if conn.execute("UPDATE comics SET reader_direction = ?2 WHERE id = ?1", params![id, direction])? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -154,6 +198,8 @@ pub struct NewComic {
     pub summary: Option<String>,
     pub tags: Vec<String>,
     pub field_sources: HashMap<String, String>,
+    /// `rtl` quando o ComicInfo diz que é mangá da direita para a esquerda.
+    pub reader_direction: Option<String>,
 }
 
 /// Linha mínima usada pelo leitor, pelo protocolo de páginas e pela importação.
@@ -339,6 +385,7 @@ pub fn details(conn: &Connection, id: i64) -> AppResult<ComicDetails> {
         tags: tags_of(conn, id)?,
         collections: collections_of(conn, id)?,
         field_sources: serde_json::from_str(&sources).unwrap_or(Value::Object(Default::default())),
+        reader: reader_prefs(conn, id)?,
     })
 }
 
@@ -447,8 +494,8 @@ pub fn insert_comic(conn: &Connection, c: &NewComic) -> AppResult<i64> {
     let now = now_ms();
     conn.execute(
         "INSERT INTO comics (path, file_name, format, file_size, fingerprint, page_count, title, series, \
-         issue_number, volume, year, writer, artist, publisher, summary, field_sources, added_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17)",
+         issue_number, volume, year, writer, artist, publisher, summary, field_sources, added_at, updated_at, reader_direction) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17, ?18)",
         params![
             c.path,
             c.file_name,
@@ -466,7 +513,8 @@ pub fn insert_comic(conn: &Connection, c: &NewComic) -> AppResult<i64> {
             c.publisher,
             c.summary,
             serde_json::to_string(&c.field_sources).unwrap_or_else(|_| "{}".into()),
-            now
+            now,
+            c.reader_direction
         ],
     )?;
     let id = conn.last_insert_rowid();

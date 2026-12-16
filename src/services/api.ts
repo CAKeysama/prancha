@@ -37,7 +37,7 @@ import type {
   SeriesView,
   SourceSummary,
 } from "../domain/online";
-import type { ReaderMode } from "../domain/settings";
+import type { ReaderMode, ReadingDirection } from "../domain/settings";
 import type { UpdateProgress, UpdatesHistory, UpdatesSnapshot } from "../domain/updates";
 import type { TelemetryStatus } from "../domain/telemetry";
 import type { MalCandidate, MalSeriesStatus, MalStatus } from "../domain/mal";
@@ -196,6 +196,10 @@ export const api = {
   seriesSetFollowing: (id: number, following: boolean) => call<SeriesCard>("series_set_following", { id, following }),
   seriesSetChapterSort: (id: number, sort: "asc" | "desc") => call<SeriesCard>("series_set_chapter_sort", { id, sort }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),
+  seriesSetReaderDirection: (id: number, direction: ReadingDirection) => call<void>("series_set_reader_direction", { id, direction }),
+  /** `null` volta ao padrão das configurações. */
+  comicSetReaderMode: (id: number, mode: ReaderMode | null) => call<void>("comic_set_reader_mode", { id, mode }),
+  comicSetReaderDirection: (id: number, direction: ReadingDirection | null) => call<void>("comic_set_reader_direction", { id, direction }),
   chapterOpen: (requestId: string, id: number) => call<ChapterSession>("chapter_open", { requestId, id }),
   chapterSaveProgress: (id: number, pageIndex: number, pageCount: number, scrollRatio: number) => call<void>("chapter_save_progress", { id, pageIndex, pageCount, scrollRatio }),
   chapterResetProgress: (id: number) => call<void>("chapter_reset_progress", { id }),

@@ -342,6 +342,48 @@ fn import_folder_of_images_and_nested_scan() {
 }
 
 #[test]
+fn manga_comicinfo_opens_right_to_left_until_the_reader_chooses_otherwise() {
+    let e = env();
+    let manga = r#"<ComicInfo><Title>Mangá</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>"#;
+    let mut files = as_files(&pages(3));
+    files.push(("ComicInfo.xml", manga.as_bytes().to_vec()));
+    let path = make_cbz(&e.input("manga.cbz"), &files);
+    let id = e.import_ok(&path);
+    let prefs = library::reader_prefs(&e.conn, id).unwrap();
+    assert_eq!((prefs.reader_mode.as_deref(), prefs.reader_direction.as_deref()), (None, Some("rtl")));
+    assert_eq!(library::details(&e.conn, id).unwrap().reader.reader_direction.as_deref(), Some("rtl"));
+
+    // Sem Manga, ou com Manga=Yes, a HQ segue o padrão.
+    let mut yes = as_files(&pages(2));
+    yes.push(("ComicInfo.xml", br#"<ComicInfo><Title>Outro</Title><Manga>Yes</Manga></ComicInfo>"#.to_vec()));
+    let other = e.import_ok(&make_cbz(&e.input("outro.cbz"), &yes));
+    assert_eq!(library::reader_prefs(&e.conn, other).unwrap(), library::ReaderPrefs::default());
+
+    // A escolha da pessoa vale mais, também ao importar o mesmo arquivo de novo.
+    library::set_reader_direction(&e.conn, id, Some("ltr")).unwrap();
+    library::set_reader_mode(&e.conn, id, Some("double")).unwrap();
+    assert_eq!(e.import(&path).status, "skipped");
+    let prefs = library::reader_prefs(&e.conn, id).unwrap();
+    assert_eq!((prefs.reader_mode.as_deref(), prefs.reader_direction.as_deref()), (Some("double"), Some("ltr")));
+    assert_eq!(library::reader_prefs(&e.conn, other).unwrap(), library::ReaderPrefs::default(), "a outra HQ não muda");
+
+    // Voltar ao padrão.
+    library::set_reader_mode(&e.conn, id, None).unwrap();
+    library::set_reader_direction(&e.conn, id, None).unwrap();
+    assert_eq!(library::reader_prefs(&e.conn, id).unwrap(), library::ReaderPrefs::default());
+}
+
+#[test]
+fn reading_choices_only_accept_known_values() {
+    let e = env();
+    let id = e.import_ok(&make_cbz(&e.input("a.cbz"), &as_files(&pages(2))));
+    assert_eq!(library::set_reader_mode(&e.conn, id, Some("lado")).unwrap_err().code(), "bad_request");
+    assert_eq!(library::set_reader_direction(&e.conn, id, Some("ttb")).unwrap_err().code(), "bad_request");
+    assert!(matches!(library::set_reader_mode(&e.conn, 9999, Some("single")), Err(prancha_lib::error::AppError::NotFound)));
+    assert_eq!(library::reader_prefs(&e.conn, id).unwrap(), library::ReaderPrefs::default());
+}
+
+#[test]
 fn duplicates_by_content_not_by_name() {
     let e = env();
     let a = make_cbz(&e.input("original.cbz"), &as_files(&pages(3)));

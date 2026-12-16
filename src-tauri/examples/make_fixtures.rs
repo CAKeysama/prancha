@@ -153,6 +153,14 @@ fn main() {
     // Item cujas imagens não decodificam: entra com capa substituta.
     common::make_cbz(&lib.join("Sem Capa Legível.cbz"), &[("001.jpg", b"isto nao e jpeg".to_vec()), ("002.jpg", b"nem isto".to_vec())]);
 
+    // Mangá: o ComicInfo diz que a leitura é da direita para a esquerda. Fica numa pasta à parte para não mudar as contagens da biblioteca.
+    let manga = out.join("manga");
+    std::fs::create_dir_all(&manga).unwrap();
+    let manga_info = r#"<?xml version="1.0"?><ComicInfo><Title>Mangá da Direita</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>"#;
+    let mut pages = comic_pages(5, 6, 6, ImageFormat::Jpeg, "jpg");
+    pages.push(("ComicInfo.xml", manga_info.as_bytes().to_vec()));
+    common::make_cbz(&manga.join("Mangá da Direita.cbz"), &pages);
+
     // Casos de erro.
     std::fs::write(errors.join("arquivo-corrompido.cbz"), b"PK\x03\x04 conteudo truncado").unwrap();
     std::fs::write(errors.join("anotacoes.txt"), b"nao e quadrinho").unwrap();

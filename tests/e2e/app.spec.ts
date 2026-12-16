@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURES, ROOT, copyDir, freshDataDir, launchApp, shot, type AppSession } from "./harness";
 
-function copyFixtures(dataDir: string): { lib: string; errors: string } {
+function copyFixtures(dataDir: string): { lib: string; errors: string; manga: string } {
   const dest = join(dataDir, "..", `${dataDir.split(/[\\/]/).pop()}-arquivos`);
   rmSync(dest, { recursive: true, force: true });
   copyDir(FIXTURES, dest);
-  return { lib: join(dest, "biblioteca"), errors: join(dest, "erros") };
+  return { lib: join(dest, "biblioteca"), errors: join(dest, "erros"), manga: join(dest, "manga") };
 }
 
 async function waitPageLoaded(page: Page, index = 1) {
@@ -42,7 +42,7 @@ async function openReader(page: Page, title: string) {
 
 test.describe.serial("primeira execução e configuração inicial", () => {
   let app: AppSession;
-  let files: { lib: string; errors: string };
+  let files: ReturnType<typeof copyFixtures>;
   const dir = freshDataDir("tutorial");
 
   test.beforeAll(async () => {
@@ -142,7 +142,7 @@ test.describe.serial("primeira execução e configuração inicial", () => {
 
 test.describe.serial("biblioteca, formatos e leitor", () => {
   let app: AppSession;
-  let files: { lib: string; errors: string };
+  let files: ReturnType<typeof copyFixtures>;
   const dir = freshDataDir("biblioteca");
 
   test.beforeAll(async () => {
@@ -437,6 +437,44 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
     await page.getByRole("button", { name: "Localizar arquivo…" }).click();
     await expect(page.getByText("Arquivo original não encontrado")).toHaveCount(0);
     await expect(page.getByText("Tiras (movido).cbt").first()).toBeVisible();
+  });
+
+  test("mangá com ComicInfo abre da direita para a esquerda, e a escolha fica só nele", async () => {
+    const page = app.page;
+    await goLibrary(page);
+    app.nextPick([files.manga]);
+    await page.getByRole("button", { name: "Adicionar pasta" }).click();
+    const panel = page.getByRole("region", { name: "Importação de quadrinhos" });
+    await expect(panel.getByText("Importação concluída", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await panel.getByRole("button", { name: "Fechar resumo da importação" }).click();
+
+    await page.getByRole("button", { name: "Ver detalhes de Mangá da Direita" }).click();
+    await expect(page.getByText(/Da direita para a esquerda/)).toBeVisible();
+    await page.getByRole("button", { name: /^(Ler|Continuar leitura|Ler novamente)$/ }).click();
+    await expect(await indicator(page)).toHaveText("Página 1 de 6");
+    await waitPageLoaded(page, 1);
+    // Da direita para a esquerda: a seta para a esquerda avança.
+    await page.keyboard.press("ArrowLeft");
+    await expect(await indicator(page)).toHaveText("Página 2 de 6");
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    const settingsPanel = page.getByRole("complementary", { name: "Configurações de leitura" });
+    await expect(settingsPanel.getByLabel("Direção de leitura")).toHaveValue("rtl");
+    await expect(settingsPanel).toContainText("Só nesta HQ");
+    await shot(page, "09d-leitor-manga-direcao-da-hq");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+
+    // As outras HQs seguem o padrão: a seta para a direita avança.
+    await openReader(page, "Cidade Nublada");
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+    await page.keyboard.press("ArrowRight");
+    await expect(await indicator(page)).toHaveText("Página 2 de 8");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+
+    await goLibrary(page);
+    await page.getByRole("button", { name: "Ver detalhes de Mangá da Direita" }).click();
+    await page.getByRole("button", { name: "Voltar ao padrão" }).click();
+    await expect(page.getByText(/Da direita para a esquerda/)).toHaveCount(0);
   });
 });
 

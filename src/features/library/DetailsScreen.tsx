@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { StateToggle } from "../../components/StateToggle";
 import { useToast } from "../../components/Toast";
 import { formatBytes, formatDate, progressLabel, progressRatio, readActionLabel } from "../../domain/progress";
+import { readerChoiceLabel } from "../../domain/reader";
 import { FORMAT_LABELS, type ComicDetails, type FieldSource } from "../../domain/types";
 import { api, errorMessage } from "../../services/api";
 import { useLibraryData, useLibraryVersion } from "../../app/library-events";
@@ -31,6 +32,25 @@ function Row({ label, children, source }: { label: string; children: ReactNode; 
       </dt>
       <dd className="min-w-0 text-base break-words">{children}</dd>
     </div>
+  );
+}
+
+/** Modo e direção escolhidos no leitor só para esta HQ, com a volta ao padrão das configurações. */
+function ReadingChoiceRow({ comic, onChanged }: { comic: ComicDetails; onChanged: () => void }) {
+  const toast = useToast();
+  const label = readerChoiceLabel(comic.readerMode, comic.readerDirection);
+  if (!label) return null;
+  const reset = () =>
+    Promise.all([api.comicSetReaderMode(comic.id, null), api.comicSetReaderDirection(comic.id, null)])
+      .then(onChanged)
+      .catch((e) => toast.error("Não foi possível voltar ao padrão", errorMessage(e)));
+  return (
+    <Row label="Leitura">
+      {label}
+      <button type="button" className="ml-2 text-sm font-medium text-accent-fg hover:underline" onClick={() => void reset()}>
+        Voltar ao padrão
+      </button>
+    </Row>
   );
 }
 
@@ -250,6 +270,7 @@ export function DetailsScreen({ id }: { id: number }) {
               <Row label="Nome do arquivo">{comic.fileName}</Row>
               <Row label="Formato">{FORMAT_LABELS[comic.format]}</Row>
               <Row label="Páginas">{comic.pageCount ?? "Será conhecido ao abrir"}</Row>
+              <ReadingChoiceRow comic={comic} onChanged={reload} />
               <Row label="Tamanho">{formatBytes(comic.fileSize)}</Row>
               <Row label="Localização">
                 <span className="font-mono text-sm break-all select-text">{comic.path}</span>
