@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.0] - 2026-12-16
+
+Capítulos lidos online ficam guardados por um dia: voltar, reler ou baixar depois não gasta internet.
+
+### Novidades
+
+- **Páginas lidas online ficam no disco por 24 horas**: reabrir um capítulo ou voltar páginas não busca nada de novo na fonte, e baixar um capítulo que você acabou de ler copia as páginas que já estão no computador. Se a fonte sair do ar, uma página lida há mais tempo ainda abre.
+- **Páginas lidas online em Armazenamento**: Configurações › Armazenamento mostra quanto o cache ocupa (até 1 GB; os capítulos mais antigos saem primeiro) e tem "Limpar páginas online". Capítulos baixados e o progresso não mudam.
+
 ## [0.21.0] - 2026-12-16
 
 Os filtros da biblioteca também escondem, a pesquisa entende autor, série, editora e tag, e o que você escolheu continua lá ao reabrir o app.
