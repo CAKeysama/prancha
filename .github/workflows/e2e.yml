@@ -60,6 +60,17 @@ jobs:
             Get-Content $_.FullName -Tail 60
           }
 
+      - name: Diagnóstico do WebView2
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | Select-Object pv
+          foreach ($key in 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2', 'HKCU:\SOFTWARE\Policies\Microsoft\Edge') {
+            Write-Host "== $key"; Get-ItemProperty $key -ErrorAction SilentlyContinue | Out-String | Write-Host
+          }
+          Get-ChildItem tests/.tmp/data -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName }
+          Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty CommandLine
+
       - name: Capturas de tela
         if: always()
         uses: actions/upload-artifact@v7
