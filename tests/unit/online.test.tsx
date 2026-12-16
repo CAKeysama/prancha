@@ -158,6 +158,14 @@ describe("Plugins", () => {
     expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "plugins.online")?.args.value).toBe(true);
   });
 
+  it("a passagem automática da verificação anti-robô vem ligada e pode ser desligada", async () => {
+    await open("Plugins");
+    const toggle = await screen.findByRole("switch", { name: /Passar sozinho pela verificação anti-robô/ });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.autoVerify")?.args.value).toBe(false));
+  });
+
   it("remover pergunta antes, tira do menu e para o que estava rodando", async () => {
     handlers.online_stop = () => null;
     await open("Plugins");

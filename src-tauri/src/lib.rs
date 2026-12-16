@@ -41,6 +41,22 @@ fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+/// Atende os pedidos de passagem da verificação anti-robô do servidor das fontes do Mihon (solver.rs).
+/// Antes de o servidor iniciar, que só acontece no primeiro uso de uma fonte dessas.
+fn start_solver(app: &tauri::AppHandle, core: &Arc<Core>) {
+    let (app, weak) = (app.clone(), Arc::downgrade(core));
+    let solve: extensions::solver::Solve = Arc::new(move |url, timeout| {
+        let core = weak.upgrade().ok_or("o Prancha está fechando")?;
+        commands::solve_automatically(&app, &core, url, timeout)
+    });
+    match extensions::solver::serve(solve) {
+        Ok(endpoint) => {
+            let _ = core.suwayomi.solver_url.set(endpoint.url);
+        }
+        Err(e) => log::warn!("passagem automática da verificação indisponível: {e}"),
+    }
+}
+
 /// Notificações do sistema: só com a janela fora de foco (com ela à vista, a central basta), e um
 /// clique traz o Prancha para a frente e executa a ação da notificação.
 fn connect_native_notifications(app: &tauri::AppHandle, core: &Core) {
@@ -151,6 +167,7 @@ pub fn run() {
                         updates::log(&core.paths.data_dir, &format!("conciliação: {e}"));
                     }
                     connect_native_notifications(app.handle(), &core);
+                    start_solver(app.handle(), &core);
                     start_telemetry(app, &core);
                     core.mal.spawn();
                     app.manage(core.clone());

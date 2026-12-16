@@ -63,6 +63,8 @@ export interface Settings {
   "reader.shortcuts": ShortcutMap;
   /** Plugin de fontes de leitura: sem ele, nada de Explorar, extensões ou repositórios. */
   "plugins.online": boolean;
+  /** Passar sozinho pela verificação anti-robô dos sites das fontes do Mihon, numa janela fora da tela. */
+  "sources.autoVerify": boolean;
   /** O que entra na central de notificações. */
   "notifications.chapters": boolean;
   "notifications.updates": boolean;
@@ -112,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reader.invert": false,
   "reader.shortcuts": DEFAULT_SHORTCUTS,
   "plugins.online": false,
+  "sources.autoVerify": true,
   "notifications.chapters": true,
   "notifications.updates": true,
   "notifications.downloadsCompleted": true,

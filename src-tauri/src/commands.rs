@@ -1361,13 +1361,12 @@ fn verify_site(app: &AppHandle, core: &Core, address: &str) -> AppResult<bool> {
             return Ok(false);
         }
         // A cada volta, porque depois de fechada a janela não responde mais.
-        let pages = [Some(url.clone()), window.url().ok()];
-        let found: Vec<_> = pages.into_iter().flatten().filter_map(|page| Some((page.host_str()?.to_string(), window.cookies_for_url(page).ok()?))).collect();
+        let found = cookies_of(&window, &url);
         if !found.is_empty() {
             cookies = found;
         }
         // A marca de que o site liberou. Sem ela, a janela fica até a pessoa fechar.
-        cleared = cookies.iter().any(|(_, list)| list.iter().any(|cookie| cookie.name() == "cf_clearance"));
+        cleared = has_clearance(&cookies);
         if cleared {
             let _ = window.destroy();
             break;
@@ -1386,6 +1385,85 @@ fn verify_site(app: &AppHandle, core: &Core, address: &str) -> AppResult<bool> {
         suwayomi::hand_over_cookies(core, &site)?;
     }
     Ok(cleared)
+}
+
+type SiteCookies = Vec<(String, Vec<tauri::webview::Cookie<'static>>)>;
+
+/// Os cookies do endereço pedido e da página em que a janela está agora, por host.
+fn cookies_of(window: &tauri::WebviewWindow, url: &tauri::Url) -> SiteCookies {
+    let pages = [Some(url.clone()), window.url().ok()];
+    pages.into_iter().flatten().filter_map(|page| Some((page.host_str()?.to_string(), window.cookies_for_url(page).ok()?))).collect()
+}
+
+fn has_clearance(cookies: &SiteCookies) -> bool {
+    cookies.iter().any(|(_, list)| list.iter().any(|cookie| crate::extensions::solver::is_clearance(cookie.name())))
+}
+
+const AUTO_VERIFICATION_WINDOW: &str = "verificacao-automatica";
+const AUTO_VERIFICATION_STEP: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Passagem automática da verificação (solver.rs): o site abre no navegador do sistema, numa janela fora da tela,
+/// sem foco e fora da barra de tarefas, que fecha assim que o site libera. Quem resolve o desafio é o navegador;
+/// se o site pedir um clique, o tempo esgota e a tela oferece "Verificar no site". A janela, como a manual, é
+/// anônima e não alcança nada do app.
+pub fn solve_automatically(app: &AppHandle, core: &Core, url: &tauri::Url, timeout: std::time::Duration) -> Result<crate::extensions::solver::Solved, String> {
+    use crate::extensions::solver::{Solved, SolvedCookie};
+    let enabled = library::get_setting(&core.db(), "sources.autoVerify").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    if !enabled {
+        return Err("a passagem automática está desligada nas configurações".into());
+    }
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
+        return Err("o Prancha está fechando".into());
+    }
+    if app.get_webview_window(VERIFICATION_WINDOW).is_some() || app.get_webview_window(AUTO_VERIFICATION_WINDOW).is_some() {
+        return Err("outra verificação está aberta".into());
+    }
+    let window = WebviewWindowBuilder::new(app, AUTO_VERIFICATION_WINDOW, WebviewUrl::External(url.clone()))
+        .title("Prancha: verificação do site")
+        .inner_size(480.0, 640.0)
+        .position(-32000.0, -32000.0)
+        .focused(false)
+        .skip_taskbar(true)
+        .user_agent(suwayomi::USER_AGENT)
+        .incognito(true)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+        .build()
+        .map_err(|e| format!("a janela não abriu: {e}"))?;
+    let deadline = std::time::Instant::now() + timeout;
+    let outcome = loop {
+        if app.get_webview_window(MAIN_WINDOW).is_none() {
+            break Err("o Prancha está fechando".to_string());
+        }
+        let cookies = cookies_of(&window, url);
+        if has_clearance(&cookies) {
+            break Ok(cookies);
+        }
+        if std::time::Instant::now() >= deadline {
+            break Err("o site não liberou sozinho; ele pode pedir um clique".to_string());
+        }
+        std::thread::sleep(AUTO_VERIFICATION_STEP);
+    };
+    let _ = window.destroy();
+    let cookies = outcome?;
+    let mut seen = std::collections::HashSet::new();
+    let cookies = cookies
+        .iter()
+        .flat_map(|(host, list)| list.iter().map(move |cookie| (host, cookie)))
+        .filter(|(host, cookie)| seen.insert((cookie.domain().unwrap_or(host.as_str()).to_string(), cookie.name().to_string())))
+        .map(|(host, cookie)| SolvedCookie {
+            name: cookie.name().to_string(),
+            value: cookie.value().to_string(),
+            domain: cookie.domain().map_or_else(|| host.clone(), str::to_string),
+            path: cookie.path().unwrap_or("/").to_string(),
+            expires: cookie.expires_datetime().map_or(-1, |at| at.unix_timestamp()),
+            http_only: cookie.http_only().unwrap_or(false),
+            secure: cookie.secure().unwrap_or(false),
+            same_site: cookie.same_site().map(|s| s.to_string()),
+        })
+        .collect();
+    log::info!("verificação anti-robô passou sozinha em {}", url.host_str().unwrap_or_default());
+    Ok(Solved { url: url.to_string(), user_agent: suwayomi::USER_AGENT.to_string(), cookies })
 }
 
 /// Termina quando a janela do site fecha, para a tela que pediu tentar de novo, e diz se o site liberou.

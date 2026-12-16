@@ -283,3 +283,10 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 ## Itens fora do plano
 
 Ver a seção 7 da auditoria ("O que NÃO devemos implementar"): bloqueio por biometria, instaladores de pacote do Android, contorno automático do Cloudflare, extensões APK carregadas direto, os 13 serviços de acompanhamento de uma vez, compatibilidade com o backup do Mihon, DNS sobre HTTPS, interactors e telas novas para cada recurso.
+
+Em 16/12/2026 o mantenedor decidiu implementar dois deles, por causa dos bloqueios de verificação anti-robô nas fontes:
+
+| ID | Descrição | Status |
+|---|---|---|
+| X01 | Passagem automática da verificação anti-robô (Cloudflare) para as fontes do Mihon, pelo navegador do sistema numa janela fora da tela | `TESTING` (0.31.0; [especificação](specs/X01-verificacao-automatica.md)) |
+| X02 | DNS sobre HTTPS para as fontes | `NOT_STARTED` |

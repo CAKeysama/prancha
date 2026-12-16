@@ -53,6 +53,8 @@ const MAX_MESSAGE_CHARS: usize = 300;
 pub struct Suwayomi {
     installing: Mutex<()>,
     server: Mutex<Option<Server>>,
+    /// Endereço local que passa pela verificação anti-robô (ver solver.rs). Sem ele (testes), o servidor não pede.
+    pub solver_url: std::sync::OnceLock<String>,
 }
 
 struct Server {
@@ -256,9 +258,10 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
         .arg(setting("webUIEnabled", "false"))
         .arg(setting("initialOpenInBrowserEnabled", "false"))
         .arg(setting("systemTrayEnabled", "false"))
-        // Sem navegador embutido nem serviço para passar por verificações anti-robô: fontes que dependem disso falham com um erro.
+        // Sem o navegador embutido do servidor. A verificação anti-robô passa pelo Prancha, que atende no protocolo do
+        // FlareSolverr e abre o site no navegador do sistema (solver.rs). Sem esse endereço, as fontes que dependem disso falham com um erro.
         .arg(setting("kcefEnabled", "false"))
-        .arg(setting("flareSolverrEnabled", "false"))
+        .args(solver_settings(core.suwayomi.solver_url.get().map(String::as_str)).iter().map(|(name, value)| setting(name, value)))
         .args(["-jar", JAR])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -284,6 +287,20 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
             return Err(failed("component_start", "O componente destas extensões não iniciou. Tente de novo."));
         }
         std::thread::sleep(START_STEP);
+    }
+}
+
+/// Configurações do servidor para pedir a passagem da verificação ao Prancha.
+fn solver_settings(url: Option<&str>) -> Vec<(&'static str, String)> {
+    match url {
+        Some(url) => vec![
+            ("flareSolverrEnabled", "true".into()),
+            ("flareSolverrUrl", url.to_string()),
+            ("flareSolverrTimeout", super::solver::SERVER_TIMEOUT_SECS.to_string()),
+            ("flareSolverrSessionName", "prancha".into()),
+            ("flareSolverrAsResponseFallback", "false".into()),
+        ],
+        None => vec![("flareSolverrEnabled", "false".into())],
     }
 }
 
@@ -360,9 +377,9 @@ fn read_reply<T: DeserializeOwned>(body: &[u8], field: &str) -> AppResult<T> {
 
 /// O erro vem do site da fonte, passando pelo servidor, com a pilha do Java junto. Para a pessoa, só a frase interessa.
 fn source_error(message: &str) -> AppError {
-    // O servidor só fala nisso quando o site pediu a verificação, e o resolvedor automático dele fica desligado de propósito.
+    // O servidor só fala nisso quando o site pediu a verificação e ela não passou sozinha (solver.rs).
     if message.to_lowercase().contains("cloudflare") {
-        return failed("source_protected", "Este site pede uma verificação anti-robô, que só você pode passar.".to_string());
+        return failed("source_protected", "Este site pede uma verificação anti-robô que não passou sozinha. Faça a verificação no site.".to_string());
     }
     let line = message.lines().next().unwrap_or(message);
     let line = line.split_once(" java.").map_or(line, |(sentence, _)| sentence);
@@ -765,6 +782,14 @@ mod tests {
         ] {
             assert_eq!(source_error(message).to_string(), "A fonte respondeu com erro: HTTP error 503", "{message}");
         }
+    }
+
+    #[test]
+    fn the_server_asks_prancha_to_pass_the_check_only_when_it_listens() {
+        assert_eq!(solver_settings(None), vec![("flareSolverrEnabled", "false".to_string())]);
+        let on = solver_settings(Some("http://127.0.0.1:5000/abc"));
+        assert!(on.contains(&("flareSolverrEnabled", "true".into())));
+        assert!(on.contains(&("flareSolverrUrl", "http://127.0.0.1:5000/abc".into())));
     }
 
     #[test]
