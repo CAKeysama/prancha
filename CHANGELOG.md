@@ -3,6 +3,19 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.17.0] - 2026-12-16
+
+Fontes que publicam as páginas em AVIF agora funcionam: os capítulos abrem no leitor e podem ser baixados.
+
+### Novidades
+
+- **Páginas AVIF**: capítulos online com páginas em AVIF abrem no leitor e, baixados, viram um CBZ na biblioteca que abre sem internet. Antes, essas páginas eram recusadas como "não é uma imagem".
+
+### Observações
+
+- O Prancha confere uma página AVIF pelas dimensões que o próprio arquivo declara; arquivo cortado ou sem essas informações é recusado como imagem inválida.
+- Capítulos baixados com páginas AVIF aparecem na biblioteca com a capa substituta, e leitores externos antigos podem não abrir esses CBZ.
+
 ## [0.16.0] - 2026-12-16
 
 Downloads de capítulos aguentam melhor uma conexão instável: uma falha no meio não joga fora as páginas que já vieram.
