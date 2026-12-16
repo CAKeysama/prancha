@@ -289,4 +289,4 @@ Em 16/12/2026 o mantenedor decidiu implementar dois deles, por causa dos bloquei
 | ID | Descrição | Status |
 |---|---|---|
 | X01 | Passagem automática da verificação anti-robô (Cloudflare) para as fontes do Mihon, pelo navegador do sistema numa janela fora da tela | `TESTING` (0.31.0; [especificação](specs/X01-verificacao-automatica.md)) |
-| X02 | DNS sobre HTTPS para as fontes | `NOT_STARTED` |
+| X02 | DNS sobre HTTPS para as fontes (extensões próprias, servidor das fontes do Mihon por um túnel local e janelas de verificação), Cloudflare ou Google | `TESTING` (0.32.0; [especificação](specs/X02-dns-sobre-https.md)) |

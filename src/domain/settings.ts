@@ -13,6 +13,8 @@ type EndBehavior = "stay" | "library";
 export type ControlsBehavior = "autohide" | "always";
 /** Clique nas laterais da página: desligado (padrão) ou vira a página pelos lados. */
 export type ClickZones = "off" | "sides";
+/** Quem resolve os nomes dos sites das fontes: o DNS do sistema ou um provedor público por HTTPS. */
+export type SourcesDns = "system" | "cloudflare" | "google";
 /** Fundo atrás das páginas: o do tema, preto ou branco. */
 export type ReaderBackground = "theme" | "black" | "white";
 type LibraryView = "grid" | "list";
@@ -65,6 +67,8 @@ export interface Settings {
   "plugins.online": boolean;
   /** Passar sozinho pela verificação anti-robô dos sites das fontes do Mihon, numa janela fora da tela. */
   "sources.autoVerify": boolean;
+  /** DNS sobre HTTPS para os sites das fontes, contra bloqueio ou desvio no DNS do provedor de internet. */
+  "sources.dns": SourcesDns;
   /** O que entra na central de notificações. */
   "notifications.chapters": boolean;
   "notifications.updates": boolean;
@@ -115,6 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reader.shortcuts": DEFAULT_SHORTCUTS,
   "plugins.online": false,
   "sources.autoVerify": true,
+  "sources.dns": "system",
   "notifications.chapters": true,
   "notifications.updates": true,
   "notifications.downloadsCompleted": true,
@@ -150,6 +155,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   "reader.controls": ["autohide", "always"],
   "reader.clickZones": ["off", "sides"],
   "reader.background": ["theme", "black", "white"],
+  "sources.dns": ["system", "cloudflare", "google"],
 };
 
 function sanitizeOnboarding(v: unknown): OnboardingState {

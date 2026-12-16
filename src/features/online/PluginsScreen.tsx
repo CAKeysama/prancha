@@ -4,10 +4,17 @@ import { useNav } from "../../app/navigation";
 import { useSettings } from "../../app/settings-context";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
-import { Switch } from "../../components/Form";
+import { Select, Switch } from "../../components/Form";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
+import type { SourcesDns } from "../../domain/settings";
 import { api, errorMessage } from "../../services/api";
+
+const DNS_LABELS: Record<SourcesDns, string> = {
+  system: "DNS do sistema",
+  cloudflare: "Cloudflare (1.1.1.1)",
+  google: "Google (8.8.8.8)",
+};
 
 /** O que não é o leitor e a biblioteca fica aqui, para quem quiser. */
 export function PluginsScreen() {
@@ -57,6 +64,19 @@ export function PluginsScreen() {
                 checked={settings["sources.autoVerify"]}
                 onChange={(value) => void update("sources.autoVerify", value)}
               />
+              <Select
+                label="DNS dos sites das fontes"
+                hint="Se a sua internet bloqueia ou desvia o endereço de um site de leitura, escolha um provedor público: os nomes passam a ser resolvidos por HTTPS, e a sua operadora não vê quais sites você abre. Se o provedor não responder, o Prancha usa o DNS do sistema."
+                className="mt-4 border-t border-border pt-4"
+                value={settings["sources.dns"]}
+                onChange={(e) => void update("sources.dns", e.target.value as SourcesDns)}
+              >
+                {(Object.keys(DNS_LABELS) as SourcesDns[]).map((dns) => (
+                  <option key={dns} value={dns}>
+                    {DNS_LABELS[dns]}
+                  </option>
+                ))}
+              </Select>
             </div>
           </section>
         )}

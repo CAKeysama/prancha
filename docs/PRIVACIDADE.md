@@ -5,7 +5,7 @@ O Prancha funciona no seu computador e não tem conta. Suas HQs, o progresso, os
 ## Quando o Prancha usa a internet
 
 - **Atualizações:** para saber se há uma versão nova, o Prancha consulta as releases do projeto no GitHub.
-- **Fontes de leitura (plugin opcional):** quando você usa repositórios e extensões, o Prancha fala com os sites dessas fontes para buscar obras, capas e páginas.
+- **Fontes de leitura (plugin opcional):** quando você usa repositórios e extensões, o Prancha fala com os sites dessas fontes para buscar obras, capas e páginas. Se você escolher um DNS sobre HTTPS (Plugins › Acesso aos sites), os nomes desses sites são consultados no provedor escolhido (Cloudflare ou Google), que passa a vê-los no lugar da sua operadora; o padrão é o DNS do sistema.
 - **Telemetria (opcional, desligada até você aceitar):** estatísticas de uso enviadas ao servidor do projeto. Detalhes abaixo.
 - **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador. Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
 

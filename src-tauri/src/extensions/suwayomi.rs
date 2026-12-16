@@ -21,6 +21,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::doh::Provider;
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use super::signing::sha256_hex;
@@ -55,6 +56,8 @@ pub struct Suwayomi {
     server: Mutex<Option<Server>>,
     /// Endereço local que passa pela verificação anti-robô (ver solver.rs). Sem ele (testes), o servidor não pede.
     pub solver_url: std::sync::OnceLock<String>,
+    /// Porta do túnel do DNS sobre HTTPS (dns_proxy.rs), aberto no primeiro início com a opção ligada.
+    dns_proxy: std::sync::OnceLock<Option<u16>>,
 }
 
 struct Server {
@@ -262,6 +265,8 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
         // FlareSolverr e abre o site no navegador do sistema (solver.rs). Sem esse endereço, as fontes que dependem disso falham com um erro.
         .arg(setting("kcefEnabled", "false"))
         .args(solver_settings(core.suwayomi.solver_url.get().map(String::as_str)).iter().map(|(name, value)| setting(name, value)))
+        // Com o DNS sobre HTTPS ligado, as conexões HTTPS do servidor passam pelo túnel local, que resolve os nomes (dns_proxy.rs).
+        .args(proxy_settings(dns_tunnel_port(core)))
         .args(["-jar", JAR])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -301,6 +306,29 @@ fn solver_settings(url: Option<&str>) -> Vec<(&'static str, String)> {
             ("flareSolverrAsResponseFallback", "false".into()),
         ],
         None => vec![("flareSolverrEnabled", "false".into())],
+    }
+}
+
+/// A porta do túnel, se o DNS sobre HTTPS estiver ligado. Se o túnel não abrir, segue o DNS do sistema.
+/// Serve ao servidor das fontes e às janelas de verificação do site.
+pub fn dns_tunnel_port(core: &Core) -> Option<u16> {
+    if core.net.doh().provider() == Provider::System {
+        return None;
+    }
+    *core.suwayomi.dns_proxy.get_or_init(|| match super::dns_proxy::serve(core.net.doh().clone()) {
+        Ok(port) => Some(port),
+        Err(e) => {
+            log::warn!("túnel do DNS sobre HTTPS não abriu: {e}");
+            None
+        }
+    })
+}
+
+/// Propriedades do Java que mandam as conexões HTTPS ao túnel. As locais (o próprio Prancha) ficam fora por padrão.
+fn proxy_settings(port: Option<u16>) -> Vec<String> {
+    match port {
+        Some(port) => vec!["-Dhttps.proxyHost=127.0.0.1".into(), format!("-Dhttps.proxyPort={port}")],
+        None => Vec::new(),
     }
 }
 
@@ -790,6 +818,12 @@ mod tests {
         let on = solver_settings(Some("http://127.0.0.1:5000/abc"));
         assert!(on.contains(&("flareSolverrEnabled", "true".into())));
         assert!(on.contains(&("flareSolverrUrl", "http://127.0.0.1:5000/abc".into())));
+    }
+
+    #[test]
+    fn https_goes_through_the_dns_tunnel_only_when_it_is_open() {
+        assert!(proxy_settings(None).is_empty());
+        assert_eq!(proxy_settings(Some(5300)), vec!["-Dhttps.proxyHost=127.0.0.1".to_string(), "-Dhttps.proxyPort=5300".to_string()]);
     }
 
     #[test]

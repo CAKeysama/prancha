@@ -18,6 +18,7 @@ use crate::backup;
 use crate::core::Core;
 use crate::covers::{self, COVER_PARAMS_VERSION};
 use crate::error::{AppError, AppResult};
+use crate::extensions::doh::{self, Provider};
 use crate::extensions::downloads::{self, DownloadView};
 use crate::extensions::install::{self, InstalledExtension};
 use crate::extensions::net::Cancel;
@@ -138,7 +139,19 @@ pub async fn set_setting(state: S<'_>, key: String, value: Value) -> AppResult<(
     if crate::telemetry::is_reserved(&key) {
         return Err(AppError::user("invalid", "Esta configuração só muda pela tela de Privacidade."));
     }
-    blocking(&state, move |c| library::set_setting(&c.db(), &key, &value)).await
+    blocking(&state, move |c| {
+        library::set_setting(&c.db(), &key, &value)?;
+        if key == doh::SETTING {
+            let provider = Provider::from_setting(value.as_str());
+            if c.net.doh().provider() != provider {
+                c.net.doh().set_provider(provider);
+                // O servidor das fontes do Mihon só lê o túnel ao iniciar: o próximo uso o inicia com a escolha nova.
+                suwayomi::stop(c);
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -1330,6 +1343,16 @@ pub async fn series_set_following(state: S<'_>, id: i64, following: bool) -> App
     changing(&state, move |c| sources::set_following(&c.db(), id, following)).await
 }
 
+/// Com o DNS sobre HTTPS ligado, a janela de verificação também passa pelo túnel (dns_proxy.rs): um site que o DNS
+/// da operadora bloqueia não abriria nela, e a liberação nunca chegaria. O navegador do sistema só aceita outro proxy
+/// num perfil próprio, então essas janelas usam uma pasta de dados separada da janela principal.
+fn through_dns_tunnel<'a>(app: &AppHandle, core: &Core, builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let Some(port) = suwayomi::dns_tunnel_port(core) else { return builder };
+    let Ok(dir) = app.path().app_local_data_dir() else { return builder };
+    let Ok(proxy) = format!("http://127.0.0.1:{port}").parse::<tauri::Url>() else { return builder };
+    builder.proxy_url(proxy).data_directory(dir.join("verificacao-dns"))
+}
+
 const VERIFICATION_WINDOW: &str = "verificacao";
 const MAIN_WINDOW: &str = "main";
 
@@ -1343,7 +1366,7 @@ fn verify_site(app: &AppHandle, core: &Core, address: &str) -> AppResult<bool> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(refused("O endereço deste site não é válido.".into()));
     }
-    let window = WebviewWindowBuilder::new(app, VERIFICATION_WINDOW, WebviewUrl::External(url.clone()))
+    let window = through_dns_tunnel(app, core, WebviewWindowBuilder::new(app, VERIFICATION_WINDOW, WebviewUrl::External(url.clone())))
         .title("Confirme no site e feche esta janela")
         .inner_size(560.0, 760.0)
         .user_agent(suwayomi::USER_AGENT)
@@ -1418,7 +1441,7 @@ pub fn solve_automatically(app: &AppHandle, core: &Core, url: &tauri::Url, timeo
     if app.get_webview_window(VERIFICATION_WINDOW).is_some() || app.get_webview_window(AUTO_VERIFICATION_WINDOW).is_some() {
         return Err("outra verificação está aberta".into());
     }
-    let window = WebviewWindowBuilder::new(app, AUTO_VERIFICATION_WINDOW, WebviewUrl::External(url.clone()))
+    let window = through_dns_tunnel(app, core, WebviewWindowBuilder::new(app, AUTO_VERIFICATION_WINDOW, WebviewUrl::External(url.clone())))
         .title("Prancha: verificação do site")
         .inner_size(480.0, 640.0)
         .position(-32000.0, -32000.0)

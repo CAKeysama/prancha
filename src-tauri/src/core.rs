@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::extensions::doh::{self, Provider};
 use crate::extensions::downloads::Downloads;
 use crate::extensions::net::Net;
 use crate::extensions::page_cache::PageCache;
@@ -98,7 +99,11 @@ impl Core {
         // Capas pendentes ou geradas com parâmetros antigos são refeitas em segundo plano.
         importer.enqueue_covers();
         let page_cache = PageCache::new(paths.online_cache.clone());
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal, folders: Folders::default() })
+        // O DNS das fontes (X02) vale desde a abertura.
+        let net = Arc::new(Net::from_env());
+        let dns = library::get_setting(&conn, doh::SETTING).ok().flatten();
+        net.doh().set_provider(Provider::from_setting(dns.as_ref().and_then(|v| v.as_str())));
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal, folders: Folders::default() })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {

@@ -166,6 +166,14 @@ describe("Plugins", () => {
     await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.autoVerify")?.args.value).toBe(false));
   });
 
+  it("o DNS dos sites das fontes começa no do sistema e pode passar a um provedor por HTTPS", async () => {
+    await open("Plugins");
+    const dns = await screen.findByRole("combobox", { name: "DNS dos sites das fontes" });
+    expect(dns).toHaveValue("system");
+    await userEvent.selectOptions(dns, "cloudflare");
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.dns")?.args.value).toBe("cloudflare"));
+  });
+
   it("remover pergunta antes, tira do menu e para o que estava rodando", async () => {
     handlers.online_stop = () => null;
     await open("Plugins");
