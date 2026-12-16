@@ -33,6 +33,9 @@ export function ReaderTip({ shortcuts }: { shortcuts: ShortcutMap }) {
             <span className="text-fg">Página:</span> {keys("next")} {keys("prev")} ou os botões destacados
           </li>
           <li>
+            <span className="text-fg">Mouse:</span> o clique nas laterais da página também pode virá-la; ligue em Configurações de leitura.
+          </li>
+          <li>
             <span className="text-fg">Zoom:</span> {keys("zoomIn")} {keys("zoomOut")}
           </li>
           <li>

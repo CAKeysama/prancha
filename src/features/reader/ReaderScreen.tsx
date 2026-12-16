@@ -27,6 +27,7 @@ import { ErrorState, Spinner } from "../../components/Feedback";
 import { cn } from "../../components/cn";
 import { useToast } from "../../components/Toast";
 import {
+  DOUBLE_CLICK_ZOOM,
   FIT_LABELS,
   MODE_LABELS,
   buildSpreads,
@@ -41,6 +42,7 @@ import {
   zoomOut,
   type ReaderChapter,
   type Size,
+  type ZoneAction,
 } from "../../domain/reader";
 import { actionForKey, formatKey, keyFromEvent, resolveArrow, type ShortcutAction } from "../../domain/shortcuts";
 import type { FitMode, ReaderMode, ReadingDirection } from "../../domain/settings";
@@ -59,12 +61,15 @@ import { PagedView, VerticalView, type ScrollInfo, type VerticalHandle } from ".
 import type { Navigation, ReadingLifecycle } from "../../domain/reading-lifecycle";
 import { APPEAR_LATE, usePreload } from "./PageView";
 import { useProgressSaver } from "./useProgressSaver";
+import { usePagePointer } from "./usePagePointer";
 import { sound } from "../../services/sound";
 
 const MODE_ICONS: Record<ReaderMode, typeof Square> = { single: RectangleVertical, double: Columns2, vertical: LayoutList, webtoon: GalleryVertical };
 const FIT_ICONS: Record<"page" | "width", typeof Square> = { page: Square, width: MoveHorizontal };
 /** Sem atividade por este tempo, os controles saem da frente da página. */
 const HIDE_AFTER_MS = 2800;
+/** Por quanto tempo as zonas de clique aparecem desenhadas sobre a página ao ligar a opção. */
+const ZONES_HINT_MS = 2000;
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -89,6 +94,25 @@ function SideButton({ side, icon: Icon, label, onClick, disabled, visible }: { s
     >
       <Icon size={22} aria-hidden />
     </button>
+  );
+}
+
+/** As três zonas de clique desenhadas sobre a página, por um instante, ao ligar a opção. */
+function ClickZonesHint({ continuous, rtl }: { continuous: boolean; rtl: boolean }) {
+  const [left, right] = continuous ? ["Sobe uma tela", "Desce uma tela"] : rtl ? ["Próxima página", "Página anterior"] : ["Página anterior", "Próxima página"];
+  const zones: Array<[string, string]> = [
+    [left, "30%"],
+    ["Mostra ou esconde os controles", "40%"],
+    [right, "30%"],
+  ];
+  return (
+    <div aria-hidden data-testid="click-zones-hint" className="p-enter pointer-events-none absolute inset-0 z-10 flex">
+      {zones.map(([label, width], i) => (
+        <div key={i} style={{ width }} className={cn("flex items-center justify-center bg-accent/10 p-3", i === 1 && "border-x-2 border-dashed border-accent/70")}>
+          <span className="rounded-full border border-border bg-elevated/95 px-3 py-1 text-center text-sm font-medium text-fg shadow-overlay">{label}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -469,6 +493,66 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     });
   };
 
+  // ---- Clique nas laterais e arrasto com zoom ----
+  const zones = settings["reader.clickZones"] === "sides";
+  /** O centro da página: esconde os controles que estão na tela, ou traz de volta os que sumiram sozinhos. */
+  const flipControls = () => {
+    if (visible) return toggleControls();
+    holding.current.focus = false;
+    setPinnedHidden(false);
+    setControlsVisible(true);
+    armHide();
+  };
+  const onZone = (action: ZoneAction, viewport: HTMLElement) => {
+    switch (action) {
+      case "next":
+        return next();
+      case "prev":
+        return prev();
+      case "toggleControls":
+        return flipControls();
+      case "scrollUp":
+      case "scrollDown": {
+        // Uma tela, como PageDown, com um pedaço da anterior ainda à vista para não perder a linha.
+        const delta = (action === "scrollUp" ? -1 : 1) * viewport.clientHeight * 0.9;
+        if (typeof viewport.scrollBy === "function") viewport.scrollBy({ top: delta, behavior: "smooth" });
+        else viewport.scrollTop += delta;
+        return;
+      }
+    }
+  };
+  /** Duplo clique no centro: aproxima no ponto clicado, ou volta ao ajuste. */
+  const zoomAt = (point: { x: number; y: number }, viewport: HTMLElement) => {
+    const rx = (viewport.scrollLeft + point.x) / Math.max(1, viewport.scrollWidth);
+    const ry = (viewport.scrollTop + point.y) / Math.max(1, viewport.scrollHeight);
+    setZoom((z) => (Math.abs(z - 1) > 1e-6 ? 1 : DOUBLE_CLICK_ZOOM));
+    // Depois de redesenhar, o ponto clicado volta a ficar sob o cursor.
+    requestAnimationFrame(() => {
+      viewport.scrollLeft = rx * viewport.scrollWidth - point.x;
+      viewport.scrollTop = ry * viewport.scrollHeight - point.y;
+    });
+  };
+  const pointer = usePagePointer({
+    enabled: !guided && panel === null && !help,
+    zones,
+    direction,
+    continuous,
+    onAction: onZone,
+    // Na rolagem contínua o zoom muda a altura de todas as páginas: o centro responde na hora.
+    onDoubleClick: continuous ? undefined : zoomAt,
+  });
+  // Ao ligar a opção com o leitor aberto, as três zonas aparecem desenhadas por um instante.
+  const [zonesHint, setZonesHint] = useState(false);
+  const zonesBefore = useRef(zones);
+  useEffect(() => {
+    if (zones === zonesBefore.current) return;
+    zonesBefore.current = zones;
+    setZonesHint(zones);
+    if (!zones) return;
+    const timer = window.setTimeout(() => setZonesHint(false), ZONES_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [zones]);
+
   // ---- Teclado ----
   const run = useCallback(
     (action: ShortcutAction) => {
@@ -701,7 +785,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
       </header>
 
       {/* Área de leitura (com controles fixos, reserva espaço para não cobrir a página) */}
-      <div inert={guided} className={cn("relative flex-1 overflow-hidden", (!continuous || settings["reader.controls"] === "always") && "pt-[45px] pb-[49px]")}>
+      <div inert={guided} className={cn("relative flex-1 overflow-hidden", (!continuous || settings["reader.controls"] === "always") && "pt-[45px] pb-[49px]")} {...pointer}>
         {continuous ? (
           <VerticalView
             ref={verticalRef}
@@ -734,6 +818,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           </div>
         )}
         {sideButtons}
+        {zonesHint && !guided && <ClickZonesHint continuous={continuous} rtl={rtl} />}
         {panel === "settings" && (
           <ReaderSettingsPanel
             mode={mode}

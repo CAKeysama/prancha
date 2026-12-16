@@ -10,6 +10,8 @@ export type FitMode = "page" | "width" | "height";
 export type WheelBehavior = "page" | "scroll";
 type EndBehavior = "stay" | "library";
 export type ControlsBehavior = "autohide" | "always";
+/** Clique nas laterais da página: desligado (padrão) ou vira a página pelos lados. */
+export type ClickZones = "off" | "sides";
 type LibraryView = "grid" | "list";
 type ThumbSize = "small" | "medium" | "large";
 type Density = "comfortable" | "compact";
@@ -46,6 +48,7 @@ export interface Settings {
   "reader.wheel": WheelBehavior;
   "reader.end": EndBehavior;
   "reader.controls": ControlsBehavior;
+  "reader.clickZones": ClickZones;
   "reader.shortcuts": ShortcutMap;
   /** Plugin de fontes de leitura: sem ele, nada de Explorar, extensões ou repositórios. */
   "plugins.online": boolean;
@@ -88,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "reader.wheel": "page",
   "reader.end": "stay",
   "reader.controls": "autohide",
+  "reader.clickZones": "off",
   "reader.shortcuts": DEFAULT_SHORTCUTS,
   "plugins.online": false,
   "notifications.chapters": true,
@@ -122,6 +126,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   "reader.wheel": ["page", "scroll"],
   "reader.end": ["stay", "library"],
   "reader.controls": ["autohide", "always"],
+  "reader.clickZones": ["off", "sides"],
 };
 
 function sanitizeOnboarding(v: unknown): OnboardingState {

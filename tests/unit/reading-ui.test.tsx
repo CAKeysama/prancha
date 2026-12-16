@@ -10,7 +10,8 @@ import { IconButton } from "../../src/components/Button";
 import { TOOLTIP_DELAY_MS } from "../../src/components/Tooltip";
 import type { ChapterReadInfo, ChapterView, LibrarySeries, SeriesCard, SourceSummary } from "../../src/domain/online";
 import { usePreload } from "../../src/features/reader/PageView";
-import { readerChoiceLabel } from "../../src/domain/reader";
+import { clickZoneAction, isDrag, readerChoiceLabel } from "../../src/domain/reader";
+import { DOUBLE_CLICK_MS } from "../../src/features/reader/usePagePointer";
 
 describe("Tooltip dos botões só com ícone", () => {
   beforeEach(() => {
@@ -609,6 +610,158 @@ describe("Leitor", () => {
     expect(readerChoiceLabel(null, "ltr")).toBe("Da esquerda para a direita");
     expect(readerChoiceLabel("webtoon", null)).toBe("Webtoon");
     expect(readerChoiceLabel(null, null)).toBeNull();
+  });
+
+  describe("clique nas laterais e arrasto", () => {
+    const zonesOn = (direction = "ltr") => {
+      handlers.get_settings = () => ({ "plugins.online": true, onboarding: { status: "completed", step: 4, comicId: null }, "reader.clickZones": "sides", "reader.direction": direction });
+    };
+    /** A área de leitura com 1000 × 600 px e o conteúdo com o tamanho dado (maior que isso, passa da janela). */
+    const viewport = (content = { width: 1000, height: 600 }) => {
+      const el = screen.getByRole("region", { name: "Leitor: Teste" }).querySelector<HTMLElement>("[data-reader-viewport]")!;
+      el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, value: 1000 },
+        clientHeight: { configurable: true, value: 600 },
+        scrollWidth: { configurable: true, value: content.width },
+        scrollHeight: { configurable: true, value: content.height },
+      });
+      return el;
+    };
+    const click = (el: HTMLElement, x: number, y = 300) => {
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y });
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y });
+    };
+    const indicator = () => screen.getByTestId("reader-indicator");
+
+    it("decide a ação pela posição, pela direção e pelo modo", () => {
+      expect(clickZoneAction(100, 1000, "ltr", false)).toBe("prev");
+      expect(clickZoneAction(900, 1000, "ltr", false)).toBe("next");
+      expect(clickZoneAction(100, 1000, "rtl", false)).toBe("next");
+      expect(clickZoneAction(900, 1000, "rtl", false)).toBe("prev");
+      expect(clickZoneAction(300, 1000, "ltr", false)).toBe("toggleControls");
+      expect(clickZoneAction(700, 1000, "rtl", false)).toBe("toggleControls");
+      expect(clickZoneAction(100, 1000, "rtl", true)).toBe("scrollUp");
+      expect(clickZoneAction(900, 1000, "ltr", true)).toBe("scrollDown");
+      expect(clickZoneAction(500, 1000, "ltr", true)).toBe("toggleControls");
+    });
+
+    it("até 6 px é clique; mais que isso é arrasto", () => {
+      expect(isDrag(6, 0)).toBe(false);
+      expect(isDrag(4, 4)).toBe(false);
+      expect(isDrag(7, 0)).toBe(true);
+      expect(isDrag(0, -7)).toBe(true);
+    });
+
+    it("desligado (o padrão), clicar na página não vira nada", async () => {
+      await openReader();
+      click(viewport(), 900);
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("ligado, a lateral da direita avança e a da esquerda volta; o botão do meio e o direito não contam", async () => {
+      zonesOn();
+      await openReader();
+      const el = viewport();
+      click(el, 900);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      click(el, 900);
+      expect(indicator()).toHaveTextContent("Página 3 de 5");
+      click(el, 100);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      for (const button of [1, 2]) {
+        fireEvent.pointerDown(el, { pointerId: 2, button, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+        fireEvent.pointerUp(el, { pointerId: 2, button, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+      }
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+    });
+
+    it("da direita para a esquerda, a lateral esquerda é que avança", async () => {
+      zonesOn("rtl");
+      await openReader();
+      click(viewport(), 100);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("arrastar mais de 6 px não vira a página, e com a página maior que a janela move a página", async () => {
+      zonesOn();
+      await openReader();
+      const el = viewport({ width: 2000, height: 1200 });
+      el.scrollLeft = 500;
+      el.scrollTop = 300;
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 300 });
+      expect(el.style.cursor).toBe("grab");
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 860, clientY: 280 });
+      expect(el.style.cursor).toBe("grabbing");
+      expect(el.scrollLeft).toBe(540);
+      expect(el.scrollTop).toBe(320);
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 860, clientY: 280 });
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+      expect(el.style.cursor).toBe("grab");
+    });
+
+    it("o arrasto com zoom vale mesmo com o clique nas laterais desligado", async () => {
+      await openReader();
+      const el = viewport({ width: 2000, height: 600 });
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 500, clientY: 300 });
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 400, clientY: 300 });
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 400, clientY: 300 });
+      expect(el.scrollLeft).toBe(100);
+    });
+
+    it("o centro esconde e traz de volta os controles; o duplo clique no centro aproxima e volta ao ajuste", async () => {
+      zonesOn();
+      await openReader();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const el = viewport();
+      click(el, 500);
+      expect(hidden()).toBe(false);
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      expect(hidden()).toBe(true);
+      click(el, 500);
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      expect(hidden()).toBe(false);
+
+      const zoomLabel = () => screen.getByRole("button", { name: /^Zoom atual/ }).textContent;
+      expect(zoomLabel()).toBe("100%");
+      click(el, 500);
+      click(el, 502);
+      expect(zoomLabel()).toBe("200%");
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      // O duplo clique não mexe nos controles.
+      expect(hidden()).toBe(false);
+      click(el, 500);
+      click(el, 500);
+      expect(zoomLabel()).toBe("100%");
+    });
+
+    it("na Leitura Guiada e com um painel aberto, a página não responde ao clique", async () => {
+      zonesOn();
+      await openReader();
+      await userEvent.click(screen.getByRole("button", { name: "Índice de páginas" }));
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+      await userEvent.keyboard("{Escape}");
+      await userEvent.keyboard("g");
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("ao ligar a opção no painel, as zonas aparecem desenhadas por um instante", async () => {
+      await openReader();
+      await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+      const zonesGroup = screen.getByRole("radiogroup", { name: "Clique nas laterais" });
+      await userEvent.click(within(zonesGroup).getByRole("radio", { name: "Vira a página" }));
+      const hint = await screen.findByTestId("click-zones-hint");
+      expect(hint).toHaveTextContent("Página anterior");
+      expect(hint).toHaveTextContent("Próxima página");
+      await waitFor(() => expect(screen.queryByTestId("click-zones-hint")).toBeNull(), { timeout: 3000 });
+      expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "reader.clickZones")?.args.value).toBe("sides");
+    });
   });
 
   it("sem atalho para a ação, a dica do botão não mostra parênteses vazios", async () => {

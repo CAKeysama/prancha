@@ -22,7 +22,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `TESTING` |
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `TESTING` |
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `TESTING` |
-| M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `READY` |
+| M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `TESTING` |
 | M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `NOT_STARTED` |
 | M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `NOT_STARTED` |
 | M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `NOT_STARTED` |
@@ -115,8 +115,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P1 / P.
 - **Dependências:** nenhuma (depois de M12, que mexe no mesmo painel).
 - **Arquivos:** `src/domain/settings.ts`, `src/domain/settings-search.ts`, `src/features/reader/Views.tsx`, `ReaderScreen.tsx`, `ReaderPanels.tsx`, `SettingsScreen.tsx`.
-- **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M10-zonas-de-clique.md).
-- **Status:** `READY`.
+- **Critérios de aceitação e testes:** [especificação, seções 6 e 7](specs/M10-zonas-de-clique.md). O que mudou na implementação está na seção 8.
+- **Status:** `TESTING` (versão 0.19.0; falta o E2E e a conferência visual no Windows com WebView2, com mouse e touchpad).
 
 ## Etapa 1, restante
 

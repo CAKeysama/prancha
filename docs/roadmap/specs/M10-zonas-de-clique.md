@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M10 |
-| Status | `READY` |
+| Status | `TESTING` (versão 0.19.0) |
 | Prioridade | P1 |
 | Complexidade | P |
 | Depende de | nada (convém vir depois de M12, que também mexe no painel do leitor) |
@@ -67,3 +67,12 @@ Só interface. Sem mudança no backend, sem dependência.
 ## 7. Testes
 
 Unitários (`reading-ui.test.tsx`): função pura que decide a ação pela posição, direção e modo; limiar de 6 px; zonas desligadas na Leitura Guiada; configuração desligada não intercepta cliques. E2E: abrir uma HQ de teste, clicar na zona direita e conferir a página; arrastar com zoom e conferir a rolagem. Validação visual no Windows com WebView2: cursor, sobreposição de ajuda, temas claro e escuro, mouse e touchpad.
+
+## 8. Como foi implementado
+
+- **Arquivos:** a regra pura (`clickZoneAction`, `isDrag`, `DRAG_THRESHOLD_PX`, `DOUBLE_CLICK_ZOOM`) ficou em `src/domain/reader.ts`, e os eventos de ponteiro num gancho próprio, `src/features/reader/usePagePointer.ts`, ligado à área de leitura em `ReaderScreen.tsx`. `Views.tsx` não precisou mudar: os eventos sobem do `data-reader-viewport` das duas visões.
+- **Duplo clique:** no Prancha, 100% já é o ajuste (o zoom multiplica o ajuste). O duplo clique alterna entre o ajuste e 200%, mantendo o ponto clicado sob o cursor; com qualquer outro zoom, volta ao ajuste. Vale só no centro e nos modos de página: nas laterais, dois cliques viram duas páginas, e na rolagem contínua o zoom muda a altura de todas as páginas, então lá o centro responde na hora, sem esperar o segundo clique. No modo de página, o centro espera 250 ms antes de mostrar ou esconder os controles.
+- **Centro:** com os controles na tela, esconde (como o atalho H); com os controles já ocultos pelo tempo, traz de volta. Assim um toque na tela, sem mouse, também os mostra.
+- **Arrasto:** só mouse e caneta; o toque continua com a rolagem nativa. Na rolagem contínua, a altura sempre passa da janela, e ali o arrasto só vale quando o zoom deixa a página mais larga que a janela. Botões, links e campos dentro da página (o fim do capítulo, por exemplo) mantêm o clique deles.
+- **Desligadas também:** com um painel do leitor aberto (configurações, índice) e com os atalhos na tela, além da Leitura Guiada e do editor de regiões.
+- **Dica de leitura:** ganhou a linha "Mouse". A dica só aparece na primeira leitura depois da configuração inicial; quem já usava o app conhece a opção pelas notas da versão e pela pesquisa das configurações ("clique", "zonas", "lateral").

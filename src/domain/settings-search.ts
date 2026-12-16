@@ -44,6 +44,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "capa-sozinha", place: "leitura", title: "Capa sozinha na página dupla", description: "Mostra a primeira página isolada para alinhar os pares.", keywords: ["capa", "pares", "impresso", "leitor"] },
   { id: "roda", place: "leitura", title: "Roda do mouse", description: "Vira a página ou só rola.", keywords: ["mouse", "scroll", "rolagem", "virar página", "leitor"] },
   { id: "fim", place: "leitura", title: "Ao avançar depois da última página", description: "Permanece no leitor ou volta à biblioteca.", keywords: ["fim", "final", "terminar", "última página", "leitor"] },
+  { id: "zonas", place: "leitura", title: "Clique nas laterais", description: "Clicar na esquerda ou na direita da página vira a página; no centro, mostra ou esconde os controles.", keywords: ["clique", "clicar", "zonas", "toque", "lateral", "lado", "virar página", "mouse", "duplo clique", "leitor"] },
   { id: "controles", place: "leitura", title: "Controles do leitor", description: "Ocultar sozinhos ou sempre visíveis.", keywords: ["barra", "botões", "esconder", "ocultar", "interface"] },
   { id: "atalhos", place: "leitura", title: "Atalhos de teclado", description: "Teclas usadas dentro do leitor.", keywords: ["teclado", "tecla", "atalho", "shortcut", "leitor"] },
 

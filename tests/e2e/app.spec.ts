@@ -476,6 +476,56 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
     await page.getByRole("button", { name: "Voltar ao padrão" }).click();
     await expect(page.getByText(/Da direita para a esquerda/)).toHaveCount(0);
   });
+
+  test("clique nas laterais vira a página e, com zoom, arrastar move a página sem virar", async () => {
+    const page = app.page;
+    await openReader(page, "Cidade Nublada");
+    await page.keyboard.press("Home");
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+    await waitPageLoaded(page, 1);
+    const viewport = page.locator("[data-reader-viewport]");
+    const box = (await viewport.boundingBox())!;
+
+    // Desligado (o padrão), o clique na lateral não vira a página.
+    await page.mouse.click(box.x + box.width * 0.85, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    const settingsPanel = page.getByRole("complementary", { name: "Configurações de leitura" });
+    await settingsPanel.getByRole("radiogroup", { name: "Clique nas laterais" }).getByRole("radio", { name: "Vira a página" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("click-zones-hint")).toBeVisible();
+    await shot(page, "09e-leitor-zonas-de-clique");
+    await expect(page.getByTestId("click-zones-hint")).toHaveCount(0, { timeout: 5_000 });
+
+    await page.mouse.click(box.x + box.width * 0.85, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 2 de 8");
+    await page.mouse.click(box.x + box.width * 0.15, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    // Com zoom, arrastar rola a página e soltar não vira nada.
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await expect.poll(() => viewport.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)).toBe(true);
+    const before = await viewport.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+    const x = box.x + box.width * 0.85;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 120, y - 120, { steps: 6 });
+    await page.mouse.up();
+    const after = await viewport.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+    expect(after.left + after.top).toBeGreaterThan(before.left + before.top);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    // Volta ao padrão para os próximos testes.
+    await page.keyboard.press("0");
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    await settingsPanel.getByRole("radiogroup", { name: "Clique nas laterais" }).getByRole("radio", { name: "Desligado" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+  });
 });
 
 // Roda só com páginas reais: os quadrinhos e o gabarito ficam em tests/real, fora do git.

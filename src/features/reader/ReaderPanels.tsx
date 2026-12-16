@@ -6,7 +6,7 @@ import { Kbd } from "../../components/Feedback";
 import { Segmented, Select, Switch } from "../../components/Form";
 import { cn } from "../../components/cn";
 import { FIT_LABELS, MODE_LABELS } from "../../domain/reader";
-import type { ControlsBehavior, FitMode, ReaderMode, ReadingDirection, WheelBehavior } from "../../domain/settings";
+import type { ClickZones, ControlsBehavior, FitMode, ReaderMode, ReadingDirection, WheelBehavior } from "../../domain/settings";
 import { SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKey, type ShortcutMap } from "../../domain/shortcuts";
 import { useSettings } from "../../app/settings-context";
 import type { PageSrc } from "../../services/urls";
@@ -147,6 +147,16 @@ export function ReaderSettingsPanel({
           options={[
             { value: "page", label: "Vira a página" },
             { value: "scroll", label: "Só rola" },
+          ]}
+        />
+        <Segmented<ClickZones>
+          label="Clique nas laterais"
+          value={settings["reader.clickZones"]}
+          onChange={(v) => void update("reader.clickZones", v)}
+          size="sm"
+          options={[
+            { value: "off", label: "Desligado" },
+            { value: "sides", label: "Vira a página" },
           ]}
         />
         <Segmented<ControlsBehavior>

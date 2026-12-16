@@ -155,3 +155,32 @@ export function pageIndicator(spread: number[], count: number): string {
   const pages = [...spread].sort((a, b) => a - b).map((p) => p + 1);
   return pages.length === 2 ? `Páginas ${pages[0]}–${pages[1]} de ${count}` : `Página ${pages[0]} de ${count}`;
 }
+
+/** O que um clique na página faz quando o clique nas laterais está ligado. */
+export type ZoneAction = "next" | "prev" | "scrollUp" | "scrollDown" | "toggleControls";
+
+/** Largura de cada lateral, em fração da área de leitura. O centro fica com o resto (40%). */
+export const SIDE_ZONE = 0.3;
+
+/** Até aqui o ponteiro pode andar entre descer e subir e ainda ser clique. Mais que isso é arrasto. */
+export const DRAG_THRESHOLD_PX = 6;
+
+/** Zoom do duplo clique, a partir do ajuste. Outro duplo clique volta ao ajuste. */
+export const DOUBLE_CLICK_ZOOM = 2;
+
+/**
+ * Ação do clique na posição `x` de uma área de largura `width`. Nas páginas, a lateral do lado da leitura avança
+ * (direita em `ltr`, esquerda em `rtl`); na rolagem contínua, as laterais rolam uma tela, para cima ou para baixo.
+ */
+export function clickZoneAction(x: number, width: number, direction: ReadingDirection, continuous: boolean): ZoneAction {
+  const at = width > 0 ? x / width : 0.5;
+  if (at >= SIDE_ZONE && at <= 1 - SIDE_ZONE) return "toggleControls";
+  const left = at < SIDE_ZONE;
+  if (continuous) return left ? "scrollUp" : "scrollDown";
+  return left === (direction === "rtl") ? "next" : "prev";
+}
+
+/** O ponteiro andou o bastante para ser arrasto, e não clique. */
+export function isDrag(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) > DRAG_THRESHOLD_PX;
+}

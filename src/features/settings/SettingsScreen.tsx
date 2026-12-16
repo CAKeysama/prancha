@@ -1026,6 +1026,17 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                     ]}
                   />
                   <SegmentedRow
+                    id="zonas"
+                    label="Clique nas laterais"
+                    description="Esquerda e direita da página viram a página; o centro mostra ou esconde os controles. Duplo clique no centro aproxima."
+                    value={settings["reader.clickZones"]}
+                    onChange={(v) => save("reader.clickZones", v)}
+                    options={[
+                      { value: "off", label: "Desligado" },
+                      { value: "sides", label: "Vira a página" },
+                    ]}
+                  />
+                  <SegmentedRow
                     id="fim"
                     label="Ao avançar depois da última página"
                     value={settings["reader.end"]}
