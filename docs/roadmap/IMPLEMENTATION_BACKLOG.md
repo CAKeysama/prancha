@@ -23,7 +23,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `TESTING` |
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `TESTING` |
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `TESTING` |
-| M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `NOT_STARTED` |
+| M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `TESTING` |
 | M09 | Filtros, ordenação e pesquisa persistidos | PARCIAL | P1 | M | — | `NOT_STARTED` |
 | M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `NOT_STARTED` |
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `NOT_STARTED` |
@@ -127,8 +127,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P2 / P. **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/src/notifications.rs` (novo `Kind`), `extensions/repository.rs`, `src/features/online/ExtensionsScreen.tsx`, barra lateral.
 - **Critérios de aceitação:** um aviso para N extensões; nada para extensões incompatíveis; "Atualizar todas" mantém a verificação de assinatura e isola a falha de uma extensão.
-- **Testes:** Rust para o agrupamento e o filtro de incompatíveis; unitário do contador.
-- **Status:** `NOT_STARTED`.
+- **Testes:** Rust para o agrupamento e o filtro de incompatíveis; unitário do contador. Detalhes na [especificação](specs/M18-aviso-de-extensoes.md).
+- **Status:** `TESTING` (versão 0.20.0; falta a conferência visual no Windows com WebView2). "Atualizar todas" deixa de fora, para a revisão uma a uma, as versões que pedem permissões novas.
 
 ## Etapa 2
 

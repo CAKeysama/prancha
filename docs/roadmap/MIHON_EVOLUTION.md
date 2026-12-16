@@ -74,7 +74,7 @@ Reduzir risco e resolver falhas que a pessoa já sente. Ordem definida pelo mant
 | 4 | M20 AVIF | P1 | P | [M20](specs/M20-avif.md) | Capítulo AVIF lê online e baixa |
 | 5 | M12 Modo por HQ local | P1 | P | [M12](specs/M12-leitura-por-hq.md) | Escolha vale só para a HQ; ComicInfo de mangá abre RTL |
 | 6 | M10 Zonas de clique | P1 | P | [M10](specs/M10-zonas-de-clique.md) | Zonas opcionais; arrastar com zoom |
-| 7 | M18 Aviso de extensões | P2 | P | a escrever | Um aviso agrupado e contador |
+| 7 | M18 Aviso de extensões | P2 | P | [M18](specs/M18-aviso-de-extensoes.md) | Um aviso agrupado e contador |
 
 A etapa termina quando os sete itens estiverem `COMPLETED`.
 

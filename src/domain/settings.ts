@@ -59,6 +59,8 @@ export interface Settings {
   "notifications.downloadsFailed": boolean;
   "notifications.sync": boolean;
   "notifications.library": boolean;
+  /** Versões novas das extensões instaladas. */
+  "notifications.extensions": boolean;
   /** Notificações do sistema operacional, separadas da central: desligar não apaga o histórico. */
   "notifications.native": boolean;
   "notifications.nativeDownloads": boolean;
@@ -100,6 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "notifications.downloadsFailed": true,
   "notifications.sync": true,
   "notifications.library": true,
+  "notifications.extensions": true,
   "notifications.native": true,
   "notifications.nativeDownloads": false,
   "notifications.nativeMutedUntil": null,

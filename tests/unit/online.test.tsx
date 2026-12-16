@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { App } from "../../src/app/App";
-import { chapterFinished, chapterStream, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "../../src/domain/online";
+import { chapterFinished, chapterStream, extensionsNavLabel, updateAllSummary, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "../../src/domain/online";
 
 const MIHON_MESSAGE = "Este repositório distribui extensões para Mihon e não possui pacotes compatíveis com o Prancha.";
 const FINGERPRINT = "6660b9881c97baa88baa6554bd13968143242814febe85825bc8a69b736ff054";
@@ -412,6 +412,70 @@ describe("Extensões", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     await waitFor(() => expect(calls.find((c) => c.cmd === "extension_update")?.args).toEqual({ id: "ext" }));
+  });
+
+  describe("versões novas das extensões", () => {
+    const pendingUpdate = (id: string, name: string, newPermissions: string[] = []) => ({ id, name, version: "1.0.0", availableVersion: "1.1.0", newPermissions });
+    const installed = (id: string, name: string) => ({
+      id,
+      name,
+      version: "1.0.0",
+      description: null,
+      authors: [],
+      icon: null,
+      enabled: true,
+      repositoryId: "repo",
+      repositoryName: "Repositório de teste",
+      fingerprint: FINGERPRINT,
+      capabilities: { network: false, storage: false, authentication: false, allowedHosts: [] },
+      sources: [],
+      loadError: null,
+      availableVersion: "1.1.0",
+      installedAt: 1,
+      updatedAt: 1,
+    });
+
+    it("o contador da navegação diz quantas e some sem nenhuma", async () => {
+      expect(extensionsNavLabel(0)).toBe("Extensões");
+      expect(extensionsNavLabel(1)).toBe("Extensões, 1 atualização disponível");
+      expect(extensionsNavLabel(3)).toBe("Extensões, 3 atualizações disponíveis");
+      handlers.extension_updates = () => [pendingUpdate("a", "Alfa"), pendingUpdate("b", "Beta")];
+      render(<App />);
+      const item = await screen.findByRole("button", { name: "Extensões, 2 atualizações disponíveis" });
+      expect(within(item).getByTestId("extensions-badge")).toHaveTextContent("2");
+    });
+
+    it("Atualizar todas conta o que atualizou e deixa para revisão o que pede permissões novas", async () => {
+      handlers.extensions_list = () => [installed("a", "Alfa"), installed("b", "Beta")];
+      handlers.extension_updates = () => [pendingUpdate("a", "Alfa"), pendingUpdate("b", "Beta", ["novo.test"])];
+      handlers.extensions_update_all = () => ({ updated: [{ id: "a", name: "Alfa", version: "1.1.0" }], failed: [], needsReview: [pendingUpdate("b", "Beta", ["novo.test"])] });
+      await open("Extensões, 2 atualizações disponíveis");
+      expect(await screen.findByText("2 extensões têm versão nova.")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Atualizar todas" }));
+      expect(await screen.findByText("Alfa foi atualizada")).toBeTruthy();
+      expect(await screen.findByText(/Beta pede permissões novas/)).toBeTruthy();
+      expect(calls.filter((c) => c.cmd === "extensions_update_all")).toHaveLength(1);
+      expect(calls.some((c) => c.cmd === "extension_update")).toBe(false);
+    });
+
+    it("o resumo de Atualizar todas separa sucesso, falha e revisão", () => {
+      const none = { updated: [], failed: [], needsReview: [] };
+      expect(updateAllSummary(none)).toEqual({ success: null, failure: null, review: null });
+      const many = updateAllSummary({
+        updated: [
+          { id: "a", name: "Alfa", version: "2" },
+          { id: "b", name: "Beta", version: "2" },
+        ],
+        failed: [
+          { id: "c", name: "Gama", message: "A assinatura do pacote não confere." },
+          { id: "d", name: "Delta", message: "x" },
+        ],
+        needsReview: [],
+      });
+      expect(many.success).toBe("2 extensões atualizadas");
+      expect(many.failure).toBe("2 extensões não puderam ser atualizadas: Gama, Delta. As versões atuais continuam funcionando.");
+      expect(updateAllSummary({ ...none, failed: [{ id: "c", name: "Gama", message: "A assinatura do pacote não confere." }] }).failure).toBe("Gama: A assinatura do pacote não confere.");
+    });
   });
 
   it("o catálogo carrega aos poucos", async () => {

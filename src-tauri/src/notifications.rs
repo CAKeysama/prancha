@@ -84,6 +84,8 @@ pub enum Kind {
     SyncFailed,
     ImportProblems,
     FilesMissing,
+    /// Extensões instaladas com versão nova no próprio repositório. Uma notificação junta todas.
+    ExtensionUpdates,
 }
 
 /// O que uma notificação pode fazer. O destino vem das referências gravadas, nunca de uma rota.
@@ -97,6 +99,7 @@ pub enum Action {
     OpenUpdates,
     OpenLibrary,
     RetrySync,
+    OpenExtensions,
 }
 
 impl Action {
@@ -109,6 +112,7 @@ impl Action {
             Action::OpenUpdates => "open_updates",
             Action::OpenLibrary => "open_library",
             Action::RetrySync => "retry_sync",
+            Action::OpenExtensions => "open_extensions",
         }
     }
 
@@ -129,6 +133,7 @@ impl Kind {
             Kind::SyncFailed => "sync_failed",
             Kind::ImportProblems => "import_problems",
             Kind::FilesMissing => "files_missing",
+            Kind::ExtensionUpdates => "extension_updates",
         }
     }
 
@@ -139,7 +144,7 @@ impl Kind {
     pub fn category(self) -> Category {
         match self {
             Kind::ChaptersNew => Category::Chapters,
-            Kind::UpdateAvailable | Kind::UpdateInstalled | Kind::UpdateFailed => Category::Updates,
+            Kind::UpdateAvailable | Kind::UpdateInstalled | Kind::UpdateFailed | Kind::ExtensionUpdates => Category::Updates,
             Kind::DownloadCompleted | Kind::DownloadFailed => Category::Downloads,
             Kind::SyncFailed => Category::System,
             Kind::ImportProblems | Kind::FilesMissing => Category::Library,
@@ -155,6 +160,7 @@ impl Kind {
             Kind::DownloadFailed => "notifications.downloadsFailed",
             Kind::SyncFailed => "notifications.sync",
             Kind::ImportProblems | Kind::FilesMissing => "notifications.library",
+            Kind::ExtensionUpdates => "notifications.extensions",
         }
     }
 
@@ -179,6 +185,7 @@ impl Kind {
             Kind::ImportProblems => &[Action::OpenLibrary],
             Kind::FilesMissing if count == 1 => &[Action::OpenComic],
             Kind::FilesMissing => &[Action::OpenLibrary],
+            Kind::ExtensionUpdates => &[Action::OpenExtensions],
         }
     }
 
@@ -206,6 +213,8 @@ impl Kind {
             }
             Kind::FilesMissing if count <= 1 => ("Arquivo não encontrado".into(), format!("O arquivo de {first} foi movido ou excluído.")),
             Kind::FilesMissing => ("Arquivos não encontrados".into(), format!("{count} HQs estão com o arquivo ausente. Os detalhes de cada uma oferecem Localizar arquivo.")),
+            Kind::ExtensionUpdates if count <= 1 => ("Extensão com versão nova".into(), format!("{first} pode ser atualizada em Extensões.")),
+            Kind::ExtensionUpdates => (format!("{count} extensões com versão nova"), format!("{} Atualize em Extensões.", list_items(items, count))),
         }
     }
 }
@@ -481,6 +490,8 @@ pub fn changed(core: &Core, unread: i64) {
 pub const CHAPTERS_WINDOW_MS: i64 = 30 * 60 * 1000;
 pub const DOWNLOADS_WINDOW_MS: i64 = 30 * 60 * 1000;
 pub const SYNC_WINDOW_MS: i64 = 6 * 60 * 60 * 1000;
+/// Versões novas de extensões que chegam numa mesma semana somam no aviso ainda não lido.
+pub const EXTENSION_UPDATES_WINDOW_MS: i64 = 7 * DAY_MS;
 
 /// Capítulos recém-descobertos de uma obra acompanhada. A chave usa o identificador da fonte, que não
 /// muda entre sincronizações, então o mesmo capítulo nunca é anunciado duas vezes.
@@ -718,6 +729,7 @@ pub enum Target {
     Updates,
     Library,
     RetrySync,
+    Extensions,
 }
 
 fn missing(message: &str) -> AppError {
@@ -776,6 +788,12 @@ pub fn resolve(conn: &Connection, id: i64, action: Option<Action>) -> AppResult<
         Action::OpenUpdates => Ok(Target::Updates),
         Action::OpenLibrary => Ok(Target::Library),
         Action::RetrySync => Ok(Target::RetrySync),
+        Action::OpenExtensions => {
+            if !online()? {
+                return Err(AppError::user("plugin_off", "Ative a leitura online em Plugins para ver as extensões."));
+            }
+            Ok(Target::Extensions)
+        }
     }
 }
 

@@ -11,6 +11,7 @@ const EVENTS = {
   notifications: "notifications:changed",
   notificationActivate: "notifications:activate",
   mal: "mal:changed",
+  extensionUpdates: "extensions:updates",
 } as const;
 
 /** Liga um ouvinte do Tauri; devolve a função que o desliga, mesmo antes de ele ficar pronto (segura em StrictMode). */
@@ -48,3 +49,5 @@ export const onNotificationsChanged = (h: (e: { unread: number; created?: number
 export const onNotificationActivated = (h: (e: { id: number }) => void) => subscribe<{ id: number }>(EVENTS.notificationActivate, h);
 
 export const onMalChanged = (h: () => void) => subscribe<unknown>(EVENTS.mal, () => h());
+/** Mudou o número de extensões instaladas com versão nova (sincronização, instalação, atualização). */
+export const onExtensionUpdates = (h: (e: { count: number }) => void) => subscribe<{ count: number }>(EVENTS.extensionUpdates, h);

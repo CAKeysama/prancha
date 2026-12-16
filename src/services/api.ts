@@ -28,6 +28,8 @@ import type {
   ComicOrigin,
   DownloadView,
   InstalledExtension,
+  PendingUpdate,
+  UpdateAllReport,
   RepositoryInfo,
   RepositoryPreview,
   LibrarySeries,
@@ -179,6 +181,8 @@ export const api = {
   extensions: () => call<InstalledExtension[]>("extensions_list"),
   extensionInstall: (repositoryId: string, extensionId: string) => call<InstalledExtension>("extension_install", { repositoryId, extensionId }),
   extensionUpdate: (id: string) => call<InstalledExtension>("extension_update", { id }),
+  extensionUpdates: () => call<PendingUpdate[]>("extension_updates"),
+  extensionsUpdateAll: () => call<UpdateAllReport>("extensions_update_all"),
   extensionRemove: (id: string) => call<void>("extension_remove", { id }),
   extensionSetEnabled: (id: string, enabled: boolean) => call<InstalledExtension>("extension_set_enabled", { id, enabled }),
 

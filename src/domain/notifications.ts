@@ -9,7 +9,8 @@ export type NotificationAction =
   | "open_downloads"
   | "open_updates"
   | "open_library"
-  | "retry_sync";
+  | "retry_sync"
+  | "open_extensions";
 
 export interface AppNotification {
   id: number;
@@ -59,7 +60,8 @@ export type NotificationTarget =
   | { kind: "downloads" }
   | { kind: "updates" }
   | { kind: "library" }
-  | { kind: "retrySync" };
+  | { kind: "retrySync" }
+  | { kind: "extensions" };
 
 /** Texto da badge: nada com zero, o número até 99 e "99+" depois. */
 export function badgeLabel(unread: number): string | null {
@@ -132,6 +134,7 @@ export const ACTION_LABELS: Record<NotificationAction, string> = {
   open_updates: "Ver atualização",
   open_library: "Abrir biblioteca",
   retry_sync: "Verificar de novo",
+  open_extensions: "Abrir extensões",
 };
 
 export const CATEGORY_LABELS: Record<NotificationCategory, string> = {

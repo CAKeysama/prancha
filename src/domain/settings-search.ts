@@ -58,6 +58,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "notif-downloads", place: "notificacoes", title: "Downloads concluídos", description: "Capítulos baixados para a biblioteca.", keywords: ["notificação", "aviso", "baixar", "download"] },
   { id: "notif-falhas", place: "notificacoes", title: "Falhas de download", description: "Capítulos que não puderam ser baixados.", keywords: ["notificação", "erro", "falha", "download"] },
   { id: "notif-sincronizacao", place: "notificacoes", title: "Problemas de sincronização", description: "Obras acompanhadas que não puderam ser verificadas.", keywords: ["notificação", "sincronizar", "fonte", "erro", "sistema"] },
+  { id: "notif-extensoes", place: "notificacoes", title: "Versões novas das extensões", description: "Um aviso só para as extensões instaladas que podem ser atualizadas.", keywords: ["notificação", "extensão", "atualizar", "versão nova", "plugin", "fonte"] },
   { id: "notif-biblioteca", place: "notificacoes", title: "Avisos da biblioteca", description: "Importações com problemas e arquivos que sumiram.", keywords: ["notificação", "importação", "arquivo ausente", "biblioteca"] },
   { id: "notif-nativas", place: "notificacoes", title: "Notificações do sistema operacional", description: "Avisos fora da janela do Prancha.", keywords: ["notificação nativa", "windows", "desktop", "área de trabalho", "pop-up", "silenciar", "não perturbe"] },
 

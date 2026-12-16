@@ -26,6 +26,7 @@ use crate::extensions::reading::{self, ChapterReadInfo};
 use crate::extensions::repository::{self, CatalogItem, CatalogQuery, RepositoryInfo, RepositoryPreview};
 use crate::extensions::sources::{self, BrowsePage, ChapterSession, ComicOrigin, SeriesCard, SeriesView, SourceSummary};
 use crate::extensions::suwayomi;
+use crate::extensions::updates::{self as extension_updates, PendingUpdate, UpdateAllReport};
 use crate::formats::{self, COMIC_EXTENSIONS};
 use crate::guided::{self, store::{self, GuidedPage, GuidedRegion}};
 use crate::import::{self, EVENT_LIBRARY};
@@ -1079,22 +1080,42 @@ pub async fn repository_accept_key(state: S<'_>, id: String, fingerprint: String
 
 #[tauri::command]
 pub async fn repository_remove(state: S<'_>, id: String) -> AppResult<()> {
-    blocking(&state, move |c| repository::remove(&c.db(), &id)).await
+    blocking(&state, move |c| {
+        repository::remove(&c.db(), &id)?;
+        extension_updates::announce(c);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repository_set_enabled(state: S<'_>, id: String, enabled: bool) -> AppResult<RepositoryInfo> {
-    blocking(&state, move |c| repository::set_enabled(&c.db(), &id, enabled)).await
+    blocking(&state, move |c| {
+        let info = repository::set_enabled(&c.db(), &id, enabled)?;
+        extension_updates::announce(c);
+        Ok(info)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repository_sync(state: S<'_>, id: String) -> AppResult<RepositoryInfo> {
-    blocking(&state, move |c| repository::sync(c, &id)).await
+    blocking(&state, move |c| {
+        let outcome = repository::sync(c, &id);
+        extension_updates::notify(c);
+        outcome
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repositories_sync_all(state: S<'_>) -> AppResult<Vec<RepositoryInfo>> {
-    blocking(&state, |c| repository::sync_all(c)).await
+    blocking(&state, |c| {
+        let outcome = repository::sync_all(c);
+        extension_updates::notify(c);
+        outcome
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -1118,17 +1139,42 @@ pub async fn extensions_list(state: S<'_>) -> AppResult<Vec<InstalledExtension>>
 
 #[tauri::command]
 pub async fn extension_install(state: S<'_>, repository_id: String, extension_id: String) -> AppResult<InstalledExtension> {
-    blocking(&state, move |c| install::install(c, &repository_id, &extension_id)).await
+    blocking(&state, move |c| {
+        let installed = install::install(c, &repository_id, &extension_id)?;
+        extension_updates::announce(c);
+        Ok(installed)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn extension_update(state: S<'_>, id: String) -> AppResult<InstalledExtension> {
-    blocking(&state, move |c| install::update(c, &id)).await
+    blocking(&state, move |c| {
+        let updated = install::update(c, &id)?;
+        extension_updates::announce(c);
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn extension_updates(state: S<'_>) -> AppResult<Vec<PendingUpdate>> {
+    blocking(&state, |c| extension_updates::pending(&c.db(), env!("CARGO_PKG_VERSION"))).await
+}
+
+#[tauri::command]
+pub async fn extensions_update_all(state: S<'_>) -> AppResult<UpdateAllReport> {
+    blocking(&state, extension_updates::update_all).await
 }
 
 #[tauri::command]
 pub async fn extension_remove(state: S<'_>, id: String) -> AppResult<()> {
-    blocking(&state, move |c| install::remove(c, &id)).await
+    blocking(&state, move |c| {
+        install::remove(c, &id)?;
+        extension_updates::announce(c);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

@@ -178,6 +178,9 @@ pub fn run() {
                             Ok(checked) => log::info!("verificação da biblioteca: {checked} obras consultadas"),
                             Err(e) => log::warn!("verificação da biblioteca falhou: {e}"),
                         }
+                        if let Err(e) = extensions::updates::check_on_startup(&core) {
+                            log::warn!("verificação de versões novas das extensões falhou: {e}");
+                        }
                     });
                     Ok(())
                 }
@@ -270,6 +273,8 @@ pub fn run() {
             commands::extensions_list,
             commands::extension_install,
             commands::extension_update,
+            commands::extension_updates,
+            commands::extensions_update_all,
             commands::extension_remove,
             commands::extension_set_enabled,
             commands::sources_list,

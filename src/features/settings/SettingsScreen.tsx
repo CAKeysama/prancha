@@ -634,6 +634,7 @@ function NotificationsSection() {
         {row("notif-downloads", "notifications.downloadsCompleted", "Downloads concluídos", "Capítulos baixados de uma mesma obra são agrupados.")}
         {row("notif-falhas", "notifications.downloadsFailed", "Falhas de download", "Capítulos que não puderam ser baixados.")}
         {row("notif-sincronizacao", "notifications.sync", "Problemas de sincronização", "Quando a fonte de uma obra acompanhada não responde.")}
+        {row("notif-extensoes", "notifications.extensions", "Versões novas das extensões", "Um aviso só para todas as extensões instaladas que podem ser atualizadas.")}
         {row("notif-biblioteca", "notifications.library", "Avisos da biblioteca", "Importações com arquivos recusados e HQs cujo arquivo foi movido ou excluído.")}
       </Section>
       <Section id="notificacoes-sistema" title="Notificações do sistema operacional" description="Só com o Prancha em segundo plano. A central guarda tudo mesmo com elas desligadas.">

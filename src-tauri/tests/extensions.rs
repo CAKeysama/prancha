@@ -19,7 +19,7 @@ use http::{Reply, serve};
 use prancha_lib::core::Core;
 use prancha_lib::error::AppError;
 use prancha_lib::extensions::reading::{self, ReadState};
-use prancha_lib::extensions::{downloads, install, sources, suwayomi};
+use prancha_lib::extensions::{downloads, install, sources, suwayomi, updates};
 use prancha_lib::library;
 use prancha_lib::notifications;
 use prancha_lib::extensions::net::{Access, Limits, Net, NetError, Request};
@@ -1176,6 +1176,110 @@ fn a_failed_update_keeps_the_working_version() {
     assert_eq!(packages(&core), files);
     let runnable = install::runnable(&core, EXT).unwrap();
     assert_eq!(core.engine().unwrap().search(&runnable, None, "livre", "oi", 1, &[]).unwrap().results[0].title, "oi 1");
+}
+
+const EXT2: &str = "com.exemplo.ext2";
+
+/// Duas extensões instaladas na 1.0.0, do mesmo repositório.
+fn two_installed(core: &Core) -> TestRepo {
+    let repo = TestRepo::new("com.exemplo.repo", 1);
+    let mut second = repo.entry(EXT2, "1.0.0", &wasm::component(FIXTURE));
+    second["sources"] = fixture_sources();
+    repo.publish(&[fixture_entry(&repo, "1.0.0"), second]);
+    repository::add(core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
+    install::install(core, &repo.id, EXT).unwrap();
+    install::install(core, &repo.id, EXT2).unwrap();
+    repo
+}
+
+/// Uma versão nova das duas, com outro SHA-256 e as mesmas fontes; `change` mexe na segunda.
+fn publish_newer(repo: &TestRepo, core: &Core, change: impl Fn(&mut Value)) {
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'a', b'b', b'c']);
+    let mut first = repo.entry(EXT, "1.1.0", &wasm);
+    first["sources"] = fixture_sources();
+    let mut second = repo.entry(EXT2, "1.1.0", &wasm);
+    second["sources"] = fixture_sources();
+    change(&mut second);
+    repo.publish(&[first, second]);
+    repository::sync(core, &repo.id).unwrap();
+}
+
+fn extension_notices(core: &Core) -> Vec<notifications::NotificationView> {
+    notifications::list(&core.db(), &Default::default()).unwrap().items.into_iter().filter(|n| n.kind == "extension_updates").collect()
+}
+
+#[test]
+fn new_extension_versions_become_one_notice_announced_once() {
+    let (_dir, core) = core();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    let repo = two_installed(&core);
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty(), "nada para avisar");
+
+    publish_newer(&repo, &core, |_| {});
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| (p.id.as_str(), p.available_version.as_str())).collect::<Vec<_>>(), [(EXT, "1.1.0"), (EXT2, "1.1.0")]);
+    updates::notify(&core);
+    updates::notify(&core);
+    let notices = extension_notices(&core);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!((notices[0].count, notices[0].title.as_str()), (2, "2 extensões com versão nova"));
+    assert_eq!(notices[0].body, format!("Extensão {EXT} 1.1.0, Extensão {EXT2} 1.1.0. Atualize em Extensões."));
+    assert_eq!(notices[0].actions, [notifications::Action::OpenExtensions]);
+    assert_eq!(notifications::resolve(&core.db(), notices[0].id, None).unwrap(), notifications::Target::Extensions);
+
+    // A mesma versão não volta a ser anunciada depois de lida.
+    notifications::set_read(&core.db(), &[notices[0].id], true, prancha_lib::db::now_ms()).unwrap();
+    updates::notify(&core);
+    assert_eq!(extension_notices(&core).len(), 1);
+
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.len(), 2);
+    assert!(report.failed.is_empty() && report.needs_review.is_empty());
+    assert!(updates::pending(&core.db(), APP_VERSION).unwrap().is_empty());
+}
+
+#[test]
+fn incompatible_versions_and_disabled_notices_stay_quiet() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| entry["minAppVersion"] = json!("99.0.0"));
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), [EXT], "a versão que este app não roda não conta");
+
+    library::set_setting(&core.db(), "notifications.extensions", &json!(false)).unwrap();
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty());
+}
+
+#[test]
+fn updating_all_skips_new_permissions_and_isolates_a_failure() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| {
+        entry["capabilities"] = json!({ "network": true, "storage": false, "authentication": false, "allowedHosts": ["exemplo.com"] });
+    });
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.needs_review.len(), 1);
+    assert_eq!(report.needs_review[0].new_permissions, ["Acesso à internet", "exemplo.com"]);
+    assert_eq!(install::get(&core.db(), EXT2).unwrap().version, "1.0.0", "nada muda sem a revisão");
+
+    // Uma versão com o pacote errado falha sozinha; a outra atualiza.
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'x', b'y', b'z']);
+    let mut first = repo.entry(EXT, "1.2.0", &wasm);
+    first["sources"] = fixture_sources();
+    first["sha256"] = json!("0".repeat(64));
+    let mut second = repo.entry(EXT2, "1.2.0", &wasm);
+    second["sources"] = fixture_sources();
+    repo.publish(&[first, second]);
+    repository::sync(&core, &repo.id).unwrap();
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.failed.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.updated.iter().map(|u| (u.id.as_str(), u.version.as_str())).collect::<Vec<_>>(), [(EXT2, "1.2.0")]);
+    assert_eq!(install::get(&core.db(), EXT).unwrap().version, "1.1.0", "a versão que funcionava continua");
 }
 
 #[test]

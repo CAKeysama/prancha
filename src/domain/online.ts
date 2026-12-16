@@ -133,6 +133,39 @@ export interface InstalledExtension {
   availableVersion: string | null;
 }
 
+/** Extensão instalada com versão nova no próprio repositório. */
+export interface PendingUpdate {
+  id: string;
+  name: string;
+  version: string;
+  availableVersion: string;
+  /** O que a versão nova pede além da instalada. Com algo aqui, ela passa pela revisão, uma a uma. */
+  newPermissions: string[];
+}
+
+export interface UpdateAllReport {
+  updated: Array<{ id: string; name: string; version: string }>;
+  failed: Array<{ id: string; name: string; message: string }>;
+  needsReview: PendingUpdate[];
+}
+
+/** Rótulo acessível do item Extensões da navegação, com o contador de versões novas. */
+export function extensionsNavLabel(updates: number): string {
+  if (updates <= 0) return "Extensões";
+  return updates === 1 ? "Extensões, 1 atualização disponível" : `Extensões, ${updates} atualizações disponíveis`;
+}
+
+/** O que "Atualizar todas" diz ao terminar: um aviso para o que deu certo, outro para o que ficou. */
+export function updateAllSummary(report: UpdateAllReport): { success: string | null; failure: string | null; review: string | null } {
+  const n = report.updated.length;
+  const success = n === 0 ? null : n === 1 ? `${report.updated[0]!.name} foi atualizada` : `${n} extensões atualizadas`;
+  const f = report.failed.length;
+  const failure = f === 0 ? null : f === 1 ? `${report.failed[0]!.name}: ${report.failed[0]!.message}` : `${f} extensões não puderam ser atualizadas: ${report.failed.map((x) => x.name).join(", ")}. As versões atuais continuam funcionando.`;
+  const r = report.needsReview.length;
+  const review = r === 0 ? null : r === 1 ? `${report.needsReview[0]!.name} pede permissões novas. Revise em "Atualizar para ${report.needsReview[0]!.availableVersion}".` : `${r} extensões pedem permissões novas. Revise cada uma em "Atualizar para".`;
+  return { success, failure, review };
+}
+
 export interface SourceSummary {
   extensionId: string;
   extensionName: string;
