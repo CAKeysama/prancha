@@ -19,7 +19,7 @@ use http::{Reply, serve};
 use prancha_lib::core::Core;
 use prancha_lib::error::AppError;
 use prancha_lib::extensions::reading::{self, ReadState};
-use prancha_lib::extensions::{downloads, install, sources, suwayomi};
+use prancha_lib::extensions::{downloads, install, sources, suwayomi, updates};
 use prancha_lib::library;
 use prancha_lib::notifications;
 use prancha_lib::extensions::net::{Access, Limits, Net, NetError, Request};
@@ -1178,6 +1178,110 @@ fn a_failed_update_keeps_the_working_version() {
     assert_eq!(core.engine().unwrap().search(&runnable, None, "livre", "oi", 1, &[]).unwrap().results[0].title, "oi 1");
 }
 
+const EXT2: &str = "com.exemplo.ext2";
+
+/// Duas extensões instaladas na 1.0.0, do mesmo repositório.
+fn two_installed(core: &Core) -> TestRepo {
+    let repo = TestRepo::new("com.exemplo.repo", 1);
+    let mut second = repo.entry(EXT2, "1.0.0", &wasm::component(FIXTURE));
+    second["sources"] = fixture_sources();
+    repo.publish(&[fixture_entry(&repo, "1.0.0"), second]);
+    repository::add(core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
+    install::install(core, &repo.id, EXT).unwrap();
+    install::install(core, &repo.id, EXT2).unwrap();
+    repo
+}
+
+/// Uma versão nova das duas, com outro SHA-256 e as mesmas fontes; `change` mexe na segunda.
+fn publish_newer(repo: &TestRepo, core: &Core, change: impl Fn(&mut Value)) {
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'a', b'b', b'c']);
+    let mut first = repo.entry(EXT, "1.1.0", &wasm);
+    first["sources"] = fixture_sources();
+    let mut second = repo.entry(EXT2, "1.1.0", &wasm);
+    second["sources"] = fixture_sources();
+    change(&mut second);
+    repo.publish(&[first, second]);
+    repository::sync(core, &repo.id).unwrap();
+}
+
+fn extension_notices(core: &Core) -> Vec<notifications::NotificationView> {
+    notifications::list(&core.db(), &Default::default()).unwrap().items.into_iter().filter(|n| n.kind == "extension_updates").collect()
+}
+
+#[test]
+fn new_extension_versions_become_one_notice_announced_once() {
+    let (_dir, core) = core();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    let repo = two_installed(&core);
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty(), "nada para avisar");
+
+    publish_newer(&repo, &core, |_| {});
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| (p.id.as_str(), p.available_version.as_str())).collect::<Vec<_>>(), [(EXT, "1.1.0"), (EXT2, "1.1.0")]);
+    updates::notify(&core);
+    updates::notify(&core);
+    let notices = extension_notices(&core);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!((notices[0].count, notices[0].title.as_str()), (2, "2 extensões com versão nova"));
+    assert_eq!(notices[0].body, format!("Extensão {EXT} 1.1.0, Extensão {EXT2} 1.1.0. Atualize em Extensões."));
+    assert_eq!(notices[0].actions, [notifications::Action::OpenExtensions]);
+    assert_eq!(notifications::resolve(&core.db(), notices[0].id, None).unwrap(), notifications::Target::Extensions);
+
+    // A mesma versão não volta a ser anunciada depois de lida.
+    notifications::set_read(&core.db(), &[notices[0].id], true, prancha_lib::db::now_ms()).unwrap();
+    updates::notify(&core);
+    assert_eq!(extension_notices(&core).len(), 1);
+
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.len(), 2);
+    assert!(report.failed.is_empty() && report.needs_review.is_empty());
+    assert!(updates::pending(&core.db(), APP_VERSION).unwrap().is_empty());
+}
+
+#[test]
+fn incompatible_versions_and_disabled_notices_stay_quiet() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| entry["minAppVersion"] = json!("99.0.0"));
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), [EXT], "a versão que este app não roda não conta");
+
+    library::set_setting(&core.db(), "notifications.extensions", &json!(false)).unwrap();
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty());
+}
+
+#[test]
+fn updating_all_skips_new_permissions_and_isolates_a_failure() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| {
+        entry["capabilities"] = json!({ "network": true, "storage": false, "authentication": false, "allowedHosts": ["exemplo.com"] });
+    });
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.needs_review.len(), 1);
+    assert_eq!(report.needs_review[0].new_permissions, ["Acesso à internet", "exemplo.com"]);
+    assert_eq!(install::get(&core.db(), EXT2).unwrap().version, "1.0.0", "nada muda sem a revisão");
+
+    // Uma versão com o pacote errado falha sozinha; a outra atualiza.
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'x', b'y', b'z']);
+    let mut first = repo.entry(EXT, "1.2.0", &wasm);
+    first["sources"] = fixture_sources();
+    first["sha256"] = json!("0".repeat(64));
+    let mut second = repo.entry(EXT2, "1.2.0", &wasm);
+    second["sources"] = fixture_sources();
+    repo.publish(&[first, second]);
+    repository::sync(&core, &repo.id).unwrap();
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.failed.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.updated.iter().map(|u| (u.id.as_str(), u.version.as_str())).collect::<Vec<_>>(), [(EXT2, "1.2.0")]);
+    assert_eq!(install::get(&core.db(), EXT).unwrap().version, "1.1.0", "a versão que funcionava continua");
+}
+
 #[test]
 fn provenance_does_not_change_in_silence() {
     let (_dir, core) = core();
@@ -1276,6 +1380,8 @@ fn core_with_fixture(hosts: &[&str]) -> (tempfile::TempDir, Arc<Core>, TestRepo)
     repo.publish(&[entry]);
     repository::add(&core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
     install::install(&core, &repo.id, EXT).unwrap();
+    // As esperas entre tentativas de uma página (2, 4 e 8 s no app) ficam curtas nos testes.
+    downloads::simulate_retry_unit(&core, Duration::from_millis(5));
     (dir, Arc::new(core), repo)
 }
 
@@ -2031,7 +2137,7 @@ fn a_chapter_becomes_a_valid_cbz_in_the_library() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_chapter_is_read_page_by_page_without_writing_anything() {
+fn a_chapter_is_read_page_by_page_without_downloading_anything() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = pages_server();
     let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
@@ -2104,6 +2210,49 @@ fn a_series_with_online_progress_is_not_forgotten() {
     assert_eq!(sources::prune_stale(&core, &core.db()).unwrap(), 0);
 }
 
+const AVIF: &[u8] = include_bytes!("fixtures/pagina.avif");
+
+#[test]
+fn avif_pages_are_read_online_downloaded_and_resumed() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = serve(|_| Reply::ok(AVIF.to_vec()).header("Content-Type", "image/avif"));
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap(), (AVIF.to_vec(), "image/avif"));
+
+    // Como se uma página já tivesse vindo antes de o app fechar.
+    let now = 1i64;
+    core.db().execute("INSERT INTO chapter_downloads (chapter_id, status, created_at, updated_at) VALUES (?1, 'running', ?2, ?2)", [chapter_id, now]).unwrap();
+    let id = core.db().last_insert_rowid();
+    let temp = core.paths.data_dir.join("downloads/tmp").join(id.to_string());
+    std::fs::create_dir_all(&temp).unwrap();
+    std::fs::write(temp.join("0001.avif"), AVIF).unwrap();
+    let before = server.seen().len();
+    downloads::on_startup(&core).unwrap();
+    let view = wait_until(&core, id, &["completed", "failed"]);
+    assert_eq!(view.status, "completed", "{view:?}");
+    assert_eq!(server.seen().len() - before, 2, "a página AVIF salva não foi pedida de novo");
+
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    let names = entry_names(&info.path);
+    assert!(["0001.avif", "0002.avif", "0003.avif"].iter().all(|name| names.contains(&name.to_string())), "{names:?}");
+    let (bytes, mime) = core.pages.read_page(&info, 2).unwrap();
+    assert_eq!((bytes, mime), (AVIF.to_vec(), "image/avif"));
+}
+
+#[test]
+fn a_broken_avif_page_is_refused_as_an_invalid_image() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let mut broken = AVIF.to_vec();
+    let ispe = broken.windows(4).position(|w| w == b"ispe").unwrap();
+    broken[ispe..ispe + 4].copy_from_slice(b"xxxx");
+    let server = serve(move |_| Reply::ok(broken.clone()).header("Content-Type", "image/avif"));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "failed");
+    assert!(view.error.as_deref().unwrap().contains("Página 1: imagem inválida"), "{view:?}");
+    assert_eq!(server.seen().len(), 1, "não é falha passageira");
+}
+
 #[test]
 fn online_pages_follow_the_same_rules_as_downloads() {
     let (_dir, core, _repo) = core_with_fixture(&["exemplo.com"]);
@@ -2140,6 +2289,154 @@ fn a_page_list_that_expired_is_asked_again_after_a_failure() {
     assert!(sources::chapter_page(&core, chapter_id, 0).is_ok());
 }
 
+/// Os arquivos do cache em disco das páginas online.
+fn cached_files(core: &Core) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(core.paths.data_dir.join("cache/online")).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect()
+}
+
+/// Só as páginas.
+fn cached_pages(core: &Core) -> Vec<std::path::PathBuf> {
+    cached_files(core).into_iter().filter(|p| p.extension().is_some_and(|x| x == "png")).collect()
+}
+
+fn age_files(paths: &[std::path::PathBuf], by: Duration) {
+    for path in paths {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - by).unwrap();
+    }
+}
+
+#[test]
+fn a_page_read_once_comes_from_the_disk_on_the_second_reading() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(cached_pages(&core).len(), 3);
+
+    let session = sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(session.page_count, 3);
+    for index in (0..3).rev() {
+        let (bytes, mime) = sources::chapter_page(&core, chapter_id, index).unwrap();
+        assert_eq!((bytes, mime), (common::png(40, 60, (index as u8).wrapping_mul(13)), "image/png"));
+    }
+    assert_eq!(server.seen().len(), 3, "a segunda leitura não pede nada à fonte");
+    assert!(!core.paths.data_dir.join("downloads").exists(), "o cache não é download");
+}
+
+#[test]
+fn downloading_a_chapter_read_online_copies_from_the_disk() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("completed", 3, 3), "{view:?}");
+    assert_eq!(server.seen().len(), 3, "baixar depois de ler não pede nada à fonte");
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    assert_eq!(core.pages.read_page(&info, 2).unwrap().0, common::png(40, 60, 26));
+}
+
+#[test]
+fn half_read_chapters_download_the_rest_from_the_source() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 3), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "a página lida veio do disco");
+    assert_eq!(requests_to(&server, "/1.png"), 1);
+    assert_eq!(requests_to(&server, "/2.png"), 1);
+}
+
+#[test]
+fn an_expired_page_is_asked_again_but_still_serves_when_the_source_fails() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failing = Arc::new(AtomicBool::new(false));
+    let flag = failing.clone();
+    let server = serve(move |_| if flag.load(Ordering::Relaxed) { Reply::status(503) } else { Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png") });
+    let chapter_id = chapter(&core, "obra", &format!("{}|0", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    age_files(&cached_pages(&core), Duration::from_secs(25 * 60 * 60));
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    assert_eq!(server.seen().len(), 2, "vencida depois de 24 h");
+
+    // Também a lista: o capítulo inteiro foi lido há mais de um dia.
+    age_files(&cached_files(&core), Duration::from_secs(25 * 60 * 60));
+    failing.store(true, Ordering::Relaxed);
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap().0, common::png(40, 60, 1), "sem a fonte, a cópia vencida serve");
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(core.page_cache.prune(), 1, "a limpeza tira o capítulo vencido");
+    assert!(cached_pages(&core).is_empty());
+}
+
+#[test]
+fn a_blocked_series_takes_its_cached_pages_along() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let kept = chapter(&core, "Comum", &format!("{}|0", server.base));
+    let blocked = chapter(&core, "Outra", &format!("{}|0", server.base));
+    for id in [kept, blocked] {
+        sources::open_chapter(&core, id, None).unwrap();
+        sources::chapter_page(&core, id, 0).unwrap();
+    }
+    assert_eq!(cached_pages(&core).len(), 2);
+    // A obra foi lida antes de os detalhes revelarem o que ela é.
+    core.db().execute("UPDATE online_series SET title = 'Obra Lolicon' WHERE remote_id = 'Outra'", []).unwrap();
+    assert_eq!(sources::forget_blocked(&core, &core.db()).unwrap(), 1);
+    assert_eq!(cached_pages(&core).len(), 1, "só a página da obra comum fica");
+    assert!(core.page_cache.size() > 0);
+    assert!(core.page_cache.clear() > 0);
+    assert!(cached_pages(&core).is_empty());
+}
+
+#[test]
+fn after_a_jump_the_new_page_goes_ahead_of_the_old_neighbors() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let slow = serve(|seen| {
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number)).header("Content-Type", "image/png").after(Duration::from_millis(250))
+    });
+    let list = (0..45).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let chapter_id = chapter(&core, "obra", &format!("{}|{list}", slow.base));
+    sources::save_chapter_progress(&core.db(), chapter_id, 3, 45, 0.0).unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().start.page_index, 3);
+
+    // Lendo a 3: o leitor pede a página e as vizinhas, mais do que as 4 vagas.
+    let started = Instant::now();
+    let old: Vec<_> = (3..13)
+        .map(|index| {
+            let core = core.clone();
+            std::thread::spawn(move || sources::chapter_page(&core, chapter_id, index).map(|_| ()).map_err(|e| e.code()))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(60));
+    // Salto para a 40.
+    sources::focus_page(&core, chapter_id, 40);
+    let jumped = Instant::now();
+    sources::chapter_page(&core, chapter_id, 40).unwrap();
+    let waited = jumped.elapsed();
+    let results: Vec<_> = old.into_iter().map(|t| t.join().unwrap()).collect();
+    let skipped = results.iter().filter(|r| r.as_ref().err() == Some(&"page_skipped")).count();
+    assert_eq!(skipped, 6, "as que ainda esperavam desistem: {results:?}");
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 4, "as que já estavam na fonte terminam: {results:?}");
+    // A 40 espera só uma das 4 em andamento terminar, e não as 6 da fila: só 5 pedidos chegam à fonte.
+    assert_eq!(slow.seen().len(), 5, "as distantes nem chegaram à fonte");
+    assert_eq!(slow.seen().last().unwrap().path, "/40.png");
+    assert!(waited < Duration::from_millis(1500), "a 40 esperou {waited:?}");
+    println!("salto atendido em {waited:?}, {:?} desde a abertura", started.elapsed());
+}
+
 #[test]
 fn a_downloaded_chapter_opens_from_the_file_and_keeps_the_online_progress() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
@@ -2169,6 +2466,11 @@ fn the_reading_mode_is_remembered_per_series() {
     sources::set_reader_mode(&core.db(), session.series_id, "webtoon").unwrap();
     assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_mode.as_deref(), Some("webtoon"));
     assert_eq!(code(sources::set_reader_mode(&core.db(), session.series_id, "lado")), "bad_request");
+
+    assert_eq!(session.reader_direction, None);
+    sources::set_reader_direction(&core.db(), session.series_id, "rtl").unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_direction.as_deref(), Some("rtl"));
+    assert_eq!(code(sources::set_reader_direction(&core.db(), session.series_id, "ttb")), "bad_request");
 }
 
 #[test]
@@ -2198,7 +2500,7 @@ fn repeated_or_missing_positions_fail_the_chapter() {
 }
 
 #[test]
-fn an_invalid_page_fails_and_cleans_only_its_own_files() {
+fn an_invalid_page_fails_and_keeps_only_its_own_saved_pages() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = serve(|seen| match seen.path.as_str() {
         "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
@@ -2214,8 +2516,168 @@ fn an_invalid_page_fails_and_cleans_only_its_own_files() {
     assert_eq!(view.status, "failed");
     assert!(view.error.as_deref().unwrap().contains("Página 2"), "{view:?}");
     assert!(view.comic_id.is_none());
-    assert!(!core.paths.data_dir.join("downloads/tmp").join(view.id.to_string()).exists());
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert!(temp.join("0001.png").exists(), "a página que veio fica para a próxima tentativa");
+    assert_eq!(server.seen().iter().filter(|s| s.path == "/1.png").count(), 1, "o que não é imagem não é pedido de novo");
     assert!(std::path::Path::new(&good_file).exists(), "o concluído continua lá");
+    assert!(!core.paths.data_dir.join("downloads/tmp").join(good.id.to_string()).exists(), "o temporário do concluído sai");
+}
+
+/// Servidor de páginas em que `/n.png` falha com `status` enquanto `failures` dela não acabarem.
+fn flaky_server(page: &'static str, status: u16, failures: Arc<std::sync::atomic::AtomicUsize>) -> http::Server {
+    serve(move |seen| {
+        if seen.path == page && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(status);
+        }
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number.wrapping_mul(13))).header("Content-Type", "image/png")
+    })
+}
+
+fn requests_to(server: &http::Server, path: &str) -> usize {
+    server.seen().iter().filter(|s| s.path == path).count()
+}
+
+#[test]
+fn a_page_that_fails_twice_is_asked_again_and_the_chapter_completes() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = flaky_server("/6.png", 503, Arc::new(2.into()));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base)));
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 3);
+    assert_eq!(requests_to(&server, "/0.png"), 1);
+}
+
+#[test]
+fn a_page_that_keeps_failing_keeps_the_saved_pages_through_a_restart_and_the_retry_continues() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    let server = flaky_server("/6.png", 500, failures.clone());
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("failed", 6, 8), "{view:?}");
+    assert!(view.error.as_deref().unwrap().contains("Página 7"), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 4, "a primeira vez e mais 3 tentativas");
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6);
+
+    downloads::on_startup(&core).unwrap();
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6, "reabrir o app não apaga as páginas de uma falha");
+
+    failures.store(0, Ordering::SeqCst);
+    downloads::retry(&core, view.id).unwrap();
+    let view = wait_until(&core, view.id, &["completed", "failed"]);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "as páginas salvas não são pedidas de novo");
+    assert_eq!(requests_to(&server, "/7.png"), 1);
+    assert!(!temp.exists());
+}
+
+#[test]
+fn not_found_and_non_images_fail_at_once_and_clearing_the_history_removes_their_pages() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|seen| match seen.path.as_str() {
+        "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
+        _ => Reply::status(404),
+    });
+    let text = serve(|_| Reply::ok("<html>não é imagem</html>").header("Content-Type", "image/png"));
+    let started = Instant::now();
+    let missing = downloaded(&core, chapter(&core, "falta", &format!("{}|0,1", server.base)));
+    let not_image = downloaded(&core, chapter(&core, "texto", &format!("{}|0", text.base)));
+    assert_eq!((missing.status.as_str(), not_image.status.as_str()), ("failed", "failed"));
+    assert!(started.elapsed() < Duration::from_secs(10), "sem esperar: {:?}", started.elapsed());
+    assert_eq!((requests_to(&server, "/1.png"), text.seen().len()), (1, 1));
+
+    let temp = core.paths.data_dir.join("downloads/tmp").join(missing.id.to_string());
+    assert!(temp.join("0001.png").exists());
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 2);
+    assert!(!temp.exists(), "limpar o histórico apaga as páginas que a falha deixou");
+}
+
+#[test]
+fn a_busy_server_is_asked_again_after_its_retry_after() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let busy = Arc::new(AtomicBool::new(true));
+    let server = serve(move |_| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if busy.swap(false, Ordering::SeqCst) {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 2);
+    assert!(times[1] - times[0] >= Duration::from_secs(1), "esperou o que o servidor pediu: {:?}", times[1] - times[0]);
+}
+
+#[test]
+fn retries_still_honor_the_source_interval() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    core.db().execute("UPDATE extension_sources SET min_interval_ms = 200", []).unwrap();
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(2));
+    let server = serve(move |seen| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if seen.path == "/0.png" && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(502);
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 4);
+    for pair in times.windows(2) {
+        // Uma pequena folga para o relógio do servidor, que marca a chegada e não a saída do pedido.
+        assert!(pair[1] - pair[0] >= Duration::from_millis(190), "intervalo entre pedidos: {:?}", pair[1] - pair[0]);
+    }
+}
+
+#[test]
+fn cancelling_during_a_retry_wait_is_immediate() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|_| Reply::status(503));
+    let id = downloads::enqueue(&core, &[chapter(&core, "obra", &format!("{}|0", server.base))]).unwrap()[0];
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while server.seen().is_empty() {
+        assert!(Instant::now() < give_up);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let asked = Instant::now();
+    downloads::cancel(&core, id).unwrap();
+    wait_until(&core, id, &["cancelled"]);
+    assert!(asked.elapsed() < Duration::from_secs(1), "cancelou em {:?}", asked.elapsed());
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[test]
+fn a_full_disk_fails_the_chapter_before_fetching_anything() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_free_space(&core, Some(100 * 1024 * 1024));
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!(view.status, "failed");
+    let message = view.error.clone().unwrap();
+    assert!(message.starts_with("Espaço em disco insuficiente"), "{message}");
+    assert!(!message.contains(&*core.paths.data_dir.to_string_lossy()), "sem o caminho: {message}");
+    assert!(server.seen().is_empty());
+    let cbz = walkdir::WalkDir::new(core.paths.data_dir.join("downloads")).into_iter().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cbz" || x == "part")).count();
+    assert_eq!(cbz, 0, "nenhum CBZ, nem parcial");
+
+    downloads::simulate_free_space(&core, Some(10 * 1024 * 1024 * 1024));
+    downloads::retry(&core, view.id).unwrap();
+    assert_eq!(wait_until(&core, view.id, &["completed", "failed"]).status, "completed");
 }
 
 #[test]
@@ -2337,7 +2799,7 @@ fn a_download_can_be_cancelled_and_retried() {
     downloads::retry(&core, id).unwrap();
     let view = wait_until(&core, id, &["completed", "failed"]);
     assert_eq!((view.status.as_str(), view.pages_done), ("completed", 10), "{view:?}");
-    assert_eq!(downloads::clear_finished(&core.db()).unwrap(), 1);
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 1);
     assert!(downloads::list(&core.db(), 10).unwrap().is_empty());
     assert!(view.comic_id.is_some_and(|comic| library::file_info(&core.db(), comic).is_ok()), "o histórico sai, o arquivo fica");
 }
@@ -2489,6 +2951,54 @@ fn removing_a_downloaded_comic_only_unlinks_the_chapter() {
     assert_eq!(chapters[0].state, "downloaded", "o arquivo ainda está em disco");
     assert!(sources::comic_origin(&core.db(), comic_id).unwrap().is_none());
     assert_eq!(downloads::enqueue(&core, &[view.chapter_id]).unwrap().len(), 1, "pode voltar para a biblioteca");
+}
+
+#[test]
+fn a_bookmark_follows_the_chapter_through_download_and_removal() {
+    use prancha_lib::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    let online = Target::Chapter { id: chapter_id };
+    assert!(bookmarks::toggle(&core.db(), online, 1).unwrap(), "marcado lendo online");
+
+    // Baixou: pela HQ, o marcador é o do capítulo.
+    let view = downloaded(&core, chapter_id);
+    let comic_id = view.comic_id.unwrap();
+    let comic = Target::Comic { id: comic_id };
+    assert_eq!(bookmarks::resolve(&core.db(), comic).unwrap(), online);
+    assert_eq!(bookmarks::list(&core.db(), comic).unwrap().iter().map(|b| b.page_index).collect::<Vec<_>>(), [1]);
+    assert!(bookmarks::toggle(&core.db(), comic, 2).unwrap(), "marcado lendo o arquivo baixado");
+    let in_series = bookmarks::of_series(&core.db(), view.series_id).unwrap();
+    assert_eq!(in_series.iter().map(|b| (b.chapter_id, b.page_index)).collect::<Vec<_>>(), [(chapter_id, 1), (chapter_id, 2)]);
+    assert_eq!(in_series[0].chapter_title, "Capítulo 1");
+
+    // O arquivo baixado sai da biblioteca: os marcadores ficam no capítulo.
+    core.db().execute("DELETE FROM comics WHERE id = ?1", [comic_id]).unwrap();
+    assert_eq!(bookmarks::list(&core.db(), online).unwrap().len(), 2);
+
+    // Baixou de novo e a obra saiu da biblioteca, mas o arquivo ficou: os marcadores passam para a HQ.
+    let again = downloaded(&core, chapter_id).comic_id.unwrap();
+    core.db().execute("DELETE FROM online_series WHERE id = ?1", [view.series_id]).unwrap();
+    let kept = bookmarks::list(&core.db(), Target::Comic { id: again }).unwrap();
+    assert_eq!(kept.iter().map(|b| b.page_index).collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
+fn series_bookmarks_skip_hidden_groups() {
+    use prancha_lib::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c1b", "1", Some("Beta"))]);
+    let ids: Vec<i64> = sources::chapters_of(&core.db(), series).unwrap().iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    for id in &ids {
+        bookmarks::toggle(&core.db(), Target::Chapter { id: *id }, 0).unwrap();
+    }
+    assert_eq!(bookmarks::of_series(&core.db(), series).unwrap().len(), 2);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let shown = bookmarks::of_series(&core.db(), series).unwrap();
+    assert_eq!(shown.iter().map(|b| b.chapter_id).collect::<Vec<_>>(), [ids[0]]);
 }
 
 #[test]
@@ -2645,7 +3155,7 @@ fn remote(title: &str, order: u32) -> Chapter {
 
 /// Uma sincronização com a fonte: os capítulos na ordem em que a lista chegou, com a posição de leitura de cada um.
 fn sync(core: &Core, series: i64, chapters: &[(&str, u32)]) -> Vec<i64> {
-    let chapters: Vec<Chapter> = chapters.iter().map(|(title, order)| remote(title, *order)).collect();
+    let chapters: Vec<sources::SourceChapter> = chapters.iter().map(|(title, order)| remote(title, *order).into()).collect();
     sources::store_chapters(&mut core.db(), series, &chapters).unwrap()
 }
 
@@ -3013,4 +3523,345 @@ fn marking_a_whole_series_unread_keeps_every_position() {
     sources::set_series_read(&mut core.db(), series, false).unwrap();
     assert!(sources::chapters_of(&core.db(), series).unwrap().iter().all(|c| c.read_state == ReadState::Unread && c.completed_at.is_none()));
     assert_eq!(position(&core, ids[0]), Some((3, 10)), "a posição fica");
+}
+
+// ---------------------------------------------------------------------------
+// Grupos de tradução (M13)
+// ---------------------------------------------------------------------------
+
+/// Capítulos com número e grupo, na ordem dada.
+fn sync_groups(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    let list: Vec<sources::SourceChapter> = chapters
+        .iter()
+        .enumerate()
+        .map(|(order, (id, number, group))| sources::SourceChapter {
+            chapter: Chapter { id: id.to_string(), title: format!("Capítulo {number}"), number: Some(number.to_string()), published_at: None, order: order as u32 },
+            group: group.map(str::to_string),
+        })
+        .collect();
+    sources::store_chapters(&mut core.db(), series, &list).unwrap()
+}
+
+#[test]
+fn hiding_a_translation_group_keeps_its_progress_and_skips_its_chapters() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    // Dois grupos intercalados, com os mesmos números, e um capítulo sem grupo.
+    let first = [("a1", "1", Some("Alfa")), ("b1", "1", Some("Beta")), ("a2", "2", Some("Alfa")), ("b2", "2", Some("Beta")), ("x3", "3", None)];
+    sync_groups(&core, series, &first);
+    let id = |remote: &str| chapter_id(&core, series, remote);
+    let (a1, a2, b1, b2, x3) = (id("a1"), id("a2"), id("b1"), id("b2"), id("x3"));
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.groups.iter().map(|g| (g.name.as_str(), g.chapters, g.hidden)).collect::<Vec<_>>(), vec![("Alfa", 2, false), ("Beta", 2, false), ("", 1, false)]);
+    assert_eq!(listed(&core, series, b1).group.as_deref(), Some("Beta"));
+    assert_eq!(view.reading.chapter_count, 5);
+
+    reading::set_read(&mut core.db(), &[b1], true).unwrap();
+    sources::save_chapter_progress(&core.db(), b2, 3, 10, 0.0).unwrap();
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert!(listed(&core, series, b1).hidden && listed(&core, series, b2).hidden);
+    assert!(!listed(&core, series, a1).hidden);
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (3, 0), "contagens só com os grupos à vista");
+    assert_eq!(view.reading.resume.as_ref().map(|r| r.chapter_id), Some(a1));
+    assert_eq!(view.groups.iter().find(|g| g.name == "Beta").map(|g| g.hidden), Some(true));
+    // Nada é apagado.
+    assert_eq!(state(&core, b1), ReadState::Read);
+    assert_eq!(position(&core, b2), Some((3, 10)));
+    // O próximo capítulo pula o grupo escondido, mesmo partindo de um capítulo dele.
+    assert_eq!(sources::neighbors(&core.db(), series, a1).unwrap(), (None, Some(a2)));
+    assert_eq!(sources::neighbors(&core.db(), series, a2).unwrap(), (Some(a1), Some(x3)));
+    assert_eq!(sources::neighbors(&core.db(), series, b1).unwrap(), (Some(a1), Some(a2)));
+
+    // Capítulo novo de grupo escondido não conta como novidade nem vira aviso.
+    sources::set_following(&core.db(), series, true).unwrap();
+    let mut more = first.to_vec();
+    more.extend([("a4", "4", Some("Alfa")), ("b4", "4", Some("Beta"))]);
+    let fresh = sync_groups(&core, series, &more);
+    assert_eq!(fresh.len(), 2);
+    assert_eq!(new_count(&core, series), 1);
+    let notice = prancha_lib::notifications::chapters_discovered(&core.db(), series, &fresh).unwrap().unwrap();
+    let recorded = prancha_lib::notifications::record(&core.db(), &notice, 1).unwrap().unwrap();
+    let body: String = core.db().query_row("SELECT body FROM notifications WHERE id = ?1", [recorded.id], |r| r.get(0)).unwrap();
+    assert_eq!(body, "Capítulo 4 está disponível.");
+
+    // Esconder todos não é aceito; mostrar de novo devolve tudo como estava.
+    let all = ["Alfa".to_string(), "Beta".to_string(), String::new()];
+    assert_eq!(sources::set_hidden_groups(&mut core.db(), series, &all).unwrap_err().code(), "invalid");
+    sources::set_hidden_groups(&mut core.db(), series, &[]).unwrap();
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (7, 1));
+    assert!(view.groups.iter().all(|g| !g.hidden));
+}
+
+#[test]
+fn a_series_with_one_group_shows_no_group_filter() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("a1", "1", Some("Alfa")), ("a2", "2", Some("Alfa"))]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
+    sync_groups(&core, series, &[("a1", "1", None), ("a2", "2", None)]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Obra parecida na biblioteca (M24)
+// ---------------------------------------------------------------------------
+
+/// Outra obra da mesma extensão, com outro id remoto e o título dado.
+fn other_series(core: &Core, like: i64, remote: &str, title: &str) -> i64 {
+    let conn = core.db();
+    conn.execute(
+        "INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at)
+         SELECT extension_id, source_id, ?2, ?3, 1, 1 FROM online_series WHERE id = ?1",
+        rusqlite::params![like, remote, title],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+fn link_mal(core: &Core, series: i64, mal_id: i64) {
+    core.db()
+        .execute(
+            "INSERT INTO mal_links (extension_id, source_id, remote_id, mal_id, origin, linked_at) SELECT extension_id, source_id, remote_id, ?2, 'manual', 1 FROM online_series WHERE id = ?1",
+            rusqlite::params![series, mal_id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_series_already_kept_under_another_source_or_as_files_is_pointed_out() {
+    use prancha_lib::extensions::similar::{Similar, similar_in_library};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = 'Torre dos Ventos' WHERE id = ?1", [opened]).unwrap();
+
+    // Mesmo título em outra caixa, sem acento e com pontuação, mas fora da biblioteca: não conta.
+    let kept = other_series(&core, opened, "outra", "TORRE DOS VENTOS!");
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(!report.in_library);
+    assert!(report.items.is_empty(), "obra que só passou por Explorar não é da biblioteca");
+
+    sources::set_favorite(&core.db(), kept, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(matches!(report.items.as_slice(), [Similar::Series { id, by_mal: false, .. }] if *id == kept));
+
+    // Mesmo id do MyAnimeList com outro título também casa.
+    let translated = other_series(&core, opened, "traduzida", "Tower of Winds");
+    sources::set_following(&core.db(), translated, true).unwrap();
+    assert_eq!(similar_in_library(&core.db(), opened).unwrap().items.len(), 1);
+    link_mal(&core, opened, 4242);
+    link_mal(&core, translated, 4242);
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Series { id, by_mal: true, .. } if *id == translated)));
+
+    // HQs locais com a mesma série.
+    let comics_dir = tempfile::tempdir().unwrap();
+    for n in 1..=2 {
+        let path = comics_dir.path().join(format!("v{n}.cbz"));
+        let pages = [("01.png", common::png(20, 30, n))];
+        common::make_cbz(&path, &pages);
+        let item = prancha_lib::import::process_one(&core.db(), &core.paths.covers, &path, prancha_lib::import::DuplicatePolicy::Allow);
+        core.db().execute("UPDATE comics SET series = 'Torre dos ventos' WHERE id = ?1", [item.comic_id.unwrap()]).unwrap();
+    }
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Comics { count: 2, .. })));
+
+    // Guardar a obra aberta muda só o "já está na biblioteca".
+    sources::set_favorite(&core.db(), opened, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(report.in_library);
+    assert!(!report.items.iter().any(|i| matches!(i, Similar::Series { id, .. } if *id == opened)), "a própria obra não aparece");
+}
+
+#[test]
+fn a_title_with_nothing_left_after_cleanup_matches_nothing() {
+    use prancha_lib::extensions::similar::similar_in_library;
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = '?!' WHERE id = ?1", [opened]).unwrap();
+    let other = other_series(&core, opened, "outra", "…");
+    sources::set_favorite(&core.db(), other, true).unwrap();
+    core.db().execute("INSERT INTO comics (path, file_name, format, fingerprint, title, series, added_at, updated_at) VALUES ('x', 'x', 'cbz', 'f', 'x', '!!', 1, 1)", []).unwrap();
+    assert!(similar_in_library(&core.db(), opened).unwrap().items.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Ações em lote na biblioteca (M26)
+// ---------------------------------------------------------------------------
+
+/// Duas HQs importadas (arquivos de verdade) e uma obra guardada com três capítulos.
+fn batch_library(core: &Core) -> (tempfile::TempDir, Vec<i64>, Vec<std::path::PathBuf>, i64) {
+    let files = tempfile::tempdir().unwrap();
+    let mut comics = Vec::new();
+    let mut paths = Vec::new();
+    for n in 1..=2 {
+        let path = files.path().join(format!("hq{n}.cbz"));
+        common::make_cbz(&path, &[("01.png", common::png(20, 30, n))]);
+        let item = prancha_lib::import::process_one(&core.db(), &core.paths.covers, &path, prancha_lib::import::DuplicatePolicy::Allow);
+        comics.push(item.comic_id.unwrap());
+        paths.push(path);
+    }
+    let series = found_series(core, "obra");
+    sync_groups(core, series, &[("b1", "1", Some("Alfa")), ("b2", "2", Some("Beta")), ("b3", "3", Some("Alfa"))]);
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    (files, comics, paths, series)
+}
+
+#[test]
+fn a_batch_action_reaches_every_selected_comic_and_series() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: comics.clone(), series: vec![series, series] };
+
+    let outcome = apply(&core, &selection, &BatchAction::Favorite { value: true }).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1), "repetidos contam uma vez");
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(favorites, 2);
+
+    let collection = prancha_lib::library::create_collection(&core.db(), "Lote").unwrap();
+    apply(&core, &selection, &BatchAction::AddToCollection { collection_id: collection }).unwrap();
+    let (in_comics, in_series): (i64, i64) = core
+        .db()
+        .query_row(
+            "SELECT (SELECT count(*) FROM comic_collections WHERE collection_id = ?1), (SELECT count(*) FROM series_collections WHERE collection_id = ?1)",
+            [collection],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((in_comics, in_series), (2, 1));
+
+    apply(&core, &selection, &BatchAction::Read { value: true }).unwrap();
+    let completed: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'completed'", [], |r| r.get(0)).unwrap();
+    assert_eq!(completed, 2);
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.reading.chapters_read, 3);
+    // Marcação manual: nada entra na fila do MyAnimeList.
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+
+    apply(&core, &selection, &BatchAction::Read { value: false }).unwrap();
+    let unread: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'unread'", [], |r| r.get(0)).unwrap();
+    assert_eq!(unread, 2);
+    assert_eq!(sources::stored_series(&core.db(), series).unwrap().reading.chapters_read, 0);
+}
+
+#[test]
+fn a_batch_with_one_missing_item_changes_nothing() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: vec![comics[0], comics[1], 999_999], series: vec![series] };
+    assert!(apply(&core, &selection, &BatchAction::Favorite { value: true }).is_err());
+    assert!(apply(&core, &selection, &BatchAction::Remove).is_err());
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!((favorites, left), (0, 2));
+
+    // Uma coleção apagada no meio do caminho também não deixa nada pela metade.
+    let collection = prancha_lib::library::create_collection(&core.db(), "Some").unwrap();
+    prancha_lib::library::delete_collection(&core.db(), collection).unwrap();
+    let valid = Selection { comics: comics.clone(), series: vec![series] };
+    assert!(apply(&core, &valid, &BatchAction::AddToCollection { collection_id: collection }).is_err());
+    let linked: i64 = core.db().query_row("SELECT count(*) FROM comic_collections", [], |r| r.get(0)).unwrap();
+    assert_eq!(linked, 0);
+}
+
+#[test]
+fn removing_in_batch_keeps_the_files_on_disk() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, paths, series) = batch_library(&core);
+    let outcome = apply(&core, &Selection { comics: comics.clone(), series: vec![series] }, &BatchAction::Remove).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1));
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(paths.iter().all(|p| p.exists()), "os arquivos continuam no disco");
+    assert!(sources::library_series(&core.db()).unwrap().iter().all(|s| s.id != series), "a obra sai da biblioteca");
+}
+
+#[test]
+fn downloading_in_batch_queues_the_visible_chapters_of_each_series() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let outcome = apply(&core, &Selection { comics, series: vec![series] }, &BatchAction::Download).unwrap();
+    assert_eq!(outcome.downloads, 2, "o capítulo do grupo escondido fica fora");
+    let queued: i64 = core.db().query_row("SELECT count(DISTINCT chapter_id) FROM chapter_downloads", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Novidades em Notificações › Capítulos novos (M21)
+// ---------------------------------------------------------------------------
+
+/// Sincroniza de novo depois de um instante, para o `first_seen_at` dos capítulos novos ser maior.
+fn later_sync(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    std::thread::sleep(Duration::from_millis(3));
+    sync_groups(core, series, chapters)
+}
+
+#[test]
+fn the_feed_lists_what_arrived_after_the_first_sync_of_library_series() {
+    use prancha_lib::extensions::chapter_feed::{FeedQuery, FeedState, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_following(&core.db(), series, true).unwrap();
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa"))]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.is_empty(), "o histórico da primeira sincronização não é novidade");
+
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta"))]);
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta")), ("c4", "4", Some("Alfa"))]);
+    let page = feed(&core.db(), &FeedQuery::default()).unwrap();
+    let titles: Vec<&str> = page.items.iter().map(|i| i.chapter.title.as_str()).collect();
+    assert_eq!(titles, ["Capítulo 4", "Capítulo 3", "Capítulo 3"], "o mais recente primeiro");
+    assert!(page.items.iter().all(|i| i.series_id == series && i.seen_at > 0));
+    assert_eq!(page.next_cursor, None);
+
+    // Grupo escondido sai; obra fora da biblioteca também.
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    assert_eq!(feed(&core.db(), &FeedQuery::default()).unwrap().items.len(), 2);
+    let other = other_series(&core, series, "fora", "Outra obra");
+    sync_groups(&core, other, &[("o1", "1", None)]);
+    later_sync(&core, other, &[("o1", "1", None), ("o2", "2", None)]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.iter().all(|i| i.series_id == series));
+
+    // Marcar como lido à mão tira do "só não lidos", põe em "lidos" e não vai ao MyAnimeList.
+    let four = page.items[0].chapter.id;
+    reading::set_read(&mut core.db(), &[four], true).unwrap();
+    let unread = feed(&core.db(), &FeedQuery { state: FeedState::Unread, ..Default::default() }).unwrap();
+    assert!(unread.items.iter().all(|i| i.chapter.id != four));
+    let read = feed(&core.db(), &FeedQuery { state: FeedState::Read, ..Default::default() }).unwrap();
+    assert_eq!(read.items.iter().map(|i| i.chapter.id).collect::<Vec<_>>(), [four]);
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+}
+
+#[test]
+fn feed_pages_never_split_chapters_that_arrived_together() {
+    use prancha_lib::extensions::chapter_feed::{FeedQuery, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    let mut list: Vec<(String, String)> = vec![("p0".into(), "0".into())];
+    let as_refs = |list: &[(String, String)]| list.iter().map(|(id, n)| (id.clone(), n.clone())).collect::<Vec<_>>();
+    sync_groups(&core, series, &as_refs(&list).iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    for batch in 1..=3 {
+        list.push((format!("p{batch}a"), format!("{batch}")));
+        list.push((format!("p{batch}b"), format!("{batch}.5")));
+        let refs = as_refs(&list);
+        later_sync(&core, series, &refs.iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    }
+    let first = feed(&core.db(), &FeedQuery { limit: Some(3), ..Default::default() }).unwrap();
+    assert_eq!(first.items.len(), 4, "a página fecha o grupo do último capítulo");
+    let cursor = first.next_cursor.expect("há mais");
+    let second = feed(&core.db(), &FeedQuery { limit: Some(3), before: Some(cursor), ..Default::default() }).unwrap();
+    assert_eq!(second.items.len(), 2);
+    assert_eq!(second.next_cursor, None);
+    let mut all: Vec<i64> = first.items.iter().chain(&second.items).map(|i| i.chapter.id).collect();
+    all.dedup();
+    assert_eq!(all.len(), 6);
 }

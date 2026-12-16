@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -40,6 +40,13 @@ const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
 const WAIT_STEP: Duration = Duration::from_millis(50);
 /// Uma fonte não pode prender um dos downloads por dias pedindo um intervalo enorme.
 const MAX_SOURCE_INTERVAL: Duration = Duration::from_secs(60);
+/// Novas tentativas de uma página com falha passageira, com espera de 2, 4 e 8 s.
+const PAGE_RETRIES: u32 = 3;
+const RETRY_UNIT: Duration = Duration::from_secs(2);
+/// Um `Retry-After` maior do que isto não prende o trabalhador da fonte.
+const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+/// Livre na unidade dos downloads antes de começar um capítulo e antes de montar o CBZ.
+const MIN_FREE_BYTES: u64 = 200 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Consulta
@@ -127,6 +134,14 @@ pub struct Downloads {
     workers: OnceLock<()>,
     /// Quando cada fonte pode receber o próximo pedido, mesmo vindo de outro capítulo.
     next_request: Mutex<HashMap<String, Instant>>,
+    simulated: Mutex<Simulated>,
+}
+
+/// Só para os testes: esperas curtas entre tentativas e espaço livre simulado.
+#[derive(Default, Clone, Copy)]
+struct Simulated {
+    retry_unit: Option<Duration>,
+    free_space: Option<u64>,
 }
 
 impl Downloads {
@@ -147,6 +162,22 @@ impl Downloads {
         next.insert(source.to_string(), slot + interval);
         slot
     }
+
+    fn simulated(&self) -> Simulated {
+        *self.simulated.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Para testes: troca a unidade das esperas entre tentativas (2 s no app).
+#[doc(hidden)]
+pub fn simulate_retry_unit(core: &Core, unit: Duration) {
+    core.downloads.simulated.lock().unwrap_or_else(|e| e.into_inner()).retry_unit = Some(unit);
+}
+
+/// Para testes: faz de conta que a unidade dos downloads tem este espaço livre.
+#[doc(hidden)]
+pub fn simulate_free_space(core: &Core, bytes: Option<u64>) {
+    core.downloads.simulated.lock().unwrap_or_else(|e| e.into_inner()).free_space = bytes;
 }
 
 fn notify(core: &Core, id: i64) {
@@ -248,8 +279,8 @@ fn finish(core: &Core, job: &Job, outcome: AppResult<()>, intent: Intent) {
             let _ = std::fs::remove_dir_all(&temp);
             set_status(core, job.id, "cancelled", None);
         }
+        // As páginas salvas ficam: "Tentar de novo" continua da primeira que faltou.
         (Err(error), Intent::Run) => {
-            let _ = std::fs::remove_dir_all(&temp);
             set_status(core, job.id, "failed", Some(&error.to_string()));
         }
     }
@@ -378,9 +409,17 @@ pub fn retry(core: &Arc<Core>, id: i64) -> AppResult<()> {
     Ok(())
 }
 
-/// Tira do histórico. O arquivo baixado continua na biblioteca.
-pub fn clear_finished(conn: &Connection) -> AppResult<usize> {
-    Ok(conn.execute("DELETE FROM chapter_downloads WHERE status IN ('completed', 'failed', 'cancelled')", [])?)
+/// Tira do histórico, junto com as páginas que uma falha deixou. O arquivo baixado continua na biblioteca.
+pub fn clear_finished(core: &Core) -> AppResult<usize> {
+    let ids: Vec<i64> = {
+        let conn = core.db();
+        let mut statement = conn.prepare("DELETE FROM chapter_downloads WHERE status IN ('completed', 'failed', 'cancelled') RETURNING id")?;
+        statement.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?
+    };
+    for id in &ids {
+        let _ = std::fs::remove_dir_all(temp_dir(core, *id));
+    }
+    Ok(ids.len())
 }
 
 /// O que estava em andamento quando o app fechou volta para a fila e continua de onde parou.
@@ -389,11 +428,11 @@ pub fn on_startup(core: &Arc<Core>) -> AppResult<()> {
         let conn = core.db();
         conn.execute("UPDATE chapter_downloads SET status = 'queued', updated_at = ?1 WHERE status = 'running'", [now_ms()])?;
         let queued = conn.query_row("SELECT count(*) FROM chapter_downloads WHERE status = 'queued'", [], |r| r.get(0))?;
-        let mut statement = conn.prepare("SELECT id FROM chapter_downloads WHERE status IN ('queued', 'paused')")?;
+        let mut statement = conn.prepare("SELECT id FROM chapter_downloads WHERE status IN ('queued', 'paused', 'failed')")?;
         let open = statement.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
         (queued, open)
     };
-    // Temporários sem download em aberto são restos de uma operação encerrada.
+    // Temporários sem download em aberto ou com falha são restos de uma operação encerrada.
     let root = core.paths.data_dir.join("downloads").join("tmp");
     if let Ok(entries) = std::fs::read_dir(&root) {
         for entry in entries.flatten() {
@@ -473,6 +512,7 @@ pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
         image::ImageFormat::WebP => Some("webp"),
         image::ImageFormat::Gif => Some("gif"),
         image::ImageFormat::Bmp => Some("bmp"),
+        image::ImageFormat::Avif => Some("avif"),
         _ => None,
     }
 }
@@ -490,15 +530,35 @@ fn page_error(position: usize, error: NetError) -> AppError {
     }
 }
 
-/// Espera o intervalo da fonte, sem deixar de atender a um cancelamento.
 /// Espera a vez desta fonte, respeitando o intervalo que ela pediu.
 pub(super) fn wait_turn(core: &Core, source: &str, min_interval_ms: u64, cancel: &Cancel) -> AppResult<()> {
     let interval = Duration::from_millis(min_interval_ms).min(MAX_SOURCE_INTERVAL);
     wait_interval(core.downloads.reserve_request(source, interval), cancel)
 }
 
+/// Uma página que não veio. `transient` diz se vale pedir de novo: rede, demora e respostas 408, 429 e 5xx.
+struct PageFailure {
+    error: AppError,
+    transient: bool,
+    retry_after: Option<Duration>,
+}
+
+impl PageFailure {
+    fn last(error: AppError) -> Self {
+        PageFailure { error, transient: false, retry_after: None }
+    }
+}
+
+fn transient_status(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..=599)
+}
+
 /// Busca uma página, com as mesmas regras para quem baixa e para quem lê online. Devolve a imagem e a extensão real dela.
 pub(super) fn fetch_page(core: &Core, extension: &Installed, page: &Page, position: usize, cancel: Option<&Cancel>) -> AppResult<(Vec<u8>, &'static str)> {
+    try_fetch_page(core, extension, page, position, cancel).map_err(|failure| failure.error)
+}
+
+fn try_fetch_page(core: &Core, extension: &Installed, page: &Page, position: usize, cancel: Option<&Cancel>) -> Result<(Vec<u8>, &'static str), PageFailure> {
     let headers: Vec<(String, String)> = page.headers.iter().map(|h| (h.name.clone(), h.value.clone())).collect();
     let limits = Limits { max_bytes: MAX_PAGE_BYTES, timeout: PAGE_TIMEOUT };
     let fetched = if extension.bridged {
@@ -506,13 +566,67 @@ pub(super) fn fetch_page(core: &Core, extension: &Installed, page: &Page, positi
     } else {
         core.net.get(&page.url, Access::Hosts(&extension.grant.allowed_hosts), limits, Request { headers: &headers, cancel, check_content_type: true, ..Default::default() })
     };
-    let response = fetched.map_err(|e| page_error(position, e))?;
+    let response = fetched.map_err(|e| {
+        let transient = matches!(e, NetError::Timeout | NetError::Network(_));
+        PageFailure { error: page_error(position, e), transient, retry_after: None }
+    })?;
     if !response.is_success() {
-        return Err(AppError::user("download_network", format!("Página {}: o servidor respondeu {}.", position + 1, response.status)));
+        return Err(PageFailure {
+            error: AppError::user("download_network", format!("Página {}: o servidor respondeu {}.", position + 1, response.status)),
+            transient: transient_status(response.status),
+            retry_after: response.retry_after,
+        });
     }
-    let extension_name = image_extension(&response.body).ok_or_else(|| AppError::user("download_page", format!("Página {}: o arquivo recebido não é uma imagem.", position + 1)))?;
-    covers::decode_limited(&response.body).map_err(|why| AppError::user("download_page", format!("Página {}: imagem inválida ({why}).", position + 1)))?;
+    let extension_name = image_extension(&response.body).ok_or_else(|| PageFailure::last(AppError::user("download_page", format!("Página {}: o arquivo recebido não é uma imagem.", position + 1))))?;
+    covers::validate_page(&response.body).map_err(|why| PageFailure::last(AppError::user("download_page", format!("Página {}: {why}.", position + 1))))?;
     Ok((response.body, extension_name))
+}
+
+/// Espera antes da nova tentativa `attempt` (0, 1, 2): 2, 4 e 8 s, ou o que o servidor pediu, se for mais, até 60 s.
+fn retry_delay(unit: Duration, attempt: u32, retry_after: Option<Duration>) -> Duration {
+    let backoff = unit.saturating_mul(2u32.pow(attempt));
+    retry_after.map_or(backoff, |asked| asked.max(backoff)).min(MAX_RETRY_WAIT)
+}
+
+/// Uma página do download, com novas tentativas para as falhas passageiras. Cada tentativa
+/// espera de novo a vez da fonte, e um cancelamento durante a espera vale na hora.
+fn fetch_with_retries(core: &Core, job: &Job, min_interval_ms: u64, extension: &Installed, page: &Page, position: usize) -> AppResult<(Vec<u8>, &'static str)> {
+    let unit = core.downloads.simulated().retry_unit.unwrap_or(RETRY_UNIT);
+    let mut attempt = 0;
+    loop {
+        wait_turn(core, &job.source, min_interval_ms, &job.cancel)?;
+        match try_fetch_page(core, extension, page, position, Some(&job.cancel)) {
+            Ok(fetched) => return Ok(fetched),
+            Err(failure) if failure.transient && attempt < PAGE_RETRIES && !job.cancel.load(Ordering::Relaxed) => {
+                let delay = retry_delay(unit, attempt, failure.retry_after);
+                log::warn!("download {}: {} Tentativa {} de {}, nova tentativa em {} ms.", job.id, failure.error, attempt + 1, PAGE_RETRIES + 1, delay.as_millis());
+                wait_interval(Instant::now() + delay, &job.cancel)?;
+                attempt += 1;
+            }
+            Err(failure) => return Err(failure.error),
+        }
+    }
+}
+
+/// Pelo menos 200 MB livres, ou o dobro do que o capítulo já ocupa. Sem informação do sistema, segue.
+fn ensure_disk_space(core: &Core, dir: &Path, bytes: u64) -> AppResult<()> {
+    let needed = MIN_FREE_BYTES.max(bytes.saturating_mul(2));
+    let free = core.downloads.simulated().free_space.or_else(|| crate::backup::free_space(dir));
+    match free {
+        Some(free) if free < needed => Err(AppError::user("download_disk_full", format!("Espaço em disco insuficiente {}. Libere espaço e tente de novo.", drive_label(dir)))),
+        _ => Ok(()),
+    }
+}
+
+/// "em C:", sem o resto do caminho, que pode ter o nome da pessoa.
+fn drive_label(dir: &Path) -> String {
+    match dir.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => format!("em {}:", letter as char),
+            _ => "na unidade dos downloads".into(),
+        },
+        _ => "na unidade dos downloads".into(),
+    }
 }
 
 fn wait_interval(next: Instant, cancel: &Cancel) -> AppResult<()> {
@@ -533,7 +647,7 @@ fn existing_pages(temp: &Path) -> HashMap<usize, PathBuf> {
             let path = entry.path();
             let number = path.file_stem()?.to_str()?.parse::<usize>().ok()?;
             let extension = path.extension()?.to_str()?;
-            matches!(extension, "png" | "jpg" | "webp" | "gif" | "bmp").then(|| (number, path.clone()))
+            matches!(extension, "png" | "jpg" | "webp" | "gif" | "bmp" | "avif").then(|| (number, path.clone()))
         })
         .collect()
 }
@@ -543,27 +657,50 @@ fn download(core: &Arc<Core>, job: &Job) -> AppResult<()> {
     let info = chapter_info(&core.db(), id)?;
     let extension = install::runnable(core, &info.extension_id)?;
     let source = sources::source_row(&core.db(), &info.extension_id, &info.source_id)?;
-    let pages = ordered_pages(if extension.bridged { suwayomi::pages(core, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })?;
+    let fetch_list = || -> AppResult<Vec<Page>> {
+        ordered_pages(if extension.bridged { suwayomi::pages(core, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })
+    };
+    // Capítulo lido inteiro há menos de 24 h: as páginas vêm do cache em disco, sem consultar a fonte (M07).
+    let slot = core.page_cache.slot(&info.extension_id, &info.source_id, &info.series_remote, &info.chapter_remote);
+    let mut pages: Option<Vec<Page>> = None;
+    let total = match core.page_cache.complete(&slot) {
+        Some(count) => count,
+        None => pages.insert(fetch_list()?).len(),
+    };
     let temp = temp_dir(core, id);
     std::fs::create_dir_all(&temp)?;
 
-    let total = pages.len() as i64;
     let mut stored = existing_pages(&temp);
     let mut bytes: u64 = stored.values().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
-    let done = pages.iter().enumerate().filter(|(position, _)| stored.contains_key(&(position + 1))).count() as i64;
-    core.db().execute("UPDATE chapter_downloads SET pages_total = ?2, pages_done = ?3, bytes = ?4, updated_at = ?5 WHERE id = ?1", params![id, total, done, bytes as i64, now_ms()])?;
+    let done = (0..total).filter(|position| stored.contains_key(&(position + 1))).count() as i64;
+    core.db().execute("UPDATE chapter_downloads SET pages_total = ?2, pages_done = ?3, bytes = ?4, updated_at = ?5 WHERE id = ?1", params![id, total as i64, done, bytes as i64, now_ms()])?;
     notify(core, id);
+    ensure_disk_space(core, &temp, bytes)?;
 
     let mut pages_done = done;
-    for (position, page) in pages.iter().enumerate() {
+    for position in 0..total {
         if stored.contains_key(&(position + 1)) {
             continue;
         }
         if job.cancel.load(Ordering::Relaxed) {
             return Err(AppError::user("cancelled", "Operação cancelada."));
         }
-        wait_turn(core, &job.source, source.min_interval_ms, &job.cancel)?;
-        let (body, extension_name) = fetch_page(core, &extension, page, position, Some(&job.cancel))?;
+        let (body, extension_name) = match core.page_cache.page(&slot, position, false) {
+            Some(cached) => cached,
+            None => {
+                // A página venceu no meio do caminho: agora sim a lista da fonte.
+                if pages.is_none() {
+                    let list = fetch_list()?;
+                    if list.len() != total {
+                        core.page_cache.forget_chapter(&slot);
+                        return Err(AppError::user("download_page", "O capítulo mudou na fonte. Tente baixar de novo."));
+                    }
+                    pages = Some(list);
+                }
+                let page = &pages.as_ref().expect("lista consultada acima")[position];
+                fetch_with_retries(core, job, source.min_interval_ms, &extension, page, position)?
+            }
+        };
         bytes += body.len() as u64;
         if bytes > MAX_CHAPTER_BYTES {
             return Err(AppError::user("download_page", "O capítulo passa do limite de tamanho."));
@@ -581,15 +718,16 @@ fn download(core: &Arc<Core>, job: &Job) -> AppResult<()> {
         notify(core, id);
     }
 
+    ensure_disk_space(core, &temp, bytes)?;
     let target = target_path(core, &info);
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let partial = temp.join("capitulo.cbz.part");
-    let mut ordered: Vec<(usize, PathBuf)> = stored.into_iter().filter(|(number, _)| *number <= pages.len()).collect();
+    let mut ordered: Vec<(usize, PathBuf)> = stored.into_iter().filter(|(number, _)| *number <= total).collect();
     ordered.sort_by_key(|(number, _)| *number);
     write_cbz(&partial, &ordered, &comic_info_xml(&info))?;
-    validate_cbz(&partial, pages.len())?;
+    validate_cbz(&partial, total)?;
     status_of(core, id)?;
     std::fs::rename(&partial, &target)?;
     register(core, &info, &target)
@@ -668,7 +806,7 @@ pub fn validate_cbz(path: &Path, expected_pages: usize) -> AppResult<()> {
     }
     let first = listing.pages.first().ok_or_else(|| invalid("sem páginas".into()))?;
     let bytes = formats::read_entry(ComicFormat::Cbz, path, first).map_err(|e| invalid(e.to_string()))?;
-    covers::decode_limited(&bytes).map_err(invalid)?;
+    covers::validate_page(&bytes).map_err(invalid)?;
     Ok(())
 }
 
@@ -696,6 +834,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn retries_wait_two_four_and_eight_seconds_or_what_the_server_asks() {
+        let waits: Vec<u64> = (0..PAGE_RETRIES).map(|attempt| retry_delay(RETRY_UNIT, attempt, None).as_secs()).collect();
+        assert_eq!(waits, [2, 4, 8]);
+        assert_eq!(retry_delay(RETRY_UNIT, 0, Some(Duration::from_secs(5))), Duration::from_secs(5));
+        assert_eq!(retry_delay(RETRY_UNIT, 2, Some(Duration::from_secs(1))), Duration::from_secs(8));
+        assert_eq!(retry_delay(RETRY_UNIT, 0, Some(Duration::from_secs(3600))), MAX_RETRY_WAIT);
+    }
+
+    #[test]
+    fn only_passing_failures_are_retried() {
+        for status in [408, 429, 500, 502, 503, 599] {
+            assert!(transient_status(status), "{status}");
+        }
+        for status in [400, 401, 403, 404, 410, 418] {
+            assert!(!transient_status(status), "{status}");
+        }
+    }
+
+    #[test]
+    fn the_disk_message_names_only_the_drive() {
+        #[cfg(windows)]
+        assert_eq!(drive_label(Path::new(r"C:\Users\alguem\AppData\Prancha\downloads")), "em C:");
+        assert_eq!(drive_label(Path::new("/home/alguem/.local/share/prancha")), "na unidade dos downloads");
+    }
+
+    #[test]
     fn unsafe_names_become_harmless() {
         assert_eq!(safe_name("../../etc/passwd"), "etc passwd");
         assert_eq!(safe_name("..\\..\\Windows\\System32"), "Windows System32");
@@ -710,6 +874,7 @@ mod tests {
     fn the_format_comes_from_the_content() {
         assert_eq!(image_extension(b"\x89PNG\r\n\x1a\n...."), Some("png"));
         assert_eq!(image_extension(b"\xff\xd8\xff\xe0...."), Some("jpg"));
+        assert_eq!(image_extension(include_bytes!("../../tests/fixtures/pagina.avif")), Some("avif"));
         assert_eq!(image_extension(b"<html>erro</html>"), None);
         assert_eq!(image_extension(b"MZ executavel"), None);
         assert_eq!(image_extension(b""), None);

@@ -84,6 +84,10 @@ pub enum Kind {
     SyncFailed,
     ImportProblems,
     FilesMissing,
+    /// Extensões instaladas com versão nova no próprio repositório. Uma notificação junta todas.
+    ExtensionUpdates,
+    /// HQs que entraram sozinhas pelas pastas monitoradas.
+    FolderComics,
 }
 
 /// O que uma notificação pode fazer. O destino vem das referências gravadas, nunca de uma rota.
@@ -97,6 +101,7 @@ pub enum Action {
     OpenUpdates,
     OpenLibrary,
     RetrySync,
+    OpenExtensions,
 }
 
 impl Action {
@@ -109,6 +114,7 @@ impl Action {
             Action::OpenUpdates => "open_updates",
             Action::OpenLibrary => "open_library",
             Action::RetrySync => "retry_sync",
+            Action::OpenExtensions => "open_extensions",
         }
     }
 
@@ -129,6 +135,8 @@ impl Kind {
             Kind::SyncFailed => "sync_failed",
             Kind::ImportProblems => "import_problems",
             Kind::FilesMissing => "files_missing",
+            Kind::ExtensionUpdates => "extension_updates",
+            Kind::FolderComics => "folder_comics",
         }
     }
 
@@ -139,10 +147,10 @@ impl Kind {
     pub fn category(self) -> Category {
         match self {
             Kind::ChaptersNew => Category::Chapters,
-            Kind::UpdateAvailable | Kind::UpdateInstalled | Kind::UpdateFailed => Category::Updates,
+            Kind::UpdateAvailable | Kind::UpdateInstalled | Kind::UpdateFailed | Kind::ExtensionUpdates => Category::Updates,
             Kind::DownloadCompleted | Kind::DownloadFailed => Category::Downloads,
             Kind::SyncFailed => Category::System,
-            Kind::ImportProblems | Kind::FilesMissing => Category::Library,
+            Kind::ImportProblems | Kind::FilesMissing | Kind::FolderComics => Category::Library,
         }
     }
 
@@ -154,7 +162,8 @@ impl Kind {
             Kind::DownloadCompleted => "notifications.downloadsCompleted",
             Kind::DownloadFailed => "notifications.downloadsFailed",
             Kind::SyncFailed => "notifications.sync",
-            Kind::ImportProblems | Kind::FilesMissing => "notifications.library",
+            Kind::ImportProblems | Kind::FilesMissing | Kind::FolderComics => "notifications.library",
+            Kind::ExtensionUpdates => "notifications.extensions",
         }
     }
 
@@ -179,6 +188,9 @@ impl Kind {
             Kind::ImportProblems => &[Action::OpenLibrary],
             Kind::FilesMissing if count == 1 => &[Action::OpenComic],
             Kind::FilesMissing => &[Action::OpenLibrary],
+            Kind::ExtensionUpdates => &[Action::OpenExtensions],
+            Kind::FolderComics if count == 1 => &[Action::OpenComic],
+            Kind::FolderComics => &[Action::OpenLibrary],
         }
     }
 
@@ -206,6 +218,10 @@ impl Kind {
             }
             Kind::FilesMissing if count <= 1 => ("Arquivo não encontrado".into(), format!("O arquivo de {first} foi movido ou excluído.")),
             Kind::FilesMissing => ("Arquivos não encontrados".into(), format!("{count} HQs estão com o arquivo ausente. Os detalhes de cada uma oferecem Localizar arquivo.")),
+            Kind::ExtensionUpdates if count <= 1 => ("Extensão com versão nova".into(), format!("{first} pode ser atualizada em Extensões.")),
+            Kind::ExtensionUpdates => (format!("{count} extensões com versão nova"), format!("{} Atualize em Extensões.", list_items(items, count))),
+            Kind::FolderComics if count <= 1 => ("HQ nova na biblioteca".into(), format!("{first} entrou pela pasta {subject}.")),
+            Kind::FolderComics => (format!("{count} HQs novas na biblioteca"), format!("{} Vieram das pastas monitoradas.", list_items(items, count))),
         }
     }
 }
@@ -481,6 +497,8 @@ pub fn changed(core: &Core, unread: i64) {
 pub const CHAPTERS_WINDOW_MS: i64 = 30 * 60 * 1000;
 pub const DOWNLOADS_WINDOW_MS: i64 = 30 * 60 * 1000;
 pub const SYNC_WINDOW_MS: i64 = 6 * 60 * 60 * 1000;
+/// Versões novas de extensões que chegam numa mesma semana somam no aviso ainda não lido.
+pub const EXTENSION_UPDATES_WINDOW_MS: i64 = 7 * DAY_MS;
 
 /// Capítulos recém-descobertos de uma obra acompanhada. A chave usa o identificador da fonte, que não
 /// muda entre sincronizações, então o mesmo capítulo nunca é anunciado duas vezes.
@@ -497,7 +515,8 @@ pub fn chapters_discovered(conn: &Connection, series_id: i64, chapter_ids: &[i64
     }
     let placeholders = vec!["?"; chapter_ids.len()].join(",");
     let mut statement = conn.prepare(&format!(
-        "SELECT id, remote_id, title FROM online_chapters WHERE series_id = ? AND id IN ({placeholders}) ORDER BY sort_order DESC, id"
+        "SELECT c.id, c.remote_id, c.title FROM online_chapters c WHERE c.series_id = ? AND c.id IN ({placeholders}) AND NOT {hidden} ORDER BY c.sort_order DESC, c.id",
+        hidden = crate::extensions::sources::HIDDEN_SQL
     ))?;
     let mut values: Vec<i64> = vec![series_id];
     values.extend_from_slice(chapter_ids);
@@ -718,6 +737,7 @@ pub enum Target {
     Updates,
     Library,
     RetrySync,
+    Extensions,
 }
 
 fn missing(message: &str) -> AppError {
@@ -776,6 +796,12 @@ pub fn resolve(conn: &Connection, id: i64, action: Option<Action>) -> AppResult<
         Action::OpenUpdates => Ok(Target::Updates),
         Action::OpenLibrary => Ok(Target::Library),
         Action::RetrySync => Ok(Target::RetrySync),
+        Action::OpenExtensions => {
+            if !online()? {
+                return Err(AppError::user("plugin_off", "Ative a leitura online em Plugins para ver as extensões."));
+            }
+            Ok(Target::Extensions)
+        }
     }
 }
 
@@ -1043,7 +1069,8 @@ mod tests {
         let mut conn = conn();
         let ch = |id: &str, order: u32| Chapter { id: id.into(), title: format!("Capítulo {id}"), number: Some(id.into()), published_at: None, order };
         let sync = |conn: &mut Connection, list: &[Chapter], now: i64| {
-            let fresh = sources::store_chapters(conn, 1, list).unwrap();
+            let list: Vec<sources::SourceChapter> = list.iter().cloned().map(sources::SourceChapter::from).collect();
+            let fresh = sources::store_chapters(conn, 1, &list).unwrap();
             chapters_discovered(conn, 1, &fresh).unwrap().and_then(|n| record(conn, &n, now).unwrap())
         };
         assert_eq!(sync(&mut conn, &[ch("1", 1), ch("2", 2)], 10), None, "a primeira sincronização é a referência");

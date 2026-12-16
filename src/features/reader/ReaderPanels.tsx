@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { EyeOff, Keyboard, RotateCcw, X } from "lucide-react";
+import { BookmarkCheck, EyeOff, Keyboard, RotateCcw, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { Kbd } from "../../components/Feedback";
-import { Segmented, Select, Switch } from "../../components/Form";
+import { Segmented, Select, Slider, Switch } from "../../components/Form";
 import { cn } from "../../components/cn";
-import { FIT_LABELS, MODE_LABELS } from "../../domain/reader";
-import type { ControlsBehavior, FitMode, ReaderMode, ReadingDirection, WheelBehavior } from "../../domain/settings";
+import { BACKGROUND_LABELS, FIT_LABELS, MODE_LABELS } from "../../domain/reader";
+import { MAX_DIM, type ClickZones, type ControlsBehavior, type FitMode, type ReaderBackground, type ReaderMode, type ReadingDirection, type WheelBehavior } from "../../domain/settings";
 import { SHORTCUT_ACTIONS, SHORTCUT_LABELS, formatKey, type ShortcutMap } from "../../domain/shortcuts";
 import { useSettings } from "../../app/settings-context";
 import type { PageSrc } from "../../services/urls";
@@ -65,6 +65,10 @@ export function SidePanel({ title, onClose, children, side = "right" }: { title:
 export function ReaderSettingsPanel({
   mode,
   onMode,
+  direction,
+  onDirection,
+  scope,
+  onMakeDefault,
   onFit,
   onClose,
   onResetProgress,
@@ -74,6 +78,12 @@ export function ReaderSettingsPanel({
 }: {
   mode: ReaderMode;
   onMode: (mode: ReaderMode) => void;
+  direction: ReadingDirection;
+  onDirection: (direction: ReadingDirection) => void;
+  /** Até onde valem modo e direção ("Só nesta HQ"). Sem isto, valem para todas as leituras. */
+  scope?: string;
+  /** Só quando o que está na tela é diferente do padrão. */
+  onMakeDefault?: () => void;
   /** Como os botões da barra: trocar o ajuste volta o zoom a 100%. */
   onFit: (fit: FitMode) => void;
   onClose: () => void;
@@ -95,14 +105,23 @@ export function ReaderSettingsPanel({
             </option>
           ))}
         </Select>
-        <Select
-          label="Direção de leitura"
-          value={settings["reader.direction"]}
-          onChange={(e) => void update("reader.direction", e.target.value as ReadingDirection)}
-        >
+        <Select label="Direção de leitura" value={direction} onChange={(e) => onDirection(e.target.value as ReadingDirection)}>
           <option value="ltr">Esquerda → direita</option>
           <option value="rtl">Direita → esquerda (mangá)</option>
         </Select>
+        {scope && (
+          <p className="-mt-3 text-xs text-muted">
+            {scope}
+            {onMakeDefault && (
+              <>
+                {" · "}
+                <button type="button" className="underline underline-offset-2 hover:text-fg" onClick={onMakeDefault}>
+                  Usar como padrão
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {mode !== "webtoon" && (
           <Segmented<FitMode>
             label="Ajuste da imagem"
@@ -130,6 +149,16 @@ export function ReaderSettingsPanel({
             { value: "scroll", label: "Só rola" },
           ]}
         />
+        <Segmented<ClickZones>
+          label="Clique nas laterais"
+          value={settings["reader.clickZones"]}
+          onChange={(v) => void update("reader.clickZones", v)}
+          size="sm"
+          options={[
+            { value: "off", label: "Desligado" },
+            { value: "sides", label: "Vira a página" },
+          ]}
+        />
         <Segmented<ControlsBehavior>
           label="Controles do leitor"
           value={settings["reader.controls"]}
@@ -140,6 +169,7 @@ export function ReaderSettingsPanel({
             { value: "always", label: "Sempre visíveis" },
           ]}
         />
+        <ImageSettings />
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">
           <Button size="sm" icon={Keyboard} onClick={onShowShortcuts}>
             Atalhos de teclado
@@ -168,11 +198,63 @@ export function ReaderSettingsPanel({
   );
 }
 
+/**
+ * Ajustes de imagem (M11): fundo, escurecer, tons de cinza e inverter. Só mudam a exibição das páginas do leitor;
+ * capas, miniaturas e a Leitura Guiada ficam como são.
+ */
+function ImageSettings() {
+  const { settings, update } = useSettings();
+  const dim = settings["reader.dim"];
+  const changed = settings["reader.background"] !== "theme" || dim > 0 || settings["reader.grayscale"] || settings["reader.invert"];
+  return (
+    <section aria-labelledby="reader-image" className="space-y-4 border-t border-border pt-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="reader-image" className="text-sm font-semibold">
+          Imagem
+        </h3>
+        {changed && (
+          <button
+            type="button"
+            className="text-xs text-muted underline underline-offset-2 hover:text-fg"
+            onClick={() => {
+              void update("reader.background", "theme");
+              void update("reader.dim", 0);
+              void update("reader.grayscale", false);
+              void update("reader.invert", false);
+            }}
+          >
+            Restaurar
+          </button>
+        )}
+      </div>
+      <Segmented<ReaderBackground>
+        label="Fundo"
+        value={settings["reader.background"]}
+        onChange={(v) => void update("reader.background", v)}
+        size="sm"
+        options={(["theme", "black", "white"] as ReaderBackground[]).map((value) => ({ value, label: BACKGROUND_LABELS[value] }))}
+      />
+      <Slider
+        label="Escurecer"
+        min={0}
+        max={MAX_DIM}
+        step={10}
+        value={dim}
+        valueText={dim === 0 ? "Não" : `${dim}%`}
+        onChange={(v) => void update("reader.dim", v)}
+      />
+      <Switch label="Tons de cinza" checked={settings["reader.grayscale"]} onChange={(v) => void update("reader.grayscale", v)} />
+      <Switch label="Inverter cores" description="Páginas brancas ficam escuras, para ler à noite." checked={settings["reader.invert"]} onChange={(v) => void update("reader.invert", v)} />
+    </section>
+  );
+}
+
 export function PageIndexPanel({
   pageSrc,
   count,
   current,
   isPdf,
+  marked = new Set<number>(),
   onSelect,
   onClose,
 }: {
@@ -180,6 +262,8 @@ export function PageIndexPanel({
   count: number;
   current: number[];
   isPdf: boolean;
+  /** Páginas com marcador (M15), contadas dentro do capítulo. */
+  marked?: ReadonlySet<number>;
   onSelect: (page: number) => void;
   onClose: () => void;
 }) {
@@ -225,9 +309,34 @@ export function PageIndexPanel({
           Ir
         </Button>
       </form>
+      {marked.size > 0 && (
+        <section aria-labelledby="index-bookmarks" className="mb-4">
+          <h3 id="index-bookmarks" className="mb-1.5 text-sm font-medium">
+            Marcadores
+          </h3>
+          <ul className="flex flex-wrap gap-1.5">
+            {[...marked]
+              .filter((p) => p < count)
+              .sort((a, b) => a - b)
+              .map((p) => (
+                <li key={p}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(p)}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-border px-2.5 text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <BookmarkCheck aria-hidden size={13} className="text-accent" />
+                    Página {p + 1}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
       <div ref={list} className="grid grid-cols-3 gap-2">
         {Array.from({ length: count }, (_, i) => {
           const active = current.includes(i);
+          const bookmarked = marked.has(i);
           return (
             <button
               key={i}
@@ -235,9 +344,9 @@ export function PageIndexPanel({
               data-index={i}
               onClick={() => onSelect(i)}
               aria-current={active ? "page" : undefined}
-              aria-label={`Ir para a página ${i + 1}`}
+              aria-label={`Ir para a página ${i + 1}${bookmarked ? " (marcada)" : ""}`}
               className={cn(
-                "flex flex-col items-center gap-1 rounded-md border p-1 text-xs",
+                "relative flex flex-col items-center gap-1 rounded-md border p-1 text-xs",
                 active ? "border-accent bg-accent-subtle text-accent-fg" : "border-border hover:bg-hover",
               )}
             >
@@ -249,6 +358,11 @@ export function PageIndexPanel({
                 )}
               </span>
               <span>{i + 1}</span>
+              {bookmarked && (
+                <span aria-hidden data-testid="index-bookmark" className="absolute top-1.5 right-1.5 rounded-sm bg-elevated/90 p-0.5 text-accent shadow-overlay">
+                  <BookmarkCheck size={14} />
+                </span>
+              )}
             </button>
           );
         })}

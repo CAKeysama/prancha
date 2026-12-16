@@ -1,7 +1,7 @@
 // Repositórios, extensões, fontes e downloads, como chegam do backend.
 
 import type { ReaderChapter } from "./reader";
-import type { ReaderMode } from "./settings";
+import type { ReaderMode, ReadingDirection } from "./settings";
 import type { ReadStatus } from "./types";
 
 /** Extensões do Mihon rodam no Suwayomi, fora do isolamento do Prancha. */
@@ -133,6 +133,39 @@ export interface InstalledExtension {
   availableVersion: string | null;
 }
 
+/** Extensão instalada com versão nova no próprio repositório. */
+export interface PendingUpdate {
+  id: string;
+  name: string;
+  version: string;
+  availableVersion: string;
+  /** O que a versão nova pede além da instalada. Com algo aqui, ela passa pela revisão, uma a uma. */
+  newPermissions: string[];
+}
+
+export interface UpdateAllReport {
+  updated: Array<{ id: string; name: string; version: string }>;
+  failed: Array<{ id: string; name: string; message: string }>;
+  needsReview: PendingUpdate[];
+}
+
+/** Rótulo acessível do item Extensões da navegação, com o contador de versões novas. */
+export function extensionsNavLabel(updates: number): string {
+  if (updates <= 0) return "Extensões";
+  return updates === 1 ? "Extensões, 1 atualização disponível" : `Extensões, ${updates} atualizações disponíveis`;
+}
+
+/** O que "Atualizar todas" diz ao terminar: um aviso para o que deu certo, outro para o que ficou. */
+export function updateAllSummary(report: UpdateAllReport): { success: string | null; failure: string | null; review: string | null } {
+  const n = report.updated.length;
+  const success = n === 0 ? null : n === 1 ? `${report.updated[0]!.name} foi atualizada` : `${n} extensões atualizadas`;
+  const f = report.failed.length;
+  const failure = f === 0 ? null : f === 1 ? `${report.failed[0]!.name}: ${report.failed[0]!.message}` : `${f} extensões não puderam ser atualizadas: ${report.failed.map((x) => x.name).join(", ")}. As versões atuais continuam funcionando.`;
+  const r = report.needsReview.length;
+  const review = r === 0 ? null : r === 1 ? `${report.needsReview[0]!.name} pede permissões novas. Revise em "Atualizar para ${report.needsReview[0]!.availableVersion}".` : `${r} extensões pedem permissões novas. Revise cada uma em "Atualizar para".`;
+  return { success, failure, review };
+}
+
 export interface SourceSummary {
   extensionId: string;
   extensionName: string;
@@ -195,6 +228,84 @@ export interface ChapterView {
   isNew: boolean;
   firstSeenAt: number | null;
   completedAt: number | null;
+  /** Grupo de tradução, quando a fonte informa. */
+  group: string | null;
+  /** De um grupo escondido nesta obra: fora da lista, das contagens e do próximo capítulo. */
+  hidden: boolean;
+}
+
+/** Grupo de tradução de uma obra. `name` vazio é "sem grupo". */
+export interface GroupView {
+  name: string;
+  chapters: number;
+  hidden: boolean;
+}
+
+/** A mesma obra já guardada de outro jeito (M24): outra fonte ou arquivos locais. */
+export type SimilarItem =
+  | { kind: "series"; id: number; title: string; sourceName: string | null; chaptersRead: number; chapterCount: number; byMal: boolean }
+  | { kind: "comics"; series: string; count: number; firstId: number };
+
+export interface SimilarReport {
+  /** A obra aberta já está na biblioteca. */
+  inLibrary: boolean;
+  items: SimilarItem[];
+}
+
+/** Uma linha do aviso de obra parecida. */
+export function similarLabel(item: SimilarItem): string {
+  if (item.kind === "comics") return `${item.series}, ${item.count === 1 ? "1 arquivo local" : `${item.count} arquivos locais`}`;
+  const where = item.sourceName ?? "fonte não instalada";
+  const progress = item.chapterCount > 0 ? `, ${item.chaptersRead} de ${item.chapterCount} ${item.chapterCount === 1 ? "capítulo lido" : "capítulos lidos"}` : "";
+  return `${item.title} em ${where}${progress}`;
+}
+
+export const NO_GROUP_LABEL = "Sem grupo";
+
+export const groupLabel = (name: string | null) => (name ? name : NO_GROUP_LABEL);
+
+/** Números de capítulo que entram na conta de lacunas: inteiros ou decimais (`12`, `12.5`). `Extra` não entra. */
+function chapterNumber(number: string | null): number | null {
+  if (!number || !/^\d+(\.\d+)?$/.test(number.trim())) return null;
+  return Math.floor(Number(number));
+}
+
+/** Uma lacuna maior que esta é mudança de numeração da fonte (volume, temporada), não capítulos faltando. */
+const MAX_GAP = 50;
+
+export interface MissingRange {
+  from: number;
+  to: number;
+}
+
+/**
+ * Capítulos que faltam entre os números que a lista tem. Decimais contam pela parte inteira (16.5 não abre buraco),
+ * nada antes do primeiro número conta, e saltos enormes são tratados como outra numeração.
+ */
+export function missingChapters(numbers: Array<string | null>): { count: number; ranges: MissingRange[] } {
+  const known = [...new Set(numbers.map(chapterNumber).filter((n): n is number => n !== null))].sort((a, b) => a - b);
+  const ranges: MissingRange[] = [];
+  for (let i = 1; i < known.length; i++) {
+    const gap = known[i]! - known[i - 1]! - 1;
+    if (gap > 0 && gap <= MAX_GAP) ranges.push({ from: known[i - 1]! + 1, to: known[i]! - 1 });
+  }
+  return { count: ranges.reduce((sum, r) => sum + r.to - r.from + 1, 0), ranges };
+}
+
+/** Capítulos faltando entre um capítulo e o próximo da leitura, ou nenhum. */
+export function missingBetween(number: string | null, next: string | null): MissingRange | null {
+  const a = chapterNumber(number);
+  const b = chapterNumber(next);
+  if (a === null || b === null) return null;
+  return missingChapters([number, next]).ranges[0] ?? null;
+}
+
+export const rangeLabel = ({ from, to }: MissingRange) => (from === to ? `${from}` : `${from}–${to}`);
+
+/** "Faltam 2 capítulos (13–14)". */
+export function missingLabel({ count, ranges }: { count: number; ranges: MissingRange[] }): string {
+  const shown = ranges.slice(0, 3).map(rangeLabel).join(", ") + (ranges.length > 3 ? "…" : "");
+  return `${count === 1 ? "Falta 1 capítulo" : `Faltam ${count} capítulos`} (${shown})`;
 }
 
 /**
@@ -245,9 +356,13 @@ export interface ChapterSession {
   start: { pageIndex: number; pageCount: number; scrollRatio: number; updatedAt: number };
   previousId: number | null;
   nextId: number | null;
+  /** Números deste capítulo e do próximo, para avisar de capítulos faltando entre os dois. */
+  number: string | null;
+  nextNumber: string | null;
   comicId: number | null;
   genres: string[];
   readerMode: ReaderMode | null;
+  readerDirection: ReadingDirection | null;
 }
 
 export interface SeriesResume {
@@ -268,6 +383,8 @@ export interface SeriesReading {
 
 export interface SeriesView extends SeriesCard, SeriesReading {
   chapters: ChapterView[];
+  /** Grupos de tradução, só quando a obra tem mais de um (ou algum escondido). */
+  groups: GroupView[];
   sourceError: string | null;
   /** A fonte pediu uma verificação anti-robô, que a pessoa pode passar no site. */
   sourceProtected: boolean;
@@ -361,8 +478,11 @@ export function sortedChapters(chapters: ChapterView[], sort: "asc" | "desc"): C
 /** Capítulos abertos em sequência, cada um começando onde o anterior termina. */
 export function chapterStream(sessions: ChapterSession[]): Array<ReaderChapter & { id: number }> {
   let first = 0;
-  return sessions.map((session) => {
-    const chapter = { id: session.id, title: session.title, first, count: session.pageCount, guidedComicId: session.comicId };
+  return sessions.map((session, i) => {
+    const previous = sessions[i - 1];
+    const missing = previous ? missingBetween(previous.number, session.number) : null;
+    const gap = missing ? missingLabel({ count: missing.to - missing.from + 1, ranges: [missing] }) : null;
+    const chapter = { id: session.id, title: session.title, first, count: session.pageCount, guidedComicId: session.comicId, gap, bookmark: { kind: "chapter" as const, id: session.id } };
     first += session.pageCount;
     return chapter;
   });

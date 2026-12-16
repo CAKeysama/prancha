@@ -3,6 +3,76 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.0] - 2026-12-16
+
+A maior atualização do Prancha até aqui: cópias de segurança, pastas monitoradas, marcadores, seleção múltipla, filtros e pesquisa por campo, ajustes de leitura, leitura online mais rápida e resistente, e passagem automática pela verificação anti-robô das fontes, com DNS sobre HTTPS.
+
+### Novidades
+
+- **Tela de falha**: se uma tela do app tiver um problema, só ela é trocada por um aviso com "Tentar de novo", "Voltar" e "Copiar relatório"; a barra lateral continua funcionando. No leitor, a falha tem tela própria e a posição de leitura até ali fica salva. Se o problema for no app inteiro, aparece a opção de recarregar.
+- **Relatório de diagnóstico**: em Configurações › Geral › Diagnóstico, "Copiar relatório" põe na área de transferência a versão do app e do sistema, contagens da biblioteca, as extensões instaladas e as últimas linhas do registro. Sem títulos, nomes de arquivos, caminhos, coleções nem e-mails. Você lê e decide onde colar.
+- **Aviso de fechamento inesperado**: se o Prancha fechou sem querer da última vez, um aviso discreto aparece na abertura seguinte, com o atalho para copiar o relatório.
+- **Backup em arquivo**: em Configurações › Armazenamento › Cópias de segurança, "Exportar backup…" gera um arquivo `.prancha-backup` com a biblioteca, o progresso, os estados de leitura, as coleções, a Leitura Guiada, as obras online, os repositórios e a lista de extensões. Arquivos de HQ e capítulos baixados não entram: guarde essas pastas à parte.
+- **Restaurar**: "Restaurar de arquivo…" (ou soltar o `.prancha-backup` na janela) confere o backup sem mexer em nada e mostra o que ele traz, inclusive as extensões que vão precisar ser instaladas de novo. Confirmado, o Prancha reinicia com os dados do backup, e os dados de antes ficam numa cópia automática. Backup de uma versão mais nova ou arquivo estragado é recusado sem alterar nada.
+- **Cópias automáticas**: uma por dia (ficam as quatro mais novas), uma antes de cada atualização que muda o banco de dados (ficam duas) e uma antes de cada restauração. Todas aparecem na mesma tela, com "Restaurar".
+- **Novas tentativas automáticas**: quando uma página falha por rede instável, demora ou erro passageiro do site (como 429 e 5xx), o Prancha pede de novo até três vezes, esperando 2, 4 e 8 segundos (ou o tempo que o site pedir, até um minuto). O intervalo entre pedidos de cada fonte continua valendo. Página inexistente ou arquivo que não é imagem falham na hora, sem espera.
+- **Páginas guardadas na falha**: se o capítulo falhar mesmo assim, as páginas já baixadas ficam guardadas, também depois de fechar e abrir o app, e "Tentar de novo" continua da primeira que faltou. A tela Downloads mostra quantas páginas já estão salvas. "Limpar histórico" apaga essas páginas.
+- **Espaço em disco**: antes de começar um capítulo e antes de montar o arquivo, o Prancha confere se há espaço livre na unidade dos downloads e, se não houver, avisa em vez de deixar um arquivo pela metade.
+- **Páginas AVIF**: capítulos online com páginas em AVIF abrem no leitor e, baixados, viram um CBZ na biblioteca que abre sem internet. Antes, essas páginas eram recusadas como "não é uma imagem".
+- **Modo e direção por HQ**: trocar o modo de página ou a direção de leitura no leitor (inclusive pelo atalho D) agora vale só para a HQ aberta, e ela abre assim da próxima vez. Nas obras das fontes, a direção passa a ser guardada por obra, como o modo já era. As outras HQs continuam com o padrão das configurações.
+- **Usar como padrão**: no painel de configurações do leitor, ao lado de "Só nesta HQ", leva o modo e a direção que estão na tela para todas as leituras, sem mexer no que cada HQ já tem.
+- **Mangá pelo ComicInfo**: um CBZ cujo `ComicInfo.xml` diz `Manga=YesAndRightToLeft` já abre da direita para a esquerda ao ser adicionado. Uma escolha sua vale mais.
+- **Detalhes da HQ**: quando a HQ tem modo ou direção próprios, os detalhes mostram, por exemplo, "Leitura: Da direita para a esquerda, página dupla", com "Voltar ao padrão".
+- **Clique nas laterais**: em Configurações › Leitura ou no painel do leitor, a opção "Clique nas laterais" faz o clique na esquerda ou na direita da página virar a página, no sentido da direção de leitura (na rolagem contínua, rola uma tela). O centro mostra ou esconde os controles. Ao ligar, as três áreas aparecem desenhadas por um instante. Vem desligada, para nada mudar para quem já lê pelo teclado ou pelos botões.
+- **Duplo clique para aproximar**: com a opção ligada, em página única ou dupla, o duplo clique no centro aproxima a 200% no ponto clicado; outro duplo clique volta ao ajuste.
+- **Arrastar com zoom**: quando a página passa do tamanho da janela, arrastar com o botão esquerdo do mouse move a página, com a mão aberta no cursor. Vale mesmo com a opção desligada, e soltar depois de arrastar nunca vira a página.
+- **Aviso de versões novas**: quando extensões instaladas ganham versão nova no repositório de onde vieram, a central de notificações mostra um aviso só, com os nomes ("3 extensões com versão nova"), que abre Extensões. Cada versão é anunciada uma vez. Dá para desligar em Configurações › Notificações › Versões novas das extensões.
+- **Contador em Extensões**: o item Extensões da barra lateral mostra quantas podem ser atualizadas.
+- **Atualizar todas**: na aba Instaladas, um botão atualiza de uma vez as extensões com versão nova. Cada uma passa pelas mesmas conferências de sempre (assinatura e SHA-256), e uma que falhar não atrapalha as outras nem perde a versão que funcionava.
+- **Filtros de três estados**: em Filtrar, cada estado de leitura e tipo de arquivo alterna entre ignorar, mostrar só esses (✓) e esconder (⊘). Dá para pedir "tudo menos os concluídos" ou "sem PDF". Favoritos ganham "Só favoritos" e "Sem favoritos". Os filtros que escondem aparecem como "Exceto …" abaixo da pesquisa.
+- **Pesquisa por campo**: `autor:kenji`, `serie:`, `editora:`, `tag:"slice of life"` e `estado:lendo` procuram só naquele campo; `-palavra` ou `-tag:terror` escondem. Frases entre aspas são procuradas inteiras. Um campo que não existe vira texto comum (`re:zero` continua achando Re:Zero).
+- **Páginas lidas online ficam no disco por 24 horas**: reabrir um capítulo ou voltar páginas não busca nada de novo na fonte, e baixar um capítulo que você acabou de ler copia as páginas que já estão no computador. Se a fonte sair do ar, uma página lida há mais tempo ainda abre.
+- **Páginas lidas online em Armazenamento**: Configurações › Armazenamento mostra quanto o cache ocupa (até 1 GB; os capítulos mais antigos saem primeiro) e tem "Limpar páginas online". Capítulos baixados e o progresso não mudam.
+- **Pastas monitoradas**: em Configurações › Biblioteca, adicione as pastas onde ficam suas HQs. O Prancha procura nelas ao abrir e, com o app aberto, os arquivos que chegam entram sozinhos, só depois de terminarem de ser copiados. Um aviso na central junta as HQs novas.
+- **HQ movida continua com o progresso**: mover ou renomear um arquivo dentro das pastas monitoradas mantém a página, os favoritos e as coleções. Um arquivo apagado fica como ausente.
+- **Pasta de rede ou disco externo desconectado**: as HQs dessa pasta não são marcadas como ausentes; quando a pasta volta, ela é procurada de novo.
+- **OneDrive**: arquivos que estão só na nuvem não são baixados à força. A pasta mostra quantos são, e eles entram quando ficam no computador.
+- **Grupos de tradução**: nas obras do Mihon em que o mesmo capítulo vem de vários grupos, cada capítulo mostra o grupo, e a linha "Grupos" na página da obra esconde os que você não quer. Os capítulos escondidos saem da lista, das contagens, do "Continuar", das novidades e do próximo capítulo no leitor. Nada é apagado: o progresso volta junto quando você mostra o grupo de novo.
+- **Capítulos faltando**: a página da obra avisa "Faltam 2 capítulos (13–14)" quando a numeração pula, e o leitor diz o mesmo no começo do capítulo seguinte. Capítulos como o 16.5 não contam como falta.
+- **Obra parecida**: ao abrir uma obra online, um aviso mostra se ela já está guardada por outra fonte (mesmo título, sem contar maiúsculas, acentos e pontuação, ou o mesmo vínculo no MyAnimeList) ou como HQs locais da mesma série, com o progresso de cada uma e um link para abri-la. O aviso só informa: guardar, ler e baixar continuam iguais, e o X o dispensa.
+- **Seleção múltipla na biblioteca**: Ctrl+clique seleciona um item sem abrir, Shift+clique seleciona um intervalo, Ctrl+A seleciona tudo o que está à vista e Esc limpa. Cada cartão também tem uma caixa de seleção, que aparece ao passar o mouse.
+- **Ações em lote**: com itens selecionados, uma barra permite favoritar, marcar como concluída ou não lida, adicionar a uma coleção, baixar os capítulos das obras online e remover da biblioteca, com confirmação. Se algum item não puder ser alterado, nada muda. Remover tira do catálogo e mantém os arquivos no computador, e marcar como lida em lote não atualiza o MyAnimeList.
+- **Novidades em Notificações**: o filtro "Capítulos novos" da central mostra os capítulos que chegaram nas obras da biblioteca, agrupados por dia ("Hoje", "Ontem", …). Cada linha tem Ler, marcar como lido e baixar. "Não lidos" deixa só o que falta ler, e o capítulo marcado como lido sai da lista. As teclas J e K andam pela lista. Os avisos de capítulos novos continuam em "Todas as categorias", e marcar como lido aqui não atualiza o MyAnimeList.
+- **Ajustes de imagem no leitor**: em Configurações de leitura › Imagem, escolha o fundo (do tema, preto ou branco), escureça as páginas até 80%, use tons de cinza ou inverta as cores. Os ajustes valem para todas as leituras e só mudam a exibição: o arquivo, as capas, as miniaturas do índice e a Leitura Guiada ficam como são. "Restaurar" volta ao normal.
+- **Marcadores de página**: no leitor, a tecla B (ou o botão na barra de cima) marca ou desmarca a página. O índice de páginas mostra as marcadas e leva direto a elas, e os detalhes da HQ e a página da obra listam os marcadores, que abrem a leitura naquela página. O marcador de um capítulo continua lá depois de baixá-lo ou de apagar o arquivo baixado, e o de uma HQ continua depois de religar o arquivo movido. Marcar não muda o progresso nem o estado de leitura.
+- **Passagem automática da verificação anti-robô**: quando o site de uma fonte do Mihon pede a verificação do Cloudflare, o Prancha abre o site no navegador do sistema, numa janela fora da tela, e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece "Verificar no site", como antes. A opção fica em Plugins › Acesso aos sites e vem ligada.
+- **DNS sobre HTTPS para as fontes**: em Plugins › Acesso aos sites, escolha AdGuard, Cloudflare ou Google em "DNS dos sites das fontes". Os nomes dos sites passam a ser resolvidos por HTTPS, nas extensões, nas fontes do Mihon e nas janelas de verificação do site, e a sua operadora não consegue bloquear ou desviar esses endereços pelo DNS dela. Se o provedor não responder, o Prancha usa o DNS do sistema. O padrão continua o DNS do sistema.
+
+### Melhorias
+
+- **Registro de falhas no computador**: avisos e erros do app, da interface e das páginas que não carregaram ficam em `logs/prancha.log`, na pasta de dados, em até cinco arquivos de 2 MB. Antes de gravar, caminhos da pasta pessoal, endereços completos, tokens e e-mails são tirados. Em Configurações › Geral › Diagnóstico ficam o botão "Abrir pasta de registros" e a opção "Registro detalhado", que grava mais detalhes a partir da próxima abertura.
+- **Filtros lembrados**: os filtros de cada lista (biblioteca, Continuar lendo, Recentes, Favoritos e cada coleção) e a ordenação das listas que não usam a da biblioteca ficam salvos e voltam ao reabrir o app. O texto da pesquisa continua só enquanto o app está aberto.
+- **Tipo de arquivo**: virou chips, então dá para escolher mais de um tipo de uma vez.
+- **A página na tela passa na frente**: nos capítulos online, a página aberta e as seguintes são buscadas antes das outras. Ao pular da página 3 para a 40, as páginas perto da 3 que ainda esperavam a vez desistem, e a 40 não fica atrás delas.
+- **Mais páginas prontas à frente**: o leitor de capítulos online deixa 4 páginas à frente carregando, em vez de 2, sem atrasar a página na tela.
+- **Página que falhou uma vez**: quando uma imagem não aparece mas o app consegue entregá-la logo depois, ela é pedida de novo sozinha antes de mostrar "Página indisponível".
+
+### Observações
+
+- O registro e o relatório são só locais e independentes da telemetria: continuam desligada a telemetria ou não, e nada deles sai do computador. Detalhes em `docs/PRIVACIDADE.md`.
+- O repositório ganha a auditoria comparativa com o Mihon e o plano de evolução do Prancha (`docs/audits/` e `docs/roadmap/`). Esta é a primeira entrega do plano.
+- O backup em arquivo não leva o acesso ao MyAnimeList (é preciso conectar de novo), a telemetria (o convite aparece de novo no outro computador), o registro de diagnóstico nem os dados guardados pelas extensões. Ele tem os títulos e os caminhos das suas HQs: guarde-o como guardaria a pasta de dados. Detalhes em `docs/PRIVACIDADE.md`.
+- Se não houver espaço no disco para a cópia antes de uma atualização do banco, o Prancha não atualiza o banco e avisa ao abrir, em vez de seguir sem cópia.
+- Depois de restaurar, as capas são recriadas, e HQs cujo arquivo está em outro lugar aparecem como ausentes e podem ser localizadas de novo.
+- Uma página com problema pode ocupar a fonte dela por até cerca de 15 segundos antes de o capítulo falhar; downloads de outras fontes continuam enquanto isso.
+- O Prancha confere uma página AVIF pelas dimensões que o próprio arquivo declara; arquivo cortado ou sem essas informações é recusado como imagem inválida.
+- Capítulos baixados com páginas AVIF aparecem na biblioteca com a capa substituta, e leitores externos antigos podem não abrir esses CBZ.
+- Antes, trocar o modo dentro de uma HQ mudava o padrão de todas. Para mudar o padrão, use "Usar como padrão" no leitor ou Configurações › Leitura.
+- HQs que já estavam na biblioteca começam sem escolha própria e seguem o padrão.
+- Na Leitura Guiada, no editor de regiões e com um painel do leitor aberto, o clique na página não faz nada disso. Os botões laterais e os atalhos de teclado continuam como estavam.
+- Uma versão que pede permissões novas (outro site, acesso à internet ou guardar dados) não entra em "Atualizar todas": ela continua com o botão "Atualizar para", que mostra o que mudou antes de confirmar.
+- Com a leitura online ligada e alguma extensão instalada, o Prancha consulta na abertura os repositórios que não foram consultados no último dia. Antes, isso só acontecia ao sincronizar na tela Repositórios.
+
 ## [0.13.0] - 2026-11-29
 
 Os capítulos novos chegam sozinhos: ao abrir o Prancha, as obras online da biblioteca são verificadas em segundo plano.

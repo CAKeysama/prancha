@@ -6,6 +6,9 @@ import { Logo } from "../components/Logo";
 import { Tooltip } from "../components/Tooltip";
 import { NotificationBell } from "../features/notifications/NotificationBell";
 import { UpdateIndicator } from "../features/updates/UpdateIndicator";
+import { useExtensionUpdates } from "../features/online/useExtensionUpdates";
+import { badgeLabel } from "../domain/notifications";
+import { extensionsNavLabel } from "../domain/online";
 import { APP_NAME } from "./config";
 import { useNav, type Route } from "./navigation";
 import { useSettings } from "./settings-context";
@@ -39,14 +42,18 @@ export function Sidebar({ current }: { current: Route["name"] }) {
   const nav = useNav();
   const { settings } = useSettings();
   const narrow = useNarrow();
+  const extensionUpdates = useExtensionUpdates(settings["plugins.online"]);
   const item = (r: Route, label: string, Icon: LucideIcon) => {
     const selected = current === r.name;
+    // Versões novas das extensões: um número ao lado do item, e o nome acessível diz o que ele conta.
+    const count = r.name === "extensions" ? badgeLabel(extensionUpdates) : null;
+    const accessible = r.name === "extensions" && count ? extensionsNavLabel(extensionUpdates) : narrow ? label : undefined;
     const button = (
       <button
         type="button"
         onClick={() => nav.navigate(r)}
         aria-current={selected ? "page" : undefined}
-        aria-label={narrow ? label : undefined}
+        aria-label={accessible}
         className={cn(
           "relative flex h-9 w-full items-center gap-3 rounded-md px-3 text-left text-base transition-colors",
           selected ? "bg-elevated font-semibold text-fg" : "text-muted hover:bg-hover hover:text-fg",
@@ -56,7 +63,19 @@ export function Sidebar({ current }: { current: Route["name"] }) {
         {/* Barra lateral de seleção: o estado não depende só da cor. */}
         <span className={cn("absolute top-1.5 bottom-1.5 -left-2 w-1 rounded-full", selected ? "bg-accent" : "bg-transparent")} aria-hidden />
         <Icon size={18} aria-hidden className={selected ? "text-fg" : undefined} />
-        {!narrow && <span className="truncate">{label}</span>}
+        {!narrow && <span className="min-w-0 flex-1 truncate">{label}</span>}
+        {count && (
+          <span
+            aria-hidden
+            data-testid="extensions-badge"
+            className={cn(
+              "inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-emphasis px-1 text-[10px] leading-none font-semibold text-on-emphasis tabular-nums",
+              narrow && "absolute top-0.5 right-1.5 border border-surface",
+            )}
+          >
+            {count}
+          </span>
+        )}
       </button>
     );
     return narrow ? (

@@ -60,6 +60,8 @@ Exige `capabilities.storage`. Sem ela, `storage-get` não retorna nada e `storag
 | `chapter` | `id`, `title`, `number?`, `published-at?` (ms UTC), `order` (quanto menor, mais cedo na obra) |
 | `page` | `index` (a partir de 0), `url`, `headers` |
 
+O `chapter` da versão 1 não tem grupo de tradução. Acrescentar um campo a um `record` não é compatível no modelo de componentes (uma extensão já compilada deixaria de carregar), então o grupo fica para uma versão nova da API. Hoje o Prancha mostra e filtra grupos só nas obras que vêm pela ponte do Mihon, que informa o grupo de cada capítulo.
+
 O que a fonte não souber vai como `none`. O Prancha não inventa valor e deixa o campo fora da tela.
 
 `min-interval-ms` é o menor intervalo entre requisições de página que a fonte aceita. O gerenciador de downloads respeita esse valor até 60 segundos, com um capítulo por vez em cada fonte.

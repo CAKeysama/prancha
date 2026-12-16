@@ -21,9 +21,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::doh::Provider;
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use super::signing::sha256_hex;
+use super::sources::SourceChapter;
 use crate::core::Core;
 use crate::error::{AppError, AppResult};
 
@@ -52,6 +54,10 @@ const MAX_MESSAGE_CHARS: usize = 300;
 pub struct Suwayomi {
     installing: Mutex<()>,
     server: Mutex<Option<Server>>,
+    /// Endereço local que passa pela verificação anti-robô (ver solver.rs). Sem ele (testes), o servidor não pede.
+    pub solver_url: std::sync::OnceLock<String>,
+    /// Porta do túnel do DNS sobre HTTPS (dns_proxy.rs), aberto no primeiro início com a opção ligada.
+    dns_proxy: std::sync::OnceLock<Option<u16>>,
 }
 
 struct Server {
@@ -255,9 +261,12 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
         .arg(setting("webUIEnabled", "false"))
         .arg(setting("initialOpenInBrowserEnabled", "false"))
         .arg(setting("systemTrayEnabled", "false"))
-        // Sem navegador embutido nem serviço para passar por verificações anti-robô: fontes que dependem disso falham com um erro.
+        // Sem o navegador embutido do servidor. A verificação anti-robô passa pelo Prancha, que atende no protocolo do
+        // FlareSolverr e abre o site no navegador do sistema (solver.rs). Sem esse endereço, as fontes que dependem disso falham com um erro.
         .arg(setting("kcefEnabled", "false"))
-        .arg(setting("flareSolverrEnabled", "false"))
+        .args(solver_settings(core.suwayomi.solver_url.get().map(String::as_str)).iter().map(|(name, value)| setting(name, value)))
+        // Com o DNS sobre HTTPS ligado, as conexões HTTPS do servidor passam pelo túnel local, que resolve os nomes (dns_proxy.rs).
+        .args(proxy_settings(dns_tunnel_port(core)))
         .args(["-jar", JAR])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -283,6 +292,43 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
             return Err(failed("component_start", "O componente destas extensões não iniciou. Tente de novo."));
         }
         std::thread::sleep(START_STEP);
+    }
+}
+
+/// Configurações do servidor para pedir a passagem da verificação ao Prancha.
+fn solver_settings(url: Option<&str>) -> Vec<(&'static str, String)> {
+    match url {
+        Some(url) => vec![
+            ("flareSolverrEnabled", "true".into()),
+            ("flareSolverrUrl", url.to_string()),
+            ("flareSolverrTimeout", super::solver::SERVER_TIMEOUT_SECS.to_string()),
+            ("flareSolverrSessionName", "prancha".into()),
+            ("flareSolverrAsResponseFallback", "false".into()),
+        ],
+        None => vec![("flareSolverrEnabled", "false".into())],
+    }
+}
+
+/// A porta do túnel, se o DNS sobre HTTPS estiver ligado. Se o túnel não abrir, segue o DNS do sistema.
+/// Serve ao servidor das fontes e às janelas de verificação do site.
+pub fn dns_tunnel_port(core: &Core) -> Option<u16> {
+    if core.net.doh().provider() == Provider::System {
+        return None;
+    }
+    *core.suwayomi.dns_proxy.get_or_init(|| match super::dns_proxy::serve(core.net.doh().clone()) {
+        Ok(port) => Some(port),
+        Err(e) => {
+            log::warn!("túnel do DNS sobre HTTPS não abriu: {e}");
+            None
+        }
+    })
+}
+
+/// Propriedades do Java que mandam as conexões HTTPS ao túnel. As locais (o próprio Prancha) ficam fora por padrão.
+fn proxy_settings(port: Option<u16>) -> Vec<String> {
+    match port {
+        Some(port) => vec!["-Dhttps.proxyHost=127.0.0.1".into(), format!("-Dhttps.proxyPort={port}")],
+        None => Vec::new(),
     }
 }
 
@@ -359,9 +405,9 @@ fn read_reply<T: DeserializeOwned>(body: &[u8], field: &str) -> AppResult<T> {
 
 /// O erro vem do site da fonte, passando pelo servidor, com a pilha do Java junto. Para a pessoa, só a frase interessa.
 fn source_error(message: &str) -> AppError {
-    // O servidor só fala nisso quando o site pediu a verificação, e o resolvedor automático dele fica desligado de propósito.
+    // O servidor só fala nisso quando o site pediu a verificação e ela não passou sozinha (solver.rs).
     if message.to_lowercase().contains("cloudflare") {
-        return failed("source_protected", "Este site pede uma verificação anti-robô, que só você pode passar.".to_string());
+        return failed("source_protected", "Este site pede uma verificação anti-robô que não passou sozinha. Faça a verificação no site.".to_string());
     }
     let line = message.lines().next().unwrap_or(message);
     let line = line.split_once(" java.").map_or(line, |(sentence, _)| sentence);
@@ -569,6 +615,8 @@ struct ChapterRow {
     chapter_number: f64,
     source_order: i64,
     upload_date: String,
+    #[serde(default)]
+    scanlator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -598,15 +646,17 @@ fn to_details(manga: MangaDetails) -> ComicDetails {
     ComicDetails { rating: None, id: manga.id.to_string(), title: manga.title, synopsis: manga.description, cover_url: manga.thumbnail_url, authors, genres: manga.genre, status, language: None }
 }
 
-fn to_chapter(chapter: ChapterRow) -> Chapter {
-    Chapter {
+fn to_chapter(chapter: ChapterRow) -> SourceChapter {
+    let group = chapter.scanlator.filter(|name| !name.trim().is_empty());
+    let chapter = Chapter {
         id: chapter.id.to_string(),
         title: chapter.name,
         // O servidor usa -1 quando a fonte não numera, e 0 quando não informa a data.
         number: (chapter.chapter_number >= 0.0).then(|| chapter.chapter_number.to_string()),
         published_at: chapter.upload_date.parse::<i64>().ok().filter(|date| *date > 0),
         order: chapter.source_order.max(0) as u32,
-    }
+    };
+    SourceChapter { chapter, group }
 }
 
 fn to_pages(paths: Vec<String>) -> Vec<Page> {
@@ -645,8 +695,8 @@ pub fn details(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResu
     Ok(to_details(reply.manga))
 }
 
-pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Chapter>> {
-    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate}}}", json!({ "i": number(remote_id)? }), cancel)?;
+pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<SourceChapter>> {
+    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate scanlator}}}", json!({ "i": number(remote_id)? }), cancel)?;
     Ok(reply.chapters.into_iter().map(to_chapter).collect())
 }
 
@@ -702,8 +752,11 @@ mod tests {
         assert!(page.has_more);
         assert_eq!((page.results[0].id.as_str(), page.results[0].cover_url.as_deref()), ("1", Some("/api/v1/manga/1/thumbnail")));
 
-        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0"},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1"}]}}}"#, "fetchChapters").unwrap();
-        let chapters: Vec<Chapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000","scanlator":"Grupo A"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0","scanlator":" "},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1","scanlator":null}]}}}"#, "fetchChapters").unwrap();
+        let chapters: Vec<SourceChapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        // O grupo vem da fonte; em branco ou ausente é "sem grupo".
+        assert_eq!(chapters.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), vec![Some("Grupo A"), None, None]);
+        let chapters: Vec<Chapter> = chapters.into_iter().map(|c| c.chapter).collect();
         assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at, chapters[0].order), ("7", Some("1"), Some(1_620_684_028_000), 1));
         assert_eq!((chapters[1].number.as_deref(), chapters[1].published_at), (None, None));
         assert_eq!(chapters[2].number.as_deref(), Some("2.5"));
@@ -757,6 +810,20 @@ mod tests {
         ] {
             assert_eq!(source_error(message).to_string(), "A fonte respondeu com erro: HTTP error 503", "{message}");
         }
+    }
+
+    #[test]
+    fn the_server_asks_prancha_to_pass_the_check_only_when_it_listens() {
+        assert_eq!(solver_settings(None), vec![("flareSolverrEnabled", "false".to_string())]);
+        let on = solver_settings(Some("http://127.0.0.1:5000/abc"));
+        assert!(on.contains(&("flareSolverrEnabled", "true".into())));
+        assert!(on.contains(&("flareSolverrUrl", "http://127.0.0.1:5000/abc".into())));
+    }
+
+    #[test]
+    fn https_goes_through_the_dns_tunnel_only_when_it_is_open() {
+        assert!(proxy_settings(None).is_empty());
+        assert_eq!(proxy_settings(Some(5300)), vec!["-Dhttps.proxyHost=127.0.0.1".to_string(), "-Dhttps.proxyPort=5300".to_string()]);
     }
 
     #[test]

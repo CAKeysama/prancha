@@ -4,7 +4,12 @@ import { invoke, type Channel } from "@tauri-apps/api/core";
 import type {
   AppErrorInfo,
   AppInfo,
+  BackupCopy,
+  BackupPreview,
+  BackupSource,
   CollectionInfo,
+  DiagnosticsStatus,
+  RestoreOutcome,
   ComicDetails,
   ComicSummary,
   HomeData,
@@ -12,9 +17,13 @@ import type {
   MetadataPatch,
   ReadStatus,
   ReaderSession,
+  LibraryFolder,
   StorageInfo,
 } from "../domain/types";
 import type { GuidedPage, GuidedRegion } from "../domain/guided";
+import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/library-selection";
+import type { FeedPage, FeedState } from "../domain/chapter-feed";
+import type { Bookmark, BookmarkTarget, SeriesBookmark } from "../domain/bookmarks";
 import type {
   BrowsePage,
   ChapterSession,
@@ -23,6 +32,8 @@ import type {
   ComicOrigin,
   DownloadView,
   InstalledExtension,
+  PendingUpdate,
+  UpdateAllReport,
   RepositoryInfo,
   RepositoryPreview,
   LibrarySeries,
@@ -30,9 +41,10 @@ import type {
   SeriesCard,
   ChapterReadInfo,
   SeriesView,
+  SimilarReport,
   SourceSummary,
 } from "../domain/online";
-import type { ReaderMode } from "../domain/settings";
+import type { ReaderMode, ReadingDirection } from "../domain/settings";
 import type { UpdateProgress, UpdatesHistory, UpdatesSnapshot } from "../domain/updates";
 import type { TelemetryStatus } from "../domain/telemetry";
 import type { MalCandidate, MalSeriesStatus, MalStatus } from "../domain/mal";
@@ -94,6 +106,21 @@ export const api = {
   revealComic: (id: number) => call<void>("reveal_comic", { id }),
   openDataDir: () => call<void>("open_data_dir"),
 
+  diagnosticsLog: (level: "error" | "warn" | "info", scope: string, message: string, detail?: string) =>
+    call<void>("diagnostics_log", { level, scope, message, detail: detail ?? null }),
+  diagnosticsStatus: () => call<DiagnosticsStatus>("diagnostics_status"),
+  diagnosticsReport: () => call<string>("diagnostics_report"),
+  diagnosticsOpenLogs: () => call<void>("diagnostics_open_logs"),
+
+  backupList: () => call<BackupCopy[]>("backup_list"),
+  /** `null` quando a pessoa cancela o diálogo de salvar. */
+  backupExport: () => call<string | null>("backup_export"),
+  backupPick: () => call<string | null>("backup_pick"),
+  backupInspect: (source: BackupSource) => call<BackupPreview>("backup_inspect", { source }),
+  /** Prepara a troca e reinicia o app. */
+  backupRestore: (source: BackupSource) => call<void>("backup_restore", { source }),
+  backupStatus: () => call<RestoreOutcome | null>("backup_status"),
+
   pickImportPaths: (mode: "files" | "folder") => call<string[] | null>("pick_import_paths", { mode }),
   startImport: (paths: string[]) => call<number>("start_import", { paths }),
   cancelImport: (jobId: number) => call<boolean>("cancel_import", { jobId }),
@@ -122,14 +149,21 @@ export const api = {
     call<void>("set_comic_collections", { comicId, collectionIds }),
   addToCollection: (collectionId: number, comicIds: number[]) =>
     call<void>("add_to_collection", { collectionId, comicIds }),
+  /** A mesma ação para várias HQs e obras (M26). Tudo ou nada. */
+  libraryBatch: (selection: BatchSelection, action: BatchAction) => call<BatchOutcome>("library_batch", { selection, action }),
   removeFromCollection: (collectionId: number, comicId: number) =>
     call<void>("remove_from_collection", { collectionId, comicId }),
 
   storageInfo: () => call<StorageInfo>("storage_info"),
   clearCoverCache: () => call<number>("clear_cover_cache"),
   clearPageCache: () => call<number>("clear_page_cache"),
+  clearOnlineCache: () => call<number>("clear_online_cache"),
   regenerateCovers: () => call<void>("regenerate_covers"),
   verifyLibrary: () => call<{ missing: number; restored: number }>("verify_library"),
+  libraryFolders: () => call<LibraryFolder[]>("library_folders_list"),
+  libraryFolderAdd: (path: string) => call<LibraryFolder[]>("library_folder_add", { path }),
+  libraryFolderRemove: (id: number) => call<LibraryFolder[]>("library_folder_remove", { id }),
+  libraryFolderRescan: (id: number) => call<void>("library_folder_rescan", { id }),
 
   updatesSnapshot: () => call<UpdatesSnapshot>("updates_snapshot"),
   updatesCheck: () => call<UpdatesSnapshot>("updates_check"),
@@ -159,6 +193,8 @@ export const api = {
   extensions: () => call<InstalledExtension[]>("extensions_list"),
   extensionInstall: (repositoryId: string, extensionId: string) => call<InstalledExtension>("extension_install", { repositoryId, extensionId }),
   extensionUpdate: (id: string) => call<InstalledExtension>("extension_update", { id }),
+  extensionUpdates: () => call<PendingUpdate[]>("extension_updates"),
+  extensionsUpdateAll: () => call<UpdateAllReport>("extensions_update_all"),
   extensionRemove: (id: string) => call<void>("extension_remove", { id }),
   extensionSetEnabled: (id: string, enabled: boolean) => call<InstalledExtension>("extension_set_enabled", { id, enabled }),
 
@@ -175,8 +211,21 @@ export const api = {
   seriesOpen: (requestId: string, id: number) => call<SeriesView>("series_open", { requestId, id }),
   seriesSetFollowing: (id: number, following: boolean) => call<SeriesCard>("series_set_following", { id, following }),
   seriesSetChapterSort: (id: number, sort: "asc" | "desc") => call<SeriesCard>("series_set_chapter_sort", { id, sort }),
+  /** A mesma obra já guardada por outra fonte ou como arquivos (M24). Só informa: nada é bloqueado. */
+  seriesSimilar: (id: number) => call<SimilarReport>("series_similar", { id }),
+  seriesBookmarks: (id: number) => call<SeriesBookmark[]>("series_bookmarks", { id }),
+  bookmarksList: (target: BookmarkTarget) => call<Bookmark[]>("bookmarks_list", { target }),
+  bookmarkToggle: (target: BookmarkTarget, pageIndex: number) => call<boolean>("bookmark_toggle", { target, pageIndex }),
+  bookmarkRemove: (id: number) => call<void>("bookmark_remove", { id }),
+  seriesSetHiddenGroups: (id: number, hidden: string[]) => call<SeriesView>("series_set_hidden_groups", { id, hidden }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),
+  seriesSetReaderDirection: (id: number, direction: ReadingDirection) => call<void>("series_set_reader_direction", { id, direction }),
+  /** `null` volta ao padrão das configurações. */
+  comicSetReaderMode: (id: number, mode: ReaderMode | null) => call<void>("comic_set_reader_mode", { id, mode }),
+  comicSetReaderDirection: (id: number, direction: ReadingDirection | null) => call<void>("comic_set_reader_direction", { id, direction }),
   chapterOpen: (requestId: string, id: number) => call<ChapterSession>("chapter_open", { requestId, id }),
+  /** A página na tela de um capítulo online passa na frente na fila da fonte. */
+  chapterFocus: (id: number, index: number) => call<void>("chapter_focus", { id, index }),
   chapterSaveProgress: (id: number, pageIndex: number, pageCount: number, scrollRatio: number) => call<void>("chapter_save_progress", { id, pageIndex, pageCount, scrollRatio }),
   chapterResetProgress: (id: number) => call<void>("chapter_reset_progress", { id }),
   chapterAcknowledge: (id: number) => call<ChapterReadInfo>("chapter_acknowledge", { id }),
@@ -184,6 +233,8 @@ export const api = {
   chapterReadingTouch: (id: number) => call<boolean>("chapter_reading_touch", { id }),
   chapterReadingEnd: (id: number) => call<ChapterReadInfo>("chapter_reading_end", { id }),
   chapterReadingComplete: (id: number) => call<ChapterReadInfo>("chapter_reading_complete", { id }),
+  /** Novidades (M21): capítulos que chegaram nas obras da biblioteca. */
+  chapterFeed: (query: { state?: FeedState; before?: number; limit?: number }) => call<FeedPage>("chapter_feed", { query }),
   chaptersSetRead: (ids: number[], read: boolean) => call<ChapterReadInfo[]>("chapters_set_read", { ids, read }),
   chaptersMarkPreviousRead: (id: number) => call<ChapterReadInfo[]>("chapters_mark_previous_read", { id }),
   seriesRefreshFollowing: (requestId: string) => call<SeriesCard[]>("series_refresh_following", { requestId }),

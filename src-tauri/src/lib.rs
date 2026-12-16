@@ -1,11 +1,16 @@
 //! Prancha — backend nativo.
 
+pub mod backup;
+pub mod batch;
+pub mod bookmarks;
 pub mod commands;
 pub mod core;
 pub mod covers;
 pub mod db;
+pub mod diagnostics;
 pub mod error;
 pub mod extensions;
+pub mod folders;
 pub mod formats;
 pub mod guided;
 pub mod import;
@@ -34,6 +39,22 @@ fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(dir));
     }
     app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+/// Atende os pedidos de passagem da verificação anti-robô do servidor das fontes do Mihon (solver.rs).
+/// Antes de o servidor iniciar, que só acontece no primeiro uso de uma fonte dessas.
+fn start_solver(app: &tauri::AppHandle, core: &Arc<Core>) {
+    let (app, weak) = (app.clone(), Arc::downgrade(core));
+    let solve: extensions::solver::Solve = Arc::new(move |url, timeout| {
+        let core = weak.upgrade().ok_or("o Prancha está fechando")?;
+        commands::solve_automatically(&app, &core, url, timeout)
+    });
+    match extensions::solver::serve(solve) {
+        Ok(endpoint) => {
+            let _ = core.suwayomi.solver_url.set(endpoint.url);
+        }
+        Err(e) => log::warn!("passagem automática da verificação indisponível: {e}"),
+    }
 }
 
 /// Notificações do sistema: só com a janela fora de foco (com ela à vista, a central basta), e um
@@ -119,6 +140,17 @@ pub fn run() {
         })
         .setup(|app| {
             let data_dir = resolve_data_dir(app)?;
+            // O registro começa antes do núcleo: uma falha ao abrir o banco também fica no arquivo.
+            diagnostics::init_filter(&data_dir);
+            let verbose = diagnostics::verbose_from_db(&data_dir.join("prancha.db"));
+            if let Err(e) = app.handle().plugin(diagnostics::plugin(&data_dir, verbose)) {
+                eprintln!("registro de diagnóstico indisponível: {e}");
+            }
+            diagnostics::install_panic_hook(verbose);
+            log::info!("Prancha {} iniciando", app.package_info().version);
+            // Uma restauração pedida na sessão anterior troca os dados antes de o banco abrir.
+            backup::apply_pending(&data_dir);
+            backup::clean_staging(&data_dir);
             let handle = app.handle().clone();
             let emit: Emit = Arc::new(move |event: &str, payload| {
                 let _ = handle.emit(event, payload);
@@ -126,10 +158,16 @@ pub fn run() {
             match Core::init(data_dir.clone(), emit) {
                 Ok(core) => {
                     let core = Arc::new(core);
+                    match diagnostics::on_launch(&core.db()) {
+                        Ok(true) => log::warn!("a sessão anterior terminou sem fechamento normal"),
+                        Ok(false) => {}
+                        Err(e) => log::warn!("marca de sessão do diagnóstico: {e}"),
+                    }
                     if let Err(e) = updates::reconcile(&core.db(), &app.package_info().version) {
                         updates::log(&core.paths.data_dir, &format!("conciliação: {e}"));
                     }
                     connect_native_notifications(app.handle(), &core);
+                    start_solver(app.handle(), &core);
                     start_telemetry(app, &core);
                     core.mal.spawn();
                     app.manage(core.clone());
@@ -143,22 +181,42 @@ pub fn run() {
                         if let Err(e) = extensions::downloads::on_startup(&core) {
                             log::warn!("downloads não retomados: {e}");
                         }
+                        // Antes da verificação: um arquivo movido dentro de uma pasta monitorada é religado, e não dado como ausente.
+                        match core.folders.start(&core) {
+                            Ok(ready) => {
+                                let _ = ready.recv_timeout(std::time::Duration::from_secs(120));
+                            }
+                            Err(e) => log::warn!("pastas monitoradas não iniciadas: {e}"),
+                        }
                         if let Err(e) = core.verify_files() {
                             log::warn!("verificação de arquivos falhou: {e}");
                         }
                         if let Err(e) = extensions::sources::prune_stale(&core, &core.db()) {
                             log::warn!("limpeza de obras antigas falhou: {e}");
                         }
+                        let expired = core.page_cache.prune();
+                        if expired > 0 {
+                            log::info!("cache de páginas online: {expired} capítulos vencidos removidos");
+                        }
                         // Por último, e depois de a janela abrir: capítulos novos das obras da biblioteca.
                         std::thread::sleep(extensions::sources::LIBRARY_CHECK_DELAY.saturating_sub(opened.elapsed()));
+                        match backup::daily(&core.paths.db, &core.paths.data_dir) {
+                            Ok(true) => log::info!("cópia de segurança diária feita"),
+                            Ok(false) => {}
+                            Err(e) => log::warn!("cópia de segurança diária falhou: {e}"),
+                        }
                         match extensions::sources::check_library(&core) {
                             Ok(checked) => log::info!("verificação da biblioteca: {checked} obras consultadas"),
                             Err(e) => log::warn!("verificação da biblioteca falhou: {e}"),
+                        }
+                        if let Err(e) = extensions::updates::check_on_startup(&core) {
+                            log::warn!("verificação de versões novas das extensões falhou: {e}");
                         }
                     });
                     Ok(())
                 }
                 Err(e) => {
+                    log::error!("dados não abriram: {e}");
                     app.dialog()
                         .message(format!(
                             "Não foi possível abrir os dados do Prancha em “{}”.\n\n{e}",
@@ -173,6 +231,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_app_info,
+            commands::diagnostics_log,
+            commands::diagnostics_status,
+            commands::diagnostics_report,
+            commands::diagnostics_open_logs,
+            commands::backup_list,
+            commands::backup_export,
+            commands::backup_pick,
+            commands::backup_inspect,
+            commands::backup_restore,
+            commands::backup_status,
             commands::get_settings,
             commands::set_setting,
             commands::list_comics,
@@ -210,8 +278,13 @@ pub fn run() {
             commands::storage_info,
             commands::clear_cover_cache,
             commands::clear_page_cache,
+            commands::clear_online_cache,
             commands::regenerate_covers,
             commands::verify_library,
+            commands::library_folders_list,
+            commands::library_folder_add,
+            commands::library_folder_remove,
+            commands::library_folder_rescan,
             commands::updates_snapshot,
             commands::updates_check,
             commands::updates_decline,
@@ -236,6 +309,8 @@ pub fn run() {
             commands::extensions_list,
             commands::extension_install,
             commands::extension_update,
+            commands::extension_updates,
+            commands::extensions_update_all,
             commands::extension_remove,
             commands::extension_set_enabled,
             commands::sources_list,
@@ -255,9 +330,21 @@ pub fn run() {
             commands::series_set_read,
             commands::series_forget,
             commands::series_set_chapter_sort,
+            commands::series_set_hidden_groups,
+            commands::series_similar,
+            commands::bookmarks_list,
+            commands::bookmark_toggle,
+            commands::bookmark_remove,
+            commands::series_bookmarks,
+            commands::library_batch,
+            commands::chapter_feed,
             commands::series_set_reader_mode,
+            commands::series_set_reader_direction,
+            commands::comic_set_reader_mode,
+            commands::comic_set_reader_direction,
             commands::chapter_open,
             commands::chapter_save_progress,
+            commands::chapter_focus,
             commands::chapter_reset_progress,
             commands::chapter_acknowledge,
             commands::chapter_reading_start,
@@ -314,6 +401,10 @@ pub fn run() {
                     if let Err(e) = core.telemetry.on_exit(&core.db()) {
                         log::warn!("telemetria no fechamento: {e}");
                     }
+                    if let Err(e) = diagnostics::on_exit(&core.db()) {
+                        log::warn!("marca de sessão no fechamento: {e}");
+                    }
+                    log::info!("Prancha fechado normalmente");
                 }
             }
         });

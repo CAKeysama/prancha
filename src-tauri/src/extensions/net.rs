@@ -9,8 +9,10 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::header::{CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH, LOCATION};
+use reqwest::header::{CONTENT_TYPE, ETAG, HeaderName, HeaderValue, IF_NONE_MATCH, LOCATION, RETRY_AFTER};
 use reqwest::{StatusCode, Url};
+
+use super::doh::{Doh, DohError, Provider};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const WAIT_STEP: Duration = Duration::from_millis(50);
@@ -73,6 +75,8 @@ pub struct Response {
     pub url: String,
     pub content_type: Option<String>,
     pub etag: Option<String>,
+    /// `Retry-After` em segundos, quando o servidor pede para esperar. A forma com data é ignorada.
+    pub retry_after: Option<Duration>,
     pub body: Vec<u8>,
 }
 
@@ -152,17 +156,39 @@ fn content_type_is_expected(value: &str) -> bool {
 // DNS
 // ---------------------------------------------------------------------------
 
-struct PublicResolver;
+struct PublicResolver {
+    doh: Arc<Doh>,
+}
+
+/// Resolve um nome só para endereços públicos: pelo DNS sobre HTTPS, se escolhido (doh.rs), e pelo do sistema
+/// se não, ou se o provedor não responder.
+pub async fn resolve_public(doh: &Doh, host: &str) -> Result<Vec<SocketAddr>, String> {
+    let addrs: Vec<SocketAddr> = match doh.lookup(host).await {
+        Ok(ips) => ips.into_iter().map(|ip| SocketAddr::new(ip, 0)).collect(),
+        Err(DohError::NotFound) => return Err("o nome não foi encontrado".into()),
+        Err(DohError::Unavailable(why)) => {
+            if doh.provider() != Provider::System {
+                log::debug!("DNS sobre HTTPS indisponível ({why}); usando o DNS do sistema");
+            }
+            let host = host.to_string();
+            tauri::async_runtime::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?
+        }
+    };
+    let public: Vec<SocketAddr> = addrs.into_iter().filter(|a| is_public_ip(a.ip())).collect();
+    if public.is_empty() {
+        return Err("o nome aponta para um endereço local".into());
+    }
+    Ok(public)
+}
 
 impl Resolve for PublicResolver {
     fn resolve(&self, name: Name) -> Resolving {
+        let doh = self.doh.clone();
         Box::pin(async move {
-            let host = name.as_str().to_string();
-            let addrs = tauri::async_runtime::spawn_blocking(move || (host.as_str(), 0).to_socket_addrs().map(Iterator::collect::<Vec<_>>)).await??;
-            let public: Vec<SocketAddr> = addrs.into_iter().filter(|a| is_public_ip(a.ip())).collect();
-            if public.is_empty() {
-                return Err("o nome aponta para um endereço local".into());
-            }
+            let public = resolve_public(&doh, name.as_str()).await?;
             Ok(Box::new(public.into_iter()) as Addrs)
         })
     }
@@ -176,11 +202,13 @@ pub struct Net {
     /// Só os testes, ou um build de depuração com `PRANCHA_E2E_ALLOW_LOOPBACK`, ligam isto.
     allow_loopback: bool,
     client: OnceLock<Result<reqwest::Client, String>>,
+    /// DNS sobre HTTPS (doh.rs). Começa no DNS do sistema; a configuração `sources.dns` escolhe outro.
+    doh: Arc<Doh>,
 }
 
 impl Net {
     pub fn new(allow_loopback: bool) -> Self {
-        Net { allow_loopback, client: OnceLock::new() }
+        Net { allow_loopback, client: OnceLock::new(), doh: Arc::default() }
     }
 
     pub fn from_env() -> Self {
@@ -189,6 +217,10 @@ impl Net {
 
     pub fn allows_loopback(&self) -> bool {
         self.allow_loopback
+    }
+
+    pub fn doh(&self) -> &Arc<Doh> {
+        &self.doh
     }
 
     /// Conexões são reaproveitadas entre as chamadas.
@@ -201,7 +233,7 @@ impl Net {
                 .redirect(reqwest::redirect::Policy::none())
                 .no_proxy()
                 .connect_timeout(CONNECT_TIMEOUT)
-                .dns_resolver(Arc::new(PublicResolver))
+                .dns_resolver(Arc::new(PublicResolver { doh: self.doh.clone() }))
                 .build()
                 .map_err(|e| e.to_string())
         });
@@ -322,6 +354,7 @@ async fn read_response(builder: reqwest::RequestBuilder, url: String, check_type
         return Err(NetError::Blocked(format!("tipo de conteúdo inesperado: {}", content_type.unwrap_or_default())));
     }
     let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let retry_after = response.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
     if response.content_length().is_some_and(|n| n > max) {
         return Err(NetError::TooLarge);
     }
@@ -333,7 +366,7 @@ async fn read_response(builder: reqwest::RequestBuilder, url: String, check_type
         }
         body.extend_from_slice(&chunk);
     }
-    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, body })))
+    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, retry_after, body })))
 }
 
 /// A causa mais específica, sem o endereço completo que o `reqwest` repete em cada nível.
@@ -443,7 +476,7 @@ mod tests {
     #[test]
     fn a_name_that_resolves_to_a_local_address_is_refused_by_the_resolver() {
         let name: Name = "localhost".parse().unwrap();
-        let outcome = tauri::async_runtime::block_on(PublicResolver.resolve(name));
+        let outcome = tauri::async_runtime::block_on(PublicResolver { doh: Arc::default() }.resolve(name));
         assert!(outcome.is_err());
     }
 }

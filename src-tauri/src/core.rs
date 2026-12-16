@@ -8,11 +8,15 @@ use serde_json::json;
 
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::extensions::doh::{self, Provider};
 use crate::extensions::downloads::Downloads;
 use crate::extensions::net::Net;
+use crate::extensions::page_cache::PageCache;
+use crate::extensions::page_queue::PageQueue;
 use crate::extensions::runtime::SourceEngine;
 use crate::extensions::sources::{ChapterPages, Gate, Requests};
 use crate::extensions::suwayomi::Suwayomi;
+use crate::folders::Folders;
 use crate::import::{EVENT_LIBRARY, Emit, Importer};
 use crate::library;
 use crate::mal::Mal;
@@ -26,6 +30,8 @@ pub struct AppPaths {
     pub db: PathBuf,
     pub covers: PathBuf,
     pub pages_cache: PathBuf,
+    /// Páginas lidas online (M07). Ver extensions/page_cache.rs.
+    pub online_cache: PathBuf,
 }
 
 impl AppPaths {
@@ -34,6 +40,7 @@ impl AppPaths {
             db: data_dir.join("prancha.db"),
             covers: data_dir.join("cache").join("covers"),
             pages_cache: data_dir.join("cache").join("pages"),
+            online_cache: data_dir.join("cache").join("online"),
             data_dir,
         };
         std::fs::create_dir_all(&p.covers)?;
@@ -56,8 +63,9 @@ pub struct Core {
     pub requests: Requests,
     pub cover_gate: Gate,
     /// Separada das capas: a página que a pessoa está lendo não espera uma grade de capas.
-    pub page_gate: Gate,
+    pub page_gate: PageQueue,
     pub chapter_pages: ChapterPages,
+    pub page_cache: PageCache,
     /// Também só no primeiro uso: sem repositório do Mihon, nada é baixado nem iniciado.
     pub suwayomi: Suwayomi,
     /// Notificações do sistema operacional, ligadas pelo app Tauri. Sem ele (testes), só a central.
@@ -66,6 +74,8 @@ pub struct Core {
     pub telemetry: Arc<Telemetry>,
     /// Integração com o MyAnimeList. Sem conta conectada, não faz nada. Ver mal/mod.rs.
     pub mal: Arc<Mal>,
+    /// Pastas monitoradas (M06). Só começam a ser observadas com `Folders::start`. Ver folders.rs.
+    pub folders: Folders,
 }
 
 impl Core {
@@ -88,7 +98,12 @@ impl Core {
         let importer = Importer::spawn(move || db::open(&db_path), paths.covers.clone(), emit.clone())?;
         // Capas pendentes ou geradas com parâmetros antigos são refeitas em segundo plano.
         importer.enqueue_covers();
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: Gate::default(), chapter_pages: ChapterPages::default(), suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
+        let page_cache = PageCache::new(paths.online_cache.clone());
+        // O DNS das fontes (X02) vale desde a abertura.
+        let net = Arc::new(Net::from_env());
+        let dns = library::get_setting(&conn, doh::SETTING).ok().flatten();
+        net.doh().set_provider(Provider::from_setting(dns.as_ref().and_then(|v| v.as_str())));
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal, folders: Folders::default() })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
@@ -102,9 +117,11 @@ impl Core {
 
     /// Confere se os arquivos ainda existem e atualiza o indicador `missing`.
     /// Usa uma conexão própria para não segurar o banco principal.
+    /// As HQs de uma pasta monitorada indisponível (rede, disco externo) ficam como estão.
     pub fn verify_files(&self) -> AppResult<(usize, usize)> {
         let conn = db::open(&self.paths.db)?;
-        let infos = library::all_file_infos(&conn)?;
+        let offline = crate::folders::unavailable_roots(&conn)?;
+        let infos: Vec<_> = library::all_file_infos(&conn)?.into_iter().filter(|i| !offline.iter().any(|root| Path::new(&i.path).starts_with(root))).collect();
         let (mut missing, mut restored) = (0, 0);
         let started = db::now_ms();
         let mut gone = NewNotification::new(Kind::FilesMissing).grouped(crate::notifications::DOWNLOADS_WINDOW_MS);

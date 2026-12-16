@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { BookOpen, History, Library, Star } from "lucide-react";
 import { ToastProvider } from "../components/Toast";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ErrorState, Spinner } from "../components/Feedback";
 import { CollectionDetailScreen, CollectionsScreen } from "../features/library/CollectionsScreen";
 import { DetailsScreen } from "../features/library/DetailsScreen";
@@ -28,6 +29,9 @@ import { UpdateDialogs } from "../features/updates/UpdateDialogs";
 import { UpdatesProvider } from "../features/updates/updates-context";
 import { TelemetryProvider } from "../features/telemetry/telemetry-context";
 import { TelemetryInvite } from "../features/telemetry/TelemetryInvite";
+import { DiagnosticsNotice, FaultProbe, ReaderFailure, ScreenFailure } from "../features/diagnostics/Diagnostics";
+import { clearFault } from "../services/diagnostics";
+import { BackupNotice, BackupRestoreHost } from "../features/backup/Backup";
 import { LibraryEventsProvider } from "./library-events";
 import { NavigationProvider, sectionOf, useNav, type Route } from "./navigation";
 import { SettingsProvider, useSettings } from "./settings-context";
@@ -46,6 +50,7 @@ function Screen({ route }: { route: Route }) {
           key="library"
           preset={{
             title: "Minha biblioteca",
+            filterKey: "library",
             base: {},
             persistSort: true,
             emptyIcon: Library,
@@ -61,6 +66,7 @@ function Screen({ route }: { route: Route }) {
           key="continue"
           preset={{
             title: "Continuar lendo",
+            filterKey: "continue",
             base: { statuses: ["reading"] },
             defaultSort: "recentProgress",
             defaultDesc: true,
@@ -77,6 +83,7 @@ function Screen({ route }: { route: Route }) {
           key="recent"
           preset={{
             title: "Recentes",
+            filterKey: "recent",
             base: { openedOnly: true },
             defaultSort: "opened",
             defaultDesc: true,
@@ -92,6 +99,7 @@ function Screen({ route }: { route: Route }) {
           key="favorites"
           preset={{
             title: "Favoritos",
+            filterKey: "favorites",
             base: { favoritesOnly: true },
             emptyIcon: Star,
             emptyTitle: "Nenhum favorito",
@@ -122,14 +130,36 @@ function Screen({ route }: { route: Route }) {
     case "settings":
       return <SettingsScreen key={route.section ?? ""} section={route.section} />;
     case "reader":
-      return <ReaderScreen key={route.id} id={route.id} />;
+      return <ReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
     case "chapter":
-      return <ChapterReaderScreen key={route.id} id={route.id} />;
+      return <ChapterReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
   }
 }
 
+/**
+ * A tela atual dentro de um limite de erro: a barra lateral fica de fora e continua funcionando.
+ * Mudar de rota esquece a falha. No leitor, a falha tem tela própria (fundo do leitor, sem barra lateral).
+ */
+function GuardedScreen({ route, reading, back }: { route: Route; reading: boolean; back: () => void }) {
+  const scope = reading ? "reader" : "screen";
+  return (
+    <ErrorBoundary
+      key={scope}
+      scope={scope}
+      resetKeys={[route]}
+      onReset={clearFault}
+      fallback={({ error, reset }) =>
+        reading ? <ReaderFailure error={error} reset={reset} back={back} /> : <ScreenFailure error={error} reset={reset} back={back} />
+      }
+    >
+      <FaultProbe scope={scope} />
+      <Screen route={route} />
+    </ErrorBoundary>
+  );
+}
+
 function Shell() {
-  const { route, stack } = useNav();
+  const { route, stack, back } = useNav();
   const { loaded, loadError } = useSettings();
   // Durante a leitura, só o leitor faz som.
   const reading = route.name === "reader" || route.name === "chapter";
@@ -151,7 +181,7 @@ function Shell() {
   if (reading) {
     return (
       <main className="h-full">
-        <Screen route={route} />
+        <GuardedScreen route={route} reading back={back} />
       </main>
     );
   }
@@ -159,7 +189,7 @@ function Shell() {
     <div className="flex h-full">
       <Sidebar current={sectionOf(stack)} />
       <main className="h-full min-w-0 flex-1">
-        <Screen route={route} />
+        <GuardedScreen route={route} reading={false} back={back} />
       </main>
     </div>
   );
@@ -185,6 +215,9 @@ export function App() {
                         <PdfCoverWorker />
                         <UpdateDialogs />
                         <TelemetryInvite />
+                        <DiagnosticsNotice />
+                        <BackupNotice />
+                        <BackupRestoreHost />
                       </TelemetryProvider>
                     </NotificationsProvider>
                   </UpdatesProvider>

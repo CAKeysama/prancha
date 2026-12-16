@@ -69,6 +69,50 @@ pub struct ComicDetails {
     pub tags: Vec<String>,
     pub collections: Vec<CollectionRef>,
     pub field_sources: Value,
+    #[serde(flatten)]
+    pub reader: ReaderPrefs,
+}
+
+/// Modo e direção escolhidos para uma HQ. `None` segue o padrão das configurações.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReaderPrefs {
+    pub reader_mode: Option<String>,
+    pub reader_direction: Option<String>,
+}
+
+pub const READER_MODES: &[&str] = &["single", "double", "vertical", "webtoon"];
+pub const READER_DIRECTIONS: &[&str] = &["ltr", "rtl"];
+
+fn checked<'a>(value: Option<&'a str>, allowed: &[&str], what: &str) -> AppResult<Option<&'a str>> {
+    match value {
+        Some(v) if !allowed.contains(&v) => Err(AppError::user("bad_request", format!("{what} inválido."))),
+        other => Ok(other),
+    }
+}
+
+pub fn reader_prefs(conn: &Connection, id: i64) -> AppResult<ReaderPrefs> {
+    conn.query_row("SELECT reader_mode, reader_direction FROM comics WHERE id = ?1", [id], |r| Ok(ReaderPrefs { reader_mode: r.get(0)?, reader_direction: r.get(1)? }))
+        .optional()?
+        .ok_or(AppError::NotFound)
+}
+
+/// Grava o modo desta HQ. `None` volta ao padrão.
+pub fn set_reader_mode(conn: &Connection, id: i64, mode: Option<&str>) -> AppResult<()> {
+    let mode = checked(mode, READER_MODES, "Modo de leitura")?;
+    if conn.execute("UPDATE comics SET reader_mode = ?2 WHERE id = ?1", params![id, mode])? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
+}
+
+/// Grava a direção desta HQ. `None` volta ao padrão.
+pub fn set_reader_direction(conn: &Connection, id: i64, direction: Option<&str>) -> AppResult<()> {
+    let direction = checked(direction, READER_DIRECTIONS, "Direção de leitura")?;
+    if conn.execute("UPDATE comics SET reader_direction = ?2 WHERE id = ?1", params![id, direction])? == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -98,14 +142,32 @@ pub struct CoverRef {
 #[serde(rename_all = "camelCase", default)]
 pub struct LibraryQuery {
     pub text: Option<String>,
+    /// Termos prontos da pesquisa (aspas já resolvidas): cada um precisa aparecer no texto de busca.
+    pub words: Vec<String>,
+    /// Termos que não podem aparecer (`-palavra`).
+    pub excluded_words: Vec<String>,
+    /// Pesquisa por campo (`autor:`, `serie:`, `editora:`, `tag:`), com ou sem `-` na frente.
+    pub fields: Vec<FieldTerm>,
     pub statuses: Vec<String>,
+    pub exclude_statuses: Vec<String>,
     pub favorites_only: bool,
+    pub exclude_favorites: bool,
     pub formats: Vec<String>,
+    pub exclude_formats: Vec<String>,
     pub collection_id: Option<i64>,
     pub opened_only: bool,
     pub sort: Option<String>,
     pub descending: bool,
     pub limit: Option<i64>,
+}
+
+/// Um termo de pesquisa num campo. `field`: `writer`, `series`, `publisher` ou `tag`; outro valor é ignorado.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FieldTerm {
+    pub field: String,
+    pub value: String,
+    pub exclude: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -154,6 +216,8 @@ pub struct NewComic {
     pub summary: Option<String>,
     pub tags: Vec<String>,
     pub field_sources: HashMap<String, String>,
+    /// `rtl` quando o ComicInfo diz que é mangá da direita para a esquerda.
+    pub reader_direction: Option<String>,
 }
 
 /// Linha mínima usada pelo leitor, pelo protocolo de páginas e pela importação.
@@ -220,28 +284,56 @@ pub fn list_comics(conn: &Connection, q: &LibraryQuery) -> AppResult<Vec<ComicSu
     let mut wheres: Vec<String> = Vec::new();
     let mut args: Vec<Box<dyn ToSql>> = Vec::new();
 
+    let mut like = |clause: &str, term: &str| {
+        let term = fold(term);
+        let term = term.trim();
+        if !term.is_empty() {
+            wheres.push(clause.to_string());
+            args.push(Box::new(format!("%{}%", escape_like(term))));
+        }
+    };
     if let Some(text) = q.text.as_deref() {
         for token in fold(text).split_whitespace() {
-            wheres.push("c.search_text LIKE ? ESCAPE '\\'".into());
-            args.push(Box::new(format!("%{}%", escape_like(token))));
+            like("c.search_text LIKE ? ESCAPE '\\'", token);
         }
     }
-    let statuses: Vec<&String> =
-        q.statuses.iter().filter(|s| matches!(s.as_str(), "unread" | "reading" | "completed")).collect();
-    if !statuses.is_empty() {
-        wheres.push(format!("c.status IN ({})", vec!["?"; statuses.len()].join(",")));
-        for s in statuses {
-            args.push(Box::new(s.clone()));
-        }
+    for word in &q.words {
+        like("c.search_text LIKE ? ESCAPE '\\'", word);
     }
+    for word in &q.excluded_words {
+        like("c.search_text NOT LIKE ? ESCAPE '\\'", word);
+    }
+    for term in &q.fields {
+        let test = match term.field.as_str() {
+            "writer" => "prancha_fold(c.writer) LIKE ? ESCAPE '\\'",
+            "series" => "prancha_fold(c.series) LIKE ? ESCAPE '\\'",
+            "publisher" => "prancha_fold(c.publisher) LIKE ? ESCAPE '\\'",
+            "tag" => "EXISTS (SELECT 1 FROM comic_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.comic_id = c.id AND prancha_fold(t.name) LIKE ? ESCAPE '\\')",
+            _ => continue,
+        };
+        // Excluir também deixa passar quem não tem o campo preenchido.
+        let clause = if term.exclude { format!("NOT coalesce({test}, 0)") } else { test.to_string() };
+        like(&clause, &term.value);
+    }
+    let known = |list: &[String]| -> Vec<String> { list.iter().filter(|s| matches!(s.as_str(), "unread" | "reading" | "completed")).cloned().collect() };
+    let mut set = |column: &str, values: Vec<String>, negate: bool| {
+        if values.is_empty() {
+            return;
+        }
+        wheres.push(format!("c.{column} {}IN ({})", if negate { "NOT " } else { "" }, vec!["?"; values.len()].join(",")));
+        for v in values {
+            args.push(Box::new(v));
+        }
+    };
+    set("status", known(&q.statuses), false);
+    set("status", known(&q.exclude_statuses), true);
+    set("format", q.formats.clone(), false);
+    set("format", q.exclude_formats.clone(), true);
     if q.favorites_only {
         wheres.push("c.favorite = 1".into());
     }
-    if !q.formats.is_empty() {
-        wheres.push(format!("c.format IN ({})", vec!["?"; q.formats.len()].join(",")));
-        for f in &q.formats {
-            args.push(Box::new(f.clone()));
-        }
+    if q.exclude_favorites {
+        wheres.push("c.favorite = 0".into());
     }
     if let Some(cid) = q.collection_id {
         wheres.push("EXISTS (SELECT 1 FROM comic_collections cc WHERE cc.comic_id = c.id AND cc.collection_id = ?)".into());
@@ -339,6 +431,7 @@ pub fn details(conn: &Connection, id: i64) -> AppResult<ComicDetails> {
         tags: tags_of(conn, id)?,
         collections: collections_of(conn, id)?,
         field_sources: serde_json::from_str(&sources).unwrap_or(Value::Object(Default::default())),
+        reader: reader_prefs(conn, id)?,
     })
 }
 
@@ -447,8 +540,8 @@ pub fn insert_comic(conn: &Connection, c: &NewComic) -> AppResult<i64> {
     let now = now_ms();
     conn.execute(
         "INSERT INTO comics (path, file_name, format, file_size, fingerprint, page_count, title, series, \
-         issue_number, volume, year, writer, artist, publisher, summary, field_sources, added_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17)",
+         issue_number, volume, year, writer, artist, publisher, summary, field_sources, added_at, updated_at, reader_direction) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17, ?18)",
         params![
             c.path,
             c.file_name,
@@ -466,7 +559,8 @@ pub fn insert_comic(conn: &Connection, c: &NewComic) -> AppResult<i64> {
             c.publisher,
             c.summary,
             serde_json::to_string(&c.field_sources).unwrap_or_else(|_| "{}".into()),
-            now
+            now,
+            c.reader_direction
         ],
     )?;
     let id = conn.last_insert_rowid();

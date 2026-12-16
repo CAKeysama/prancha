@@ -93,7 +93,7 @@ describe("métricas de navegação", () => {
   }, 20000);
 
   it("Obra: abrir, voltar para Explorar e abrir de novo", async () => {
-    const view = { ...card(9700, "a"), chapters: [], readStatus: "unread", chapterCount: 0, chaptersRead: 0, resume: null, collections: [], sourceError: null, sourceProtected: false };
+    const view = { ...card(9700, "a"), chapters: [], readStatus: "unread", chapterCount: 0, chaptersRead: 0, resume: null, collections: [], sourceError: null, sourceProtected: false, groups: [] };
     mockIPC(
       (cmd, args) => {
         calls.push(cmd);

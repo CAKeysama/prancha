@@ -10,6 +10,9 @@ import { IconButton } from "../../src/components/Button";
 import { TOOLTIP_DELAY_MS } from "../../src/components/Tooltip";
 import type { ChapterReadInfo, ChapterView, LibrarySeries, SeriesCard, SourceSummary } from "../../src/domain/online";
 import { usePreload } from "../../src/features/reader/PageView";
+import { clickZoneAction, isDrag, pageFilter, readerChoiceLabel } from "../../src/domain/reader";
+import { sanitizeSettings } from "../../src/domain/settings";
+import { DOUBLE_CLICK_MS } from "../../src/features/reader/usePagePointer";
 
 describe("Tooltip dos botões só com ícone", () => {
   beforeEach(() => {
@@ -145,7 +148,7 @@ function card(id: number, title: string, overrides: Partial<SeriesCard> = {}): S
 }
 
 function chapter(id: number, title: string, overrides: Partial<ChapterView> = {}): ChapterView {
-  return { id, remoteId: String(id), title, number: null, publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, ...overrides };
+  return { id, remoteId: String(id), title, number: null, publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, group: null, hidden: false, ...overrides };
 }
 
 let handlers: Record<string, (args: Record<string, unknown>) => unknown>;
@@ -212,6 +215,7 @@ describe("Lista de capítulos da obra", () => {
     collections: [],
     sourceError: null,
     sourceProtected: false,
+    groups: [],
   });
 
   async function openSeries(chapters: ChapterView[] = CHAPTERS) {
@@ -229,6 +233,26 @@ describe("Lista de capítulos da obra", () => {
 
   beforeEach(() => {
     series = card(1, "Obra");
+  });
+
+  it("os marcadores aparecem por capítulo e abrem a leitura na página marcada", async () => {
+    handlers.series_bookmarks = () => [
+      { id: 1, chapterId: 2, chapterTitle: "Dois", chapterNumber: "2", pageIndex: 4, createdAt: 1 },
+      { id: 2, chapterId: 2, chapterTitle: "Dois", chapterNumber: "2", pageIndex: 6, createdAt: 2 },
+      { id: 3, chapterId: 3, chapterTitle: "Três", chapterNumber: "3", pageIndex: 0, createdAt: 3 },
+    ];
+    handlers.chapter_open = () => ({ id: 2, seriesId: 1, seriesTitle: "Obra", title: "Dois", pageCount: 8, start: { pageIndex: 2, pageCount: 8, scrollRatio: 0.5, updatedAt: 0 }, previousId: 1, nextId: 3, number: "2", nextNumber: "3", comicId: null, genres: [], readerMode: "single", readerDirection: "ltr" });
+    await openSeries();
+    const section = await screen.findByTestId("series-bookmarks");
+    expect(within(section).getByRole("list", { name: "Marcadores de Dois" }).children).toHaveLength(2);
+    expect(within(section).getByRole("list", { name: "Marcadores de Três" }).children).toHaveLength(1);
+    await userEvent.click(within(section).getByRole("button", { name: "Remover o marcador da página 1" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmark_remove")?.args).toEqual({ id: 3 }));
+    await waitFor(() => expect(within(section).queryByRole("list", { name: "Marcadores de Três" })).toBeNull());
+
+    await userEvent.click(within(section).getByRole("button", { name: "Página 5" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "chapter_open")?.args.id).toBe(2));
+    expect(await screen.findByTestId("reader-indicator")).toHaveTextContent("Página 5 de 8");
   });
 
   it("mostra os quatro estados, e a marca de novo só onde é novo", async () => {
@@ -460,9 +484,9 @@ describe("Obras na biblioteca", () => {
 describe("Leitor", () => {
   const comic = { id: 7, title: "Teste", fileName: "t.cbz", format: "cbz", pageCount: 5, coverKind: "placeholder", coverRev: 1, favorite: false, status: "reading", missing: false, addedAt: 1, lastOpenedAt: 2, progress: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 } };
 
-  async function openReader() {
+  async function openReader(chosen: { readerMode?: string | null; readerDirection?: string | null } = {}) {
     handlers.get_home = () => ({ total: 1, continueReading: [comic], recentlyAdded: [comic], favorites: [], recentlyOpened: [comic] });
-    handlers.open_comic = () => ({ comic, path: "t.cbz", pageCount: 5, start: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 } });
+    handlers.open_comic = () => ({ comic, path: "t.cbz", pageCount: 5, start: { pageIndex: 0, pageCount: 5, scrollRatio: 0, updatedAt: 3 }, readerMode: null, readerDirection: null, ...chosen });
     render(<App />);
     await userEvent.click(await screen.findByRole("button", { name: "Continuar leitura" }));
     await screen.findByRole("region", { name: "Leitor: Teste" });
@@ -488,6 +512,17 @@ describe("Leitor", () => {
     // A falha de uma página não impede a próxima.
     await userEvent.keyboard("{ArrowRight}");
     expect(await screen.findByRole("img", { name: "Página 2" })).toBeInTheDocument();
+  });
+
+  it("imagem que o visualizador recusou mas o app entrega é pedida de novo uma vez antes do aviso", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("png", { status: 200 })));
+    await openReader();
+    fireEvent.error(screen.getByRole("img", { name: "Página 1" }));
+    await waitFor(() => expect(screen.getByRole("img", { name: "Página 1" }).getAttribute("src")).toMatch(/\?r=\d+$/));
+    expect(screen.queryByText("Página 1 indisponível")).toBeNull();
+    fireEvent.error(screen.getByRole("img", { name: "Página 1" }));
+    expect(await screen.findByText("Página 1 indisponível")).toBeInTheDocument();
+    expect(screen.getByText(/formato não suportado/)).toBeInTheDocument();
   });
 
   it("enquanto carrega, a página não anuncia nada; pronta, deixa de estar ocupada", async () => {
@@ -566,6 +601,271 @@ describe("Leitor", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Ir para a página 4" }));
     expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 4 de 5");
     expect(document.activeElement).toHaveAttribute("data-reader-viewport");
+  });
+
+  it("B marca a página atual: o botão fica pressionado, o índice mostra o marcador, e B de novo desmarca", async () => {
+    const marked = new Set<number>([2]);
+    handlers.bookmarks_list = () => [...marked].map((pageIndex) => ({ id: pageIndex + 1, pageIndex, createdAt: 1 }));
+    handlers.bookmark_toggle = (args) => {
+      const page = args.pageIndex as number;
+      if (marked.has(page)) marked.delete(page);
+      else marked.add(page);
+      return marked.has(page);
+    };
+    await openReader();
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmarks_list")?.args).toEqual({ target: { kind: "comic", id: 7 } }));
+    const mark = screen.getByRole("button", { name: "Marcar esta página" });
+    expect(mark).toHaveAttribute("aria-pressed", "false");
+    await userEvent.keyboard("b");
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmark_toggle")?.args).toEqual({ target: { kind: "comic", id: 7 }, pageIndex: 0 }));
+    expect(await screen.findByText("Página 1 marcada.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover o marcador desta página" })).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.keyboard("i");
+    const panel = screen.getByRole("complementary", { name: "Índice de páginas" });
+    expect(within(panel).getByRole("button", { name: "Ir para a página 1 (marcada)" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Ir para a página 3 (marcada)" })).toBeInTheDocument();
+    expect(within(panel).getAllByTestId("index-bookmark")).toHaveLength(2);
+    // A lista de marcadores no topo do índice leva direto à página.
+    await userEvent.click(within(panel).getByRole("button", { name: "Página 3" }));
+    expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 3 de 5");
+
+    await userEvent.keyboard("{Home}");
+    await userEvent.keyboard("b");
+    expect(await screen.findByText("Marcador da página 1 removido.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marcar esta página" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("trocar modo e direção numa HQ grava só nela, sem mudar o padrão", async () => {
+    await openReader();
+    await userEvent.keyboard("m");
+    await userEvent.keyboard("d");
+    await waitFor(() => {
+      expect(calls.find((c) => c.cmd === "comic_set_reader_mode")?.args).toEqual({ id: 7, mode: "double" });
+      expect(calls.find((c) => c.cmd === "comic_set_reader_direction")?.args).toEqual({ id: 7, direction: "rtl" });
+    });
+    expect(calls.filter((c) => c.cmd === "set_setting" && String(c.args.key).startsWith("reader."))).toEqual([]);
+  });
+
+  it("abre com o modo e a direção desta HQ, e Usar como padrão leva os dois para todas", async () => {
+    await openReader({ readerMode: "double", readerDirection: "rtl" });
+    expect(screen.getByRole("button", { name: /atual: Página dupla/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    expect(screen.getByLabelText("Direção de leitura")).toHaveValue("rtl");
+    expect(screen.getByText(/Só nesta HQ/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Usar como padrão" }));
+    await waitFor(() => {
+      const saved = calls.filter((c) => c.cmd === "set_setting").map((c) => [c.args.key, c.args.value]);
+      expect(saved).toContainEqual(["reader.mode", "double"]);
+      expect(saved).toContainEqual(["reader.direction", "rtl"]);
+    });
+    expect(calls.some((c) => c.cmd === "comic_set_reader_mode" || c.cmd === "comic_set_reader_direction")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Usar como padrão" })).toBeNull();
+  });
+
+  it("ajustes de imagem: valem para as páginas e não para as miniaturas do índice, e Restaurar volta ao normal", async () => {
+    await openReader();
+    const region = screen.getByRole("region", { name: /^Leitor:/ });
+    expect(region.style.getPropertyValue("--page-filter")).toBe("none");
+    expect(region.className).toContain("bg-reader");
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Tons de cinza" }));
+    await userEvent.click(screen.getByRole("switch", { name: /Inverter cores/ }));
+    await userEvent.click(within(screen.getByRole("radiogroup", { name: "Fundo" })).getByRole("radio", { name: "Preto" }));
+    await waitFor(() => expect(region.style.getPropertyValue("--page-filter")).toBe("grayscale(1) invert(1)"));
+    expect(region.className).toContain("bg-black");
+    expect(screen.getAllByRole("img", { name: /^Página / }).every((img) => img.classList.contains("p-page"))).toBe(true);
+    await waitFor(() => {
+      const saved = calls.filter((c) => c.cmd === "set_setting").map((c) => [c.args.key, c.args.value]);
+      expect(saved).toContainEqual(["reader.grayscale", true]);
+      expect(saved).toContainEqual(["reader.background", "black"]);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Restaurar" }));
+    await waitFor(() => expect(region.style.getPropertyValue("--page-filter")).toBe("none"));
+    expect(region.className).toContain("bg-reader");
+
+    // O índice mostra as miniaturas como são.
+    await userEvent.click(screen.getByRole("button", { name: /Fechar configurações de leitura/ }));
+    await userEvent.keyboard("i");
+    const index = screen.getByRole("complementary", { name: "Índice de páginas" });
+    expect(index.querySelector("img.p-page")).toBeNull();
+  });
+
+  it("escurecer e os demais ajustes viram um filtro só, e valores salvos estranhos voltam ao seguro", () => {
+    expect(pageFilter({ dim: 0, grayscale: false, invert: false })).toBe("none");
+    expect(pageFilter({ dim: 30, grayscale: true, invert: false })).toBe("grayscale(1) brightness(0.7)");
+    expect(pageFilter({ dim: 500, grayscale: false, invert: true })).toBe("invert(1) brightness(0.2)");
+    const s = sanitizeSettings({ "reader.dim": 95, "reader.background": "roxo", "reader.invert": "sim" });
+    expect(s["reader.dim"]).toBe(80);
+    expect(s["reader.background"]).toBe("theme");
+    expect(s["reader.invert"]).toBe(false);
+  });
+
+  it("uma HQ sem escolha segue o padrão e não oferece Usar como padrão", async () => {
+    await openReader();
+    await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+    expect(screen.getByLabelText("Direção de leitura")).toHaveValue("ltr");
+    expect(screen.getByText("Só nesta HQ")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Usar como padrão" })).toBeNull();
+  });
+
+  it("descreve a escolha de uma HQ nos detalhes", () => {
+    expect(readerChoiceLabel("double", "rtl")).toBe("Da direita para a esquerda, página dupla");
+    expect(readerChoiceLabel(null, "ltr")).toBe("Da esquerda para a direita");
+    expect(readerChoiceLabel("webtoon", null)).toBe("Webtoon");
+    expect(readerChoiceLabel(null, null)).toBeNull();
+  });
+
+  describe("clique nas laterais e arrasto", () => {
+    const zonesOn = (direction = "ltr") => {
+      handlers.get_settings = () => ({ "plugins.online": true, onboarding: { status: "completed", step: 4, comicId: null }, "reader.clickZones": "sides", "reader.direction": direction });
+    };
+    /** A área de leitura com 1000 × 600 px e o conteúdo com o tamanho dado (maior que isso, passa da janela). */
+    const viewport = (content = { width: 1000, height: 600 }) => {
+      const el = screen.getByRole("region", { name: "Leitor: Teste" }).querySelector<HTMLElement>("[data-reader-viewport]")!;
+      el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 600, width: 1000, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, value: 1000 },
+        clientHeight: { configurable: true, value: 600 },
+        scrollWidth: { configurable: true, value: content.width },
+        scrollHeight: { configurable: true, value: content.height },
+      });
+      return el;
+    };
+    const click = (el: HTMLElement, x: number, y = 300) => {
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y });
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y });
+    };
+    const indicator = () => screen.getByTestId("reader-indicator");
+
+    it("decide a ação pela posição, pela direção e pelo modo", () => {
+      expect(clickZoneAction(100, 1000, "ltr", false)).toBe("prev");
+      expect(clickZoneAction(900, 1000, "ltr", false)).toBe("next");
+      expect(clickZoneAction(100, 1000, "rtl", false)).toBe("next");
+      expect(clickZoneAction(900, 1000, "rtl", false)).toBe("prev");
+      expect(clickZoneAction(300, 1000, "ltr", false)).toBe("toggleControls");
+      expect(clickZoneAction(700, 1000, "rtl", false)).toBe("toggleControls");
+      expect(clickZoneAction(100, 1000, "rtl", true)).toBe("scrollUp");
+      expect(clickZoneAction(900, 1000, "ltr", true)).toBe("scrollDown");
+      expect(clickZoneAction(500, 1000, "ltr", true)).toBe("toggleControls");
+    });
+
+    it("até 6 px é clique; mais que isso é arrasto", () => {
+      expect(isDrag(6, 0)).toBe(false);
+      expect(isDrag(4, 4)).toBe(false);
+      expect(isDrag(7, 0)).toBe(true);
+      expect(isDrag(0, -7)).toBe(true);
+    });
+
+    it("desligado (o padrão), clicar na página não vira nada", async () => {
+      await openReader();
+      click(viewport(), 900);
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("ligado, a lateral da direita avança e a da esquerda volta; o botão do meio e o direito não contam", async () => {
+      zonesOn();
+      await openReader();
+      const el = viewport();
+      click(el, 900);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      click(el, 900);
+      expect(indicator()).toHaveTextContent("Página 3 de 5");
+      click(el, 100);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      for (const button of [1, 2]) {
+        fireEvent.pointerDown(el, { pointerId: 2, button, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+        fireEvent.pointerUp(el, { pointerId: 2, button, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+      }
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+    });
+
+    it("da direita para a esquerda, a lateral esquerda é que avança", async () => {
+      zonesOn("rtl");
+      await openReader();
+      click(viewport(), 100);
+      expect(indicator()).toHaveTextContent("Página 2 de 5");
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("arrastar mais de 6 px não vira a página, e com a página maior que a janela move a página", async () => {
+      zonesOn();
+      await openReader();
+      const el = viewport({ width: 2000, height: 1200 });
+      el.scrollLeft = 500;
+      el.scrollTop = 300;
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 900, clientY: 300 });
+      expect(el.style.cursor).toBe("grab");
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 900, clientY: 300 });
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 860, clientY: 280 });
+      expect(el.style.cursor).toBe("grabbing");
+      expect(el.scrollLeft).toBe(540);
+      expect(el.scrollTop).toBe(320);
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 860, clientY: 280 });
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+      expect(el.style.cursor).toBe("grab");
+    });
+
+    it("o arrasto com zoom vale mesmo com o clique nas laterais desligado", async () => {
+      await openReader();
+      const el = viewport({ width: 2000, height: 600 });
+      fireEvent.pointerDown(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 500, clientY: 300 });
+      fireEvent.pointerMove(el, { pointerId: 1, pointerType: "mouse", clientX: 400, clientY: 300 });
+      fireEvent.pointerUp(el, { pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: 400, clientY: 300 });
+      expect(el.scrollLeft).toBe(100);
+    });
+
+    it("o centro esconde e traz de volta os controles; o duplo clique no centro aproxima e volta ao ajuste", async () => {
+      zonesOn();
+      await openReader();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const el = viewport();
+      click(el, 500);
+      expect(hidden()).toBe(false);
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      expect(hidden()).toBe(true);
+      click(el, 500);
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      expect(hidden()).toBe(false);
+
+      const zoomLabel = () => screen.getByRole("button", { name: /^Zoom atual/ }).textContent;
+      expect(zoomLabel()).toBe("100%");
+      click(el, 500);
+      click(el, 502);
+      expect(zoomLabel()).toBe("200%");
+      act(() => vi.advanceTimersByTime(DOUBLE_CLICK_MS));
+      // O duplo clique não mexe nos controles.
+      expect(hidden()).toBe(false);
+      click(el, 500);
+      click(el, 500);
+      expect(zoomLabel()).toBe("100%");
+    });
+
+    it("na Leitura Guiada e com um painel aberto, a página não responde ao clique", async () => {
+      zonesOn();
+      await openReader();
+      await userEvent.click(screen.getByRole("button", { name: "Índice de páginas" }));
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+      await userEvent.keyboard("{Escape}");
+      await userEvent.keyboard("g");
+      click(viewport(), 900);
+      expect(indicator()).toHaveTextContent("Página 1 de 5");
+    });
+
+    it("ao ligar a opção no painel, as zonas aparecem desenhadas por um instante", async () => {
+      await openReader();
+      await userEvent.click(screen.getByRole("button", { name: "Configurações de leitura" }));
+      const zonesGroup = screen.getByRole("radiogroup", { name: "Clique nas laterais" });
+      await userEvent.click(within(zonesGroup).getByRole("radio", { name: "Vira a página" }));
+      const hint = await screen.findByTestId("click-zones-hint");
+      expect(hint).toHaveTextContent("Página anterior");
+      expect(hint).toHaveTextContent("Próxima página");
+      await waitFor(() => expect(screen.queryByTestId("click-zones-hint")).toBeNull(), { timeout: 3000 });
+      expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "reader.clickZones")?.args.value).toBe("sides");
+    });
   });
 
   it("sem atalho para a ação, a dica do botão não mostra parênteses vazios", async () => {

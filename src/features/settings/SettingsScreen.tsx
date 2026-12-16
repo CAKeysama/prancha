@@ -35,6 +35,9 @@ import licenses from "../../generated/licenses.json";
 import { useTelemetry } from "../telemetry/telemetry-context";
 import { TelemetryDetails } from "../telemetry/TelemetryDetails";
 import { MalSettings } from "../mal/MalSettings";
+import { CopyReportButton } from "../diagnostics/Diagnostics";
+import { BackupGroup } from "../backup/Backup";
+import { WatchedFolders } from "./WatchedFolders";
 import { FontChoice, SoundControls } from "./PreferenceControls";
 
 /** A opção escolhida na pesquisa, destacada por um instante. */
@@ -237,10 +240,18 @@ function LicensesDialog({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
+type CacheKind = "covers" | "pages" | "online";
+
+const CACHE_TEXT: Record<CacheKind, { title: string; confirm: string; body: string; done: string }> = {
+  covers: { title: "Limpar as miniaturas?", confirm: "Limpar miniaturas", body: "As capas são recriadas em segundo plano. HQs, favoritos, coleções e progresso não mudam.", done: "Miniaturas removidas" },
+  pages: { title: "Limpar o cache de páginas?", confirm: "Limpar cache", body: "As próximas aberturas de arquivos CBR e CB7 podem demorar um pouco mais. Nada mais é alterado.", done: "Cache de páginas limpo" },
+  online: { title: "Limpar as páginas lidas online?", confirm: "Limpar páginas", body: "Os capítulos lidos voltam a ser buscados na fonte. Capítulos baixados e o progresso não mudam.", done: "Páginas online removidas" },
+};
+
 function StorageSection() {
   const toast = useToast();
   const [info, setInfo] = useState<StorageInfo | null>(null);
-  const [confirm, setConfirm] = useState<null | "covers" | "pages">(null);
+  const [confirm, setConfirm] = useState<null | CacheKind>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [covers, setCovers] = useState<{ total: number; done: number } | null>(null);
   const refresh = () => void api.storageInfo().then(setInfo).catch(() => undefined);
@@ -253,12 +264,12 @@ function StorageSection() {
       }),
     [],
   );
-  const clear = async (what: "covers" | "pages") => {
+  const clear = async (what: CacheKind) => {
     setConfirm(null);
     setBusy(what);
     try {
-      const freed = what === "covers" ? await api.clearCoverCache() : await api.clearPageCache();
-      toast.success(what === "covers" ? "Miniaturas removidas" : "Cache de páginas limpo", `${formatBytes(freed)} liberados.${what === "covers" ? " As capas estão sendo recriadas." : ""}`);
+      const freed = what === "covers" ? await api.clearCoverCache() : what === "online" ? await api.clearOnlineCache() : await api.clearPageCache();
+      toast.success(CACHE_TEXT[what].done, `${formatBytes(freed)} liberados.${what === "covers" ? " As capas estão sendo recriadas." : ""}`);
       refresh();
     } catch (e) {
       toast.error("Não foi possível limpar o cache", errorMessage(e));
@@ -267,7 +278,7 @@ function StorageSection() {
     }
   };
   return (
-    <Section id="armazenamento" title="Armazenamento" description="Limpar caches não apaga suas HQs nem o progresso.">
+    <Section id="armazenamento" title="Armazenamento" description="Limpar caches não apaga suas HQs nem o progresso. Cópias de segurança no fim da página.">
       <SettingRow id="pasta" label="Pasta de dados do aplicativo" description={info ? <span className="font-mono text-xs break-all select-text">{info.dataDir}</span> : "Carregando…"}>
         <Button icon={FolderOpen} onClick={() => void api.openDataDir().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
           Abrir pasta
@@ -276,11 +287,12 @@ function StorageSection() {
       <Anchor id="uso">
         <p className="font-medium">Espaço usado</p>
         {info ? (
-          <dl className="mt-2 grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+          <dl className="mt-2 grid grid-cols-4 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
             {[
               ["Catálogo (banco de dados)", info.databaseBytes],
               ["Miniaturas de capas", info.coversBytes],
               ["Cache de páginas (CBR/CB7)", info.pagesBytes],
+              ["Páginas lidas online", info.onlineBytes],
             ].map(([label, bytes]) => (
               <div key={label as string} className="rounded-md border border-border bg-surface px-3 py-2">
                 <dt className="text-xs text-muted">{label}</dt>
@@ -303,16 +315,20 @@ function StorageSection() {
           Limpar cache de páginas
         </Button>
       </SettingRow>
+      <SettingRow id="limpar-online" label="Limpar páginas lidas online" description="Páginas de capítulos lidos online, guardadas por 24 horas para voltar e baixar sem usar a internet. Até 1 GB.">
+        <Button icon={Trash2} loading={busy === "online"} onClick={() => setConfirm("online")}>
+          Limpar páginas online
+        </Button>
+      </SettingRow>
+      <BackupGroup anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm === "covers" ? "Limpar as miniaturas?" : "Limpar o cache de páginas?"}
-        confirmLabel={confirm === "covers" ? "Limpar miniaturas" : "Limpar cache"}
+        title={confirm ? CACHE_TEXT[confirm].title : ""}
+        confirmLabel={confirm ? CACHE_TEXT[confirm].confirm : ""}
         onCancel={() => setConfirm(null)}
         onConfirm={() => void clear(confirm!)}
       >
-        {confirm === "covers"
-          ? "As capas são recriadas em segundo plano. HQs, favoritos, coleções e progresso não mudam."
-          : "As próximas aberturas de arquivos CBR e CB7 podem demorar um pouco mais. Nada mais é alterado."}
+        {confirm && CACHE_TEXT[confirm].body}
       </ConfirmDialog>
     </Section>
   );
@@ -335,6 +351,43 @@ function ReleaseRow({ release, installed }: { release: ReleaseInfo; installed: b
         </div>
       </details>
     </li>
+  );
+}
+
+/** Registro local de falhas. Copiar e abrir a pasta não enviam nada; a pessoa decide o que colar num relato. */
+function DiagnosticsGroup() {
+  const { settings } = useSettings();
+  const save = useSave();
+  const toast = useToast();
+  return (
+    <div role="group" aria-labelledby="settings-diagnostico-title" className="space-y-3 border-y border-border py-3">
+      <div>
+        <h3 id="settings-diagnostico-title" className="font-semibold">
+          Diagnóstico
+        </h3>
+        <p className="text-sm text-muted">Um registro de falhas fica só neste computador. Serve para você relatar um problema, se quiser.</p>
+      </div>
+      <SettingRow
+        id="diagnostico-relatorio"
+        label="Relatório de diagnóstico"
+        description="Versão, sistema, contagens e as últimas linhas do registro, sem títulos, caminhos nem e-mails. Cole num relato de problema. Nada é enviado."
+      >
+        <CopyReportButton>Copiar relatório</CopyReportButton>
+      </SettingRow>
+      <SettingRow id="diagnostico-pasta" label="Registros" description="Ficam só neste computador, em até cinco arquivos de 2 MB.">
+        <Button icon={FolderOpen} onClick={() => void api.diagnosticsOpenLogs().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
+          Abrir pasta de registros
+        </Button>
+      </SettingRow>
+      <Anchor id="diagnostico-detalhado">
+        <Switch
+          label="Registro detalhado"
+          description="Vale a partir da próxima abertura. Grava mais detalhes técnicos, sem dados pessoais."
+          checked={settings["diagnostics.verbose"]}
+          onChange={(v) => save("diagnostics.verbose", v)}
+        />
+      </Anchor>
+    </div>
   );
 }
 
@@ -594,7 +647,8 @@ function NotificationsSection() {
         {row("notif-downloads", "notifications.downloadsCompleted", "Downloads concluídos", "Capítulos baixados de uma mesma obra são agrupados.")}
         {row("notif-falhas", "notifications.downloadsFailed", "Falhas de download", "Capítulos que não puderam ser baixados.")}
         {row("notif-sincronizacao", "notifications.sync", "Problemas de sincronização", "Quando a fonte de uma obra acompanhada não responde.")}
-        {row("notif-biblioteca", "notifications.library", "Avisos da biblioteca", "Importações com arquivos recusados e HQs cujo arquivo foi movido ou excluído.")}
+        {row("notif-extensoes", "notifications.extensions", "Versões novas das extensões", "Um aviso só para todas as extensões instaladas que podem ser atualizadas.")}
+        {row("notif-biblioteca", "notifications.library", "Avisos da biblioteca", "HQs novas das pastas monitoradas, importações com arquivos recusados e HQs cujo arquivo foi movido ou excluído.")}
       </Section>
       <Section id="notificacoes-sistema" title="Notificações do sistema operacional" description="Só com o Prancha em segundo plano. A central guarda tudo mesmo com elas desligadas.">
         <Anchor id="notif-nativas">
@@ -986,6 +1040,17 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                     ]}
                   />
                   <SegmentedRow
+                    id="zonas"
+                    label="Clique nas laterais"
+                    description="Esquerda e direita da página viram a página; o centro mostra ou esconde os controles. Duplo clique no centro aproxima."
+                    value={settings["reader.clickZones"]}
+                    onChange={(v) => save("reader.clickZones", v)}
+                    options={[
+                      { value: "off", label: "Desligado" },
+                      { value: "sides", label: "Vira a página" },
+                    ]}
+                  />
+                  <SegmentedRow
                     id="fim"
                     label="Ao avançar depois da última página"
                     value={settings["reader.end"]}
@@ -1052,6 +1117,7 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                       Recriar capas
                     </Button>
                   </SettingRow>
+                  <WatchedFolders anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
                 </Section>
               )}
 
@@ -1104,6 +1170,7 @@ export function SettingsScreen({ section }: { section?: string } = {}) {
                       Ver visão geral
                     </Button>
                   </SettingRow>
+                  <DiagnosticsGroup />
                   <SettingRow id="licencas" label="Licenças de terceiros">
                     <Button icon={Scale} onClick={() => setLicensesOpen(true)}>
                       Ver licenças

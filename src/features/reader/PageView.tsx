@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { Spinner } from "../../components/Feedback";
 import type { Size } from "../../domain/reader";
 import { renderPdfPage } from "../../services/pdf";
+import { logPageFailure } from "../../services/diagnostics";
 import { fetchPageError, type PageSrc } from "../../services/urls";
 
 /** Espera curta só aparece se demorar: a página já pronta (pré-carregada, em cache) entra sem piscar. */
@@ -55,6 +56,9 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
   // Guardados junto com o endereço: a resposta atrasada de uma tentativa antiga não vale para a nova.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ src: string; message: string } | null>(null);
+  // Uma imagem que falhou no visualizador mas que o app entrega na segunda consulta (a fila de páginas online a
+  // deixou para depois de um salto, por exemplo) é pedida de novo sozinha, uma vez.
+  const [autoRetried, setAutoRetried] = useState(false);
   if (failure?.src === src) {
     return <PageError index={index} message={failure.message} width={width} height={height} onRetry={() => setToken(Date.now())} />;
   }
@@ -73,8 +77,18 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
           setLoadedSrc(src);
           onSize(index, { width: img.naturalWidth, height: img.naturalHeight });
         }}
-        onError={() => void fetchPageError(src).then((message) => setFailure({ src, message }))}
-        className="block h-full w-full select-none"
+        onError={() =>
+          void fetchPageError(src).then(({ message, code }) => {
+            if (code === "undecodable" && !autoRetried) {
+              setAutoRetried(true);
+              setToken(Date.now());
+              return;
+            }
+            logPageFailure(src, code);
+            setFailure({ src, message });
+          })
+        }
+        className="p-page block h-full w-full select-none"
         style={{ objectFit: flush ? "fill" : "contain" }}
       />
     </div>
@@ -137,7 +151,7 @@ function PdfPage({ index, width, height, pdf, onSize }: Omit<PageViewProps, "src
   return (
     <div className="relative shrink-0 bg-white" style={{ width, height }}>
       {rendering && <PageLoading />}
-      <canvas ref={canvas} aria-label={`Página ${index + 1}`} aria-busy={rendering || undefined} role="img" className="block h-full w-full" />
+      <canvas ref={canvas} aria-label={`Página ${index + 1}`} aria-busy={rendering || undefined} role="img" className="p-page block h-full w-full" />
     </div>
   );
 }
