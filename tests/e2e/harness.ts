@@ -2,7 +2,7 @@
 // Cada sessão usa uma pasta de dados isolada; nada toca a biblioteca do usuário.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 
@@ -72,9 +72,15 @@ export async function launchApp(dataDir: string): Promise<AppSession> {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       WEBVIEW2_USER_DATA_FOLDER: join(dataDir, "webview"),
     },
-    stdio: "ignore",
+    // A saída de erro vai para a pasta de dados: se o app cair antes de abrir a janela, o motivo fica lá.
+    stdio: ["ignore", "ignore", openSync(join(dataDir, "stderr.log"), "w")],
   });
-  await waitForCdp(port);
+  try {
+    await waitForCdp(port);
+  } catch (e) {
+    const state = proc.exitCode !== null ? `o app saiu com o código ${proc.exitCode}` : "o app continua aberto";
+    throw new Error(`${(e as Error).message} (${state}; saída de erro em ${join(dataDir, "stderr.log")})`, { cause: e });
+  }
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   let page: Page | undefined;
   for (let i = 0; i < 80 && !page; i++) {

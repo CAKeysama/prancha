@@ -50,6 +50,16 @@ jobs:
       - name: Testes de ponta a ponta
         run: npx playwright test --trace off
 
+      # Quando algo falha, mostra o fim do registro de cada pasta de dados de teste (tests/.tmp/data/<teste>/logs).
+      - name: Registros do app
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem tests/.tmp/data -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host "== $($_.FullName)"
+            Get-Content $_.FullName -Tail 60
+          }
+
       - name: Capturas de tela
         if: always()
         uses: actions/upload-artifact@v7
