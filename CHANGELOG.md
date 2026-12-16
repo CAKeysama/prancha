@@ -3,6 +3,21 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.20.0] - 2026-12-16
+
+As extensões avisam quando têm versão nova, e um clique atualiza todas de uma vez.
+
+### Novidades
+
+- **Aviso de versões novas**: quando extensões instaladas ganham versão nova no repositório de onde vieram, a central de notificações mostra um aviso só, com os nomes ("3 extensões com versão nova"), que abre Extensões. Cada versão é anunciada uma vez. Dá para desligar em Configurações › Notificações › Versões novas das extensões.
+- **Contador em Extensões**: o item Extensões da barra lateral mostra quantas podem ser atualizadas.
+- **Atualizar todas**: na aba Instaladas, um botão atualiza de uma vez as extensões com versão nova. Cada uma passa pelas mesmas conferências de sempre (assinatura e SHA-256), e uma que falhar não atrapalha as outras nem perde a versão que funcionava.
+
+### Observações
+
+- Uma versão que pede permissões novas (outro site, acesso à internet ou guardar dados) não entra em "Atualizar todas": ela continua com o botão "Atualizar para", que mostra o que mudou antes de confirmar.
+- Com a leitura online ligada e alguma extensão instalada, o Prancha consulta na abertura os repositórios que não foram consultados no último dia. Antes, isso só acontecia ao sincronizar na tela Repositórios.
+
 ## [0.19.0] - 2026-12-16
 
 Dá para ler só com o mouse: um clique na lateral da página vira a página, e com zoom é só arrastar para ver o resto do quadro.
