@@ -699,11 +699,17 @@ mod tests {
 
         let target = tempfile::tempdir().unwrap();
         let current = target.path().join("prancha.db");
-        // Um banco aberto com algo ainda só no WAL, como numa queda.
-        let open = db::open(&current).unwrap();
+        // Um banco com algo ainda só no WAL, como depois de uma queda: os arquivos são copiados com a conexão
+        // ainda aberta noutra pasta (no Windows, um arquivo aberto não pode ser substituído).
+        let scratch = tempfile::tempdir().unwrap();
+        let crashed = scratch.path().join("prancha.db");
+        let open = db::open(&crashed).unwrap();
         open.execute("INSERT INTO collections (name, created_at, updated_at) VALUES ('Só aqui', 1, 1)", []).unwrap();
-        assert!(with_suffix(&current, "-wal").exists());
-        std::mem::forget(open);
+        for suffix in ["", "-wal", "-shm"] {
+            fs::copy(with_suffix(&crashed, suffix), with_suffix(&current, suffix)).unwrap();
+        }
+        drop(open);
+        assert!(fs::metadata(with_suffix(&current, "-wal")).unwrap().len() > 0);
 
         prepare_restore(target.path(), &Source::File { path: file.to_string_lossy().into() }).unwrap();
         assert!(apply_pending(target.path()).unwrap().ok);
