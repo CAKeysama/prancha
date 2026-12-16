@@ -1,6 +1,6 @@
 // Telas de repositórios, extensões, Explorar, obra e downloads, com o backend simulado.
 // O caminho de verdade, com extensão real e servidor local, é coberto por tests/e2e/extensions.spec.ts.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -138,6 +138,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 async function open(section: string) {
@@ -741,6 +742,32 @@ describe("Obra e capítulos", () => {
     await waitFor(() => expect(calls.find((c) => c.cmd === "chapter_open")?.args.id).toBe(2));
     expect(calls.some((c) => c.cmd === "downloads_enqueue")).toBe(false);
     expect(await screen.findByText("Fora do ar.")).toBeTruthy();
+  });
+
+  it("o leitor avisa a página na tela, para ela passar na frente na fila da fonte", async () => {
+    const chapters = [chapter(1, "Um", { order: 0 })];
+    handlers.series_stored = () => view(chapters);
+    handlers.series_open = () => view(chapters);
+    handlers.chapter_open = () => ({ id: 1, seriesId: 1, seriesTitle: "Obra", title: "Um", pageCount: 12, start: { pageIndex: 3, pageCount: 12, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, comicId: null, genres: [], readerMode: "single", readerDirection: "ltr" });
+    const preloaded: string[] = [];
+    class FakeImage {
+      decoding = "auto";
+      fetchPriority = "auto";
+      onload: (() => void) | null = null;
+      set src(url: string) {
+        if (url) preloaded.push(url);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    await openSeries();
+    await userEvent.click(await screen.findByRole("button", { name: "Ler" }));
+    await screen.findByRole("img", { name: "Página 4" });
+    // Num capítulo online, quatro páginas à frente e uma atrás.
+    await waitFor(() => expect(preloaded.map((url) => url.split("/online-page/1/")[1])).toEqual(["4", "5", "6", "7", "2"]));
+    const focus = () => calls.filter((c) => c.cmd === "chapter_focus").map((c) => c.args);
+    await waitFor(() => expect(focus().at(-1)).toEqual({ id: 1, index: 3 }));
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(focus().at(-1)).toEqual({ id: 1, index: 4 }));
   });
 
   it("baixa um capítulo, só os selecionados ou todos", async () => {

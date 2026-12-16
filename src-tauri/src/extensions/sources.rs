@@ -967,6 +967,8 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
                 Some((page, ratio, updated_at)) if page < count && !(completed && page >= count - 1) => Progress { page_index: page, page_count: count, scroll_ratio: ratio, updated_at },
                 _ => Progress { page_index: 0, page_count: count, scroll_ratio: 0.0, updated_at: now_ms() },
             };
+            // A página onde a leitura começa passa na frente das vizinhas (M08).
+            core.page_gate.set_focus(id, start.page_index.max(0) as usize);
             (count, start, None)
         }
     };
@@ -1006,7 +1008,7 @@ pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &
             None => fetch_pages(core, id, &chapter, &extension, None)?,
         };
         let page = pages.get(index).ok_or_else(|| AppError::user("page_not_found", "Esta página não existe."))?;
-        let _permit = core.page_gate.enter();
+        let _permit = core.page_gate.enter(id, index)?;
         downloads::wait_turn(core, &format!("{}/{}", chapter.extension_id, chapter.source_id), source.min_interval_ms, &Cancel::default())?;
         downloads::fetch_page(core, &extension, page, index, None).inspect_err(|_| {
             // Endereços de página podem expirar: a próxima tentativa pede a lista de novo.
@@ -1033,6 +1035,11 @@ fn mime_of(kind: &str) -> &'static str {
         "avif" => "image/avif",
         _ => "image/jpeg",
     }
+}
+
+/// O leitor avisa a página que está na tela: ela e as seguintes passam na frente na fila da fonte.
+pub fn focus_page(core: &Core, id: i64, index: usize) {
+    core.page_gate.set_focus(id, index);
 }
 
 pub fn save_chapter_progress(conn: &Connection, id: i64, page_index: i64, page_count: i64, scroll_ratio: f64) -> AppResult<()> {

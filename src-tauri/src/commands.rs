@@ -1454,6 +1454,12 @@ pub async fn chapter_save_progress(state: S<'_>, id: i64, page_index: i64, page_
     changing(&state, move |c| sources::save_chapter_progress(&c.db(), id, page_index, page_count, scroll_ratio)).await
 }
 
+/// A página na tela de um capítulo online: ela passa na frente na fila da fonte. Não grava nada.
+#[tauri::command]
+pub fn chapter_focus(state: S<'_>, id: i64, index: usize) {
+    sources::focus_page(&state, id, index);
+}
+
 #[tauri::command]
 pub async fn chapter_reset_progress(state: S<'_>, id: i64) -> AppResult<()> {
     changing(&state, move |c| sources::reset_chapter_progress(&c.db(), id)).await

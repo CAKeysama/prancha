@@ -142,6 +142,8 @@ export interface ReaderContent {
   forgetDetectedMode?: boolean;
   /** A cada página que passa. */
   onPage?: (page: number) => void;
+  /** Quantas visões à frente pré-carregar. Sem isto, 2. */
+  preloadAhead?: number;
   /** Ainda vem mais um capítulo depois da última página. */
   waitingForNext?: boolean;
   /** O que aparece depois da última página. */
@@ -265,7 +267,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   const toast = useToast();
   const { settings, update } = useSettings();
   const onboarding = useOnboarding();
-  const { pageCount, chapters, saveMode, saveDirection, forgetDetectedMode, onPage, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
+  const { pageCount, chapters, saveMode, saveDirection, forgetDetectedMode, onPage, preloadAhead = 2, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
   const [chosenDirection, setChosenDirection] = useState(content.chosenDirection);
   const direction: ReadingDirection = chosenDirection ?? settings["reader.direction"];
   const fit = settings["reader.fit"];
@@ -347,11 +349,12 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     if (continuous) lifecycle?.view({ pages: [pageRef.current], how: "restore" });
   }, [continuous, lifecycle]);
 
-  // Pré-carrega as próximas duas visões e a anterior.
+  // Pré-carrega as próximas visões (duas, ou mais nos capítulos online) e a anterior, nessa ordem.
   const neighbors = useMemo(() => {
     if (continuous) return [];
-    return [spreads[spreadIdx + 1], spreads[spreadIdx + 2], spreads[spreadIdx - 1]].flat().filter((p): p is number => p !== undefined);
-  }, [spreads, spreadIdx, continuous]);
+    const ahead = Array.from({ length: preloadAhead }, (_, i) => spreads[spreadIdx + i + 1]);
+    return [...ahead, spreads[spreadIdx - 1]].flat().filter((p): p is number => p !== undefined);
+  }, [spreads, spreadIdx, continuous, preloadAhead]);
   usePreload(content.pageSrc, neighbors, !pdf, onSize);
 
   const goToPage = useCallback(

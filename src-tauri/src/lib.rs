@@ -305,6 +305,7 @@ pub fn run() {
             commands::comic_set_reader_direction,
             commands::chapter_open,
             commands::chapter_save_progress,
+            commands::chapter_focus,
             commands::chapter_reset_progress,
             commands::chapter_acknowledge,
             commands::chapter_reading_start,

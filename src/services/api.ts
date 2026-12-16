@@ -206,6 +206,8 @@ export const api = {
   comicSetReaderMode: (id: number, mode: ReaderMode | null) => call<void>("comic_set_reader_mode", { id, mode }),
   comicSetReaderDirection: (id: number, direction: ReadingDirection | null) => call<void>("comic_set_reader_direction", { id, direction }),
   chapterOpen: (requestId: string, id: number) => call<ChapterSession>("chapter_open", { requestId, id }),
+  /** A página na tela de um capítulo online passa na frente na fila da fonte. */
+  chapterFocus: (id: number, index: number) => call<void>("chapter_focus", { id, index }),
   chapterSaveProgress: (id: number, pageIndex: number, pageCount: number, scrollRatio: number) => call<void>("chapter_save_progress", { id, pageIndex, pageCount, scrollRatio }),
   chapterResetProgress: (id: number) => call<void>("chapter_reset_progress", { id }),
   chapterAcknowledge: (id: number) => call<ChapterReadInfo>("chapter_acknowledge", { id }),

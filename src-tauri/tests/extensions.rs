@@ -2401,6 +2401,43 @@ fn a_blocked_series_takes_its_cached_pages_along() {
 }
 
 #[test]
+fn after_a_jump_the_new_page_goes_ahead_of_the_old_neighbors() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let slow = serve(|seen| {
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number)).header("Content-Type", "image/png").after(Duration::from_millis(250))
+    });
+    let list = (0..45).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let chapter_id = chapter(&core, "obra", &format!("{}|{list}", slow.base));
+    sources::save_chapter_progress(&core.db(), chapter_id, 3, 45, 0.0).unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().start.page_index, 3);
+
+    // Lendo a 3: o leitor pede a página e as vizinhas, mais do que as 4 vagas.
+    let started = Instant::now();
+    let old: Vec<_> = (3..13)
+        .map(|index| {
+            let core = core.clone();
+            std::thread::spawn(move || sources::chapter_page(&core, chapter_id, index).map(|_| ()).map_err(|e| e.code()))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(60));
+    // Salto para a 40.
+    sources::focus_page(&core, chapter_id, 40);
+    let jumped = Instant::now();
+    sources::chapter_page(&core, chapter_id, 40).unwrap();
+    let waited = jumped.elapsed();
+    let results: Vec<_> = old.into_iter().map(|t| t.join().unwrap()).collect();
+    let skipped = results.iter().filter(|r| r.as_ref().err() == Some(&"page_skipped")).count();
+    assert_eq!(skipped, 6, "as que ainda esperavam desistem: {results:?}");
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 4, "as que já estavam na fonte terminam: {results:?}");
+    // A 40 espera só uma das 4 em andamento terminar, e não as 6 da fila: só 5 pedidos chegam à fonte.
+    assert_eq!(slow.seen().len(), 5, "as distantes nem chegaram à fonte");
+    assert_eq!(slow.seen().last().unwrap().path, "/40.png");
+    assert!(waited < Duration::from_millis(1500), "a 40 esperou {waited:?}");
+    println!("salto atendido em {waited:?}, {:?} desde a abertura", started.elapsed());
+}
+
+#[test]
 fn a_downloaded_chapter_opens_from_the_file_and_keeps_the_online_progress() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = pages_server();

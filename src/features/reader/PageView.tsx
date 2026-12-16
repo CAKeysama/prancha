@@ -56,6 +56,9 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
   // Guardados junto com o endereço: a resposta atrasada de uma tentativa antiga não vale para a nova.
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ src: string; message: string } | null>(null);
+  // Uma imagem que falhou no visualizador mas que o app entrega na segunda consulta (a fila de páginas online a
+  // deixou para depois de um salto, por exemplo) é pedida de novo sozinha, uma vez.
+  const [autoRetried, setAutoRetried] = useState(false);
   if (failure?.src === src) {
     return <PageError index={index} message={failure.message} width={width} height={height} onRetry={() => setToken(Date.now())} />;
   }
@@ -76,6 +79,11 @@ function ImagePage({ src: srcOf, index, width, height, flush, onSize }: Omit<Pag
         }}
         onError={() =>
           void fetchPageError(src).then(({ message, code }) => {
+            if (code === "undecodable" && !autoRetried) {
+              setAutoRetried(true);
+              setToken(Date.now());
+              return;
+            }
             logPageFailure(src, code);
             setFailure({ src, message });
           })

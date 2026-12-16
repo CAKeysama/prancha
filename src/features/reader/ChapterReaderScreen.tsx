@@ -20,6 +20,8 @@ let requestCounter = 0;
 
 /** Quantas páginas antes do fim o próximo capítulo já é pedido, para a passagem não ter espera. */
 const NEAR_THE_END = 5;
+/** Visões pré-carregadas à frente num capítulo online: a fila do backend atende a página na tela primeiro. */
+const ONLINE_PRELOAD_AHEAD = 4;
 
 /** O leitor avisa que continua aberto: sem isso, a sessão deixa de valer como "Lendo" (reading.rs, SESSION_STALE_MS). */
 const HEARTBEAT_MS = 60_000;
@@ -175,9 +177,12 @@ function ChapterStream({ first, zoomState, onOpen, fromChapters }: { first: Chap
 
   const onPage = useCallback(
     (page: number) => {
+      // A página na tela e as seguintes passam na frente das que ficaram para trás (M08).
+      const chapter = chapterAt(chapters, page);
+      void api.chapterFocus(chapter.id, page - chapter.first).catch(() => undefined);
       if (failure === null && page >= total - NEAR_THE_END) loadNext();
     },
-    [total, failure, loadNext],
+    [chapters, total, failure, loadNext],
   );
 
   const content = useMemo<ReaderContent>(() => {
@@ -205,6 +210,7 @@ function ChapterStream({ first, zoomState, onOpen, fromChapters }: { first: Chap
       saveDirection: (direction) => void api.seriesSetReaderDirection(first.seriesId, direction).catch(() => undefined),
       scope: "Só nesta obra",
       onPage,
+      preloadAhead: ONLINE_PRELOAD_AHEAD,
       waitingForNext: nextId !== null,
       ending: (
         <div className="flex flex-col items-center gap-2 text-center text-sm text-muted">

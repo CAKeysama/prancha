@@ -5,6 +5,7 @@ pub mod install;
 pub mod minors;
 pub mod net;
 pub mod page_cache;
+pub mod page_queue;
 pub mod reading;
 pub mod recommended;
 pub mod repository;

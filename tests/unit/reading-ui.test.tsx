@@ -492,6 +492,17 @@ describe("Leitor", () => {
     expect(await screen.findByRole("img", { name: "Página 2" })).toBeInTheDocument();
   });
 
+  it("imagem que o visualizador recusou mas o app entrega é pedida de novo uma vez antes do aviso", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("png", { status: 200 })));
+    await openReader();
+    fireEvent.error(screen.getByRole("img", { name: "Página 1" }));
+    await waitFor(() => expect(screen.getByRole("img", { name: "Página 1" }).getAttribute("src")).toMatch(/\?r=\d+$/));
+    expect(screen.queryByText("Página 1 indisponível")).toBeNull();
+    fireEvent.error(screen.getByRole("img", { name: "Página 1" }));
+    expect(await screen.findByText("Página 1 indisponível")).toBeInTheDocument();
+    expect(screen.getByText(/formato não suportado/)).toBeInTheDocument();
+  });
+
   it("enquanto carrega, a página não anuncia nada; pronta, deixa de estar ocupada", async () => {
     await openReader();
     const img = screen.getByRole("img", { name: "Página 1" });

@@ -11,6 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::extensions::downloads::Downloads;
 use crate::extensions::net::Net;
 use crate::extensions::page_cache::PageCache;
+use crate::extensions::page_queue::PageQueue;
 use crate::extensions::runtime::SourceEngine;
 use crate::extensions::sources::{ChapterPages, Gate, Requests};
 use crate::extensions::suwayomi::Suwayomi;
@@ -60,7 +61,7 @@ pub struct Core {
     pub requests: Requests,
     pub cover_gate: Gate,
     /// Separada das capas: a página que a pessoa está lendo não espera uma grade de capas.
-    pub page_gate: Gate,
+    pub page_gate: PageQueue,
     pub chapter_pages: ChapterPages,
     pub page_cache: PageCache,
     /// Também só no primeiro uso: sem repositório do Mihon, nada é baixado nem iniciado.
@@ -94,7 +95,7 @@ impl Core {
         // Capas pendentes ou geradas com parâmetros antigos são refeitas em segundo plano.
         importer.enqueue_covers();
         let page_cache = PageCache::new(paths.online_cache.clone());
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: Gate::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net: Arc::new(Net::from_env()), engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), notifier: OnceLock::new(), telemetry, mal })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
