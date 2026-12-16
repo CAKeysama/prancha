@@ -205,6 +205,7 @@ export const api = {
   seriesOpen: (requestId: string, id: number) => call<SeriesView>("series_open", { requestId, id }),
   seriesSetFollowing: (id: number, following: boolean) => call<SeriesCard>("series_set_following", { id, following }),
   seriesSetChapterSort: (id: number, sort: "asc" | "desc") => call<SeriesCard>("series_set_chapter_sort", { id, sort }),
+  seriesSetHiddenGroups: (id: number, hidden: string[]) => call<SeriesView>("series_set_hidden_groups", { id, hidden }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),
   seriesSetReaderDirection: (id: number, direction: ReadingDirection) => call<void>("series_set_reader_direction", { id, direction }),
   /** `null` volta ao padrão das configurações. */

@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { App } from "../../src/app/App";
-import { chapterFinished, chapterStream, extensionsNavLabel, updateAllSummary, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "../../src/domain/online";
+import { chapterFinished, chapterStream, missingBetween, missingChapters, missingLabel, extensionsNavLabel, updateAllSummary, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "../../src/domain/online";
 
 const MIHON_MESSAGE = "Este repositório distribui extensões para Mihon e não possui pacotes compatíveis com o Prancha.";
 const FINGERPRINT = "6660b9881c97baa88baa6554bd13968143242814febe85825bc8a69b736ff054";
@@ -99,7 +99,7 @@ function card(id: number, title: string, overrides: Partial<SeriesCard> = {}): S
 }
 
 function chapter(id: number, title: string, overrides: Partial<ChapterView> = {}): ChapterView {
-  return { id, remoteId: String(id), title, number: String(id), publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, ...overrides };
+  return { id, remoteId: String(id), title, number: String(id), publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, group: null, hidden: false, ...overrides };
 }
 
 let handlers: Record<string, (args: Record<string, unknown>) => unknown>;
@@ -688,6 +688,7 @@ describe("Obra e capítulos", () => {
     collections: [],
     sourceError: null,
     sourceProtected: false,
+    groups: [],
     ...overrides,
   });
 
@@ -715,6 +716,40 @@ describe("Obra e capítulos", () => {
     expect(text).not.toContain("Página 2 de 5");
     expect(screen.queryByText("Autoria")).toBeNull();
     expect(screen.queryByText("Gêneros")).toBeNull();
+  });
+
+  it("grupos de tradução: mostra o grupo, esconde o escolhido e aponta capítulos faltando", async () => {
+    const chapters = [
+      chapter(1, "Início", { number: "1", group: "Alfa" }),
+      chapter(2, "Início", { number: "1", group: "Beta" }),
+      chapter(3, "Meio", { number: "2", group: "Alfa" }),
+      chapter(4, "Depois", { number: "5", group: "Alfa" }),
+    ];
+    const groups = [
+      { name: "Alfa", chapters: 3, hidden: false },
+      { name: "Beta", chapters: 1, hidden: false },
+    ];
+    handlers.series_stored = () => view(chapters, { groups });
+    handlers.series_open = () => view(chapters, { groups });
+    handlers.series_set_hidden_groups = (args) =>
+      view(
+        chapters.map((c) => ({ ...c, hidden: (args.hidden as string[]).includes(c.group ?? "") })),
+        { groups: groups.map((g) => ({ ...g, hidden: (args.hidden as string[]).includes(g.name) })) },
+      );
+    await openSeries();
+    expect(await screen.findAllByTestId("chapter")).toHaveLength(4);
+    expect(screen.getByTestId("missing-chapters").textContent).toBe("Faltam 2 capítulos (3–4)");
+    const filter = screen.getByRole("group", { name: "Grupos de tradução" });
+    const beta = within(filter).getByRole("button", { name: /Beta/ });
+    expect(beta.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByTestId("chapter").filter((row) => row.textContent?.includes("Beta"))).toHaveLength(1);
+
+    await userEvent.click(beta);
+    await waitFor(() => expect(screen.getAllByTestId("chapter")).toHaveLength(3));
+    expect(calls.find((c) => c.cmd === "series_set_hidden_groups")?.args).toEqual({ id: 1, hidden: ["Beta"] });
+    expect(within(filter).getByRole("button", { name: /Beta/ }).getAttribute("aria-pressed")).toBe("false");
+    // O último grupo à vista não pode ser escondido.
+    expect(within(filter).getByRole("button", { name: /Alfa/ })).toBeDisabled();
   });
 
   it("com a fonte fora do ar, mostra o último conhecido e deixa ler o que é local", async () => {
@@ -897,12 +932,29 @@ describe("regras puras", () => {
   });
 
   it("capítulos em sequência começam onde o anterior termina", () => {
-    const session = (id: number, pageCount: number, comicId: number | null = null) => ({ id, seriesId: 1, seriesTitle: "Obra", title: `Cap ${id}`, pageCount, start: { pageIndex: 0, pageCount, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, comicId, genres: [], readerMode: null, readerDirection: null });
+    const session = (id: number, pageCount: number, comicId: number | null = null) => ({ id, seriesId: 1, seriesTitle: "Obra", title: `Cap ${id}`, pageCount, start: { pageIndex: 0, pageCount, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, number: String(id), nextNumber: null, comicId, genres: [], readerMode: null, readerDirection: null });
     expect(chapterStream([session(7, 6), session(8, 5, 3), session(9, 2)])).toEqual([
-      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null },
-      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3 },
-      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null },
+      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null, gap: null },
+      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3, gap: null },
+      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null, gap: null },
     ]);
+    // Do 9 para o 12, faltam o 10 e o 11; o 12.5 não abre buraco.
+    const [, twelve, half] = chapterStream([session(9, 2), { ...session(12, 3), number: "12" }, { ...session(13, 1), number: "12.5" }]);
+    expect(twelve!.gap).toBe("Faltam 2 capítulos (10–11)");
+    expect(half!.gap).toBeNull();
+  });
+
+  it("capítulos faltando contam pela parte inteira e ignoram o que não é número", () => {
+    expect(missingChapters(["1", "2", "5", "5.5", "Extra", null, "7"])).toEqual({ count: 3, ranges: [{ from: 3, to: 4 }, { from: 6, to: 6 }] });
+    expect(missingChapters(["16", "16.5", "17"]).count).toBe(0);
+    expect(missingChapters(["5", "6"]).count).toBe(0);
+    expect(missingChapters(["1", "500"]).count).toBe(0);
+    expect(missingChapters([]).count).toBe(0);
+    expect(missingLabel(missingChapters(["1", "3"]))).toBe("Falta 1 capítulo (2)");
+    expect(missingLabel(missingChapters(["1", "4", "6"]))).toBe("Faltam 3 capítulos (2–3, 5)");
+    expect(missingBetween("4", "4.5")).toBeNull();
+    expect(missingBetween("Extra", "9")).toBeNull();
+    expect(missingBetween("3", "6")).toEqual({ from: 4, to: 5 });
   });
 
   it("um capítulo só termina quando está marcado como lido, não pela página guardada", () => {

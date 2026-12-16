@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, CloudOff, Download, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CloudOff, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
@@ -19,12 +19,16 @@ import {
   READ_STATE_LABELS,
   SERIES_STATUS_LABELS,
   applyReadInfo,
+  groupLabel,
   languageName,
+  missingChapters,
+  missingLabel,
   previousChapters,
   sortedChapters,
   type ChapterReadInfo,
   type ChapterReadState,
   type ChapterView,
+  type GroupView,
   type SeriesView,
 } from "../../domain/online";
 import { formatDate } from "../../domain/progress";
@@ -100,7 +104,21 @@ interface RowActions {
   onReadPrevious: (id: number) => void;
 }
 
-const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevious, actions }: { chapter: ChapterView; selected: boolean; busy: boolean; hasPrevious: boolean; actions: RowActions }) {
+const ChapterRow = memo(function ChapterRow({
+  chapter,
+  selected,
+  busy,
+  hasPrevious,
+  showGroup,
+  actions,
+}: {
+  chapter: ChapterView;
+  selected: boolean;
+  busy: boolean;
+  hasPrevious: boolean;
+  showGroup: boolean;
+  actions: RowActions;
+}) {
   const download = chapter.download;
   const active = isActive(chapter);
   const failed = download?.status === "failed";
@@ -108,6 +126,7 @@ const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevio
   const statusId = useId();
   const started = chapter.readState === "reading" || chapter.readState === "in_progress";
   const details = [
+    showGroup ? groupLabel(chapter.group) : null,
     chapter.publishedAt ? publishedDate(chapter.publishedAt) : null,
     CHAPTER_STATE_LABELS[chapter.state],
     started && chapter.progress ? `Página ${chapter.progress.pageIndex + 1} de ${chapter.progress.pageCount}` : null,
@@ -182,6 +201,42 @@ const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevio
     </li>
   );
 });
+
+/** Grupos de tradução da obra: cada um aparece ou fica escondido. Esconder não apaga progresso. */
+function GroupFilter({ groups, onChange }: { groups: GroupView[]; onChange: (hidden: string[]) => void }) {
+  const visible = groups.filter((g) => !g.hidden && g.chapters > 0).length;
+  const toggle = (group: GroupView) => {
+    const hidden = groups.filter((g) => (g.name === group.name ? !g.hidden : g.hidden)).map((g) => g.name);
+    onChange(hidden);
+  };
+  return (
+    <div role="group" aria-label="Grupos de tradução" className="mb-2 flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-sm text-muted">Grupos:</span>
+      {groups.map((group) => {
+        const shown = !group.hidden;
+        const last = shown && group.chapters > 0 && visible === 1;
+        return (
+          <button
+            key={group.name}
+            type="button"
+            aria-pressed={shown}
+            disabled={last}
+            title={last ? "Pelo menos um grupo fica à vista" : undefined}
+            onClick={() => toggle(group)}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed",
+              shown ? "border-accent-emphasis bg-accent-subtle text-accent-fg" : "border-border bg-surface text-muted line-through decoration-muted/60 hover:bg-hover hover:text-fg",
+            )}
+          >
+            {shown ? <Check size={13} aria-hidden /> : <EyeOff size={13} aria-hidden />}
+            {groupLabel(group.name)}
+            <span className="text-xs font-normal opacity-80">{group.chapters}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function SeriesScreen({ id }: { id: number }) {
   const nav = useNav();
@@ -279,7 +334,8 @@ export function SeriesScreen({ id }: { id: number }) {
     });
   }, [id, readStored]);
 
-  const chapters = useMemo(() => (view ? sortedChapters(view.chapters, view.chapterSort) : []), [view]);
+  const chapters = useMemo(() => (view ? sortedChapters(view.chapters.filter((chapter) => !chapter.hidden), view.chapterSort) : []), [view]);
+  const missing = useMemo(() => missingChapters(chapters.map((chapter) => chapter.number)), [chapters]);
 
   const enqueueRef = useRef<(ids: number[]) => Promise<void>>(async () => undefined);
   const cancelRef = useRef<(chapterId: number, downloadId: number) => Promise<void>>(async () => undefined);
@@ -401,6 +457,15 @@ export function SeriesScreen({ id }: { id: number }) {
     if (!view) return;
     setView({ ...view, favorite: !view.favorite });
     await actions.toggleSeriesFavorite(view);
+  };
+  const setHiddenGroups = async (hidden: string[]) => {
+    try {
+      const stored = await api.seriesSetHiddenGroups(id, hidden);
+      setView((current) => current && { ...stored, sourceError: current.sourceError, sourceProtected: current.sourceProtected });
+      setSelected(new Set());
+    } catch (e) {
+      toast.error("Não foi possível mudar os grupos", errorMessage(e));
+    }
   };
   const toggleSort = async () => {
     if (!view) return;
@@ -545,6 +610,12 @@ export function SeriesScreen({ id }: { id: number }) {
                 </span>
               )}
             </div>
+            {view.groups.length > 0 && <GroupFilter groups={view.groups} onChange={(hidden) => void setHiddenGroups(hidden)} />}
+            {missing.count > 0 && (
+              <p className="mb-1 text-sm text-muted" data-testid="missing-chapters">
+                {missingLabel(missing)}
+              </p>
+            )}
             {chapters.length === 0 && !refreshing && <p className="py-3 text-sm text-muted">Nenhum capítulo disponível.</p>}
             <ul>
               {chapters.map((chapter) => (
@@ -554,6 +625,7 @@ export function SeriesScreen({ id }: { id: number }) {
                   selected={selected.has(chapter.id)}
                   busy={busy.has(chapter.id)}
                   hasPrevious={chapter.order > firstOrder}
+                  showGroup={view.groups.length > 0}
                   actions={rowActions}
                 />
               ))}

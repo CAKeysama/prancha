@@ -3107,7 +3107,7 @@ fn remote(title: &str, order: u32) -> Chapter {
 
 /// Uma sincronização com a fonte: os capítulos na ordem em que a lista chegou, com a posição de leitura de cada um.
 fn sync(core: &Core, series: i64, chapters: &[(&str, u32)]) -> Vec<i64> {
-    let chapters: Vec<Chapter> = chapters.iter().map(|(title, order)| remote(title, *order)).collect();
+    let chapters: Vec<sources::SourceChapter> = chapters.iter().map(|(title, order)| remote(title, *order).into()).collect();
     sources::store_chapters(&mut core.db(), series, &chapters).unwrap()
 }
 
@@ -3475,4 +3475,84 @@ fn marking_a_whole_series_unread_keeps_every_position() {
     sources::set_series_read(&mut core.db(), series, false).unwrap();
     assert!(sources::chapters_of(&core.db(), series).unwrap().iter().all(|c| c.read_state == ReadState::Unread && c.completed_at.is_none()));
     assert_eq!(position(&core, ids[0]), Some((3, 10)), "a posição fica");
+}
+
+// ---------------------------------------------------------------------------
+// Grupos de tradução (M13)
+// ---------------------------------------------------------------------------
+
+/// Capítulos com número e grupo, na ordem dada.
+fn sync_groups(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    let list: Vec<sources::SourceChapter> = chapters
+        .iter()
+        .enumerate()
+        .map(|(order, (id, number, group))| sources::SourceChapter {
+            chapter: Chapter { id: id.to_string(), title: format!("Capítulo {number}"), number: Some(number.to_string()), published_at: None, order: order as u32 },
+            group: group.map(str::to_string),
+        })
+        .collect();
+    sources::store_chapters(&mut core.db(), series, &list).unwrap()
+}
+
+#[test]
+fn hiding_a_translation_group_keeps_its_progress_and_skips_its_chapters() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    // Dois grupos intercalados, com os mesmos números, e um capítulo sem grupo.
+    let first = [("a1", "1", Some("Alfa")), ("b1", "1", Some("Beta")), ("a2", "2", Some("Alfa")), ("b2", "2", Some("Beta")), ("x3", "3", None)];
+    sync_groups(&core, series, &first);
+    let id = |remote: &str| chapter_id(&core, series, remote);
+    let (a1, a2, b1, b2, x3) = (id("a1"), id("a2"), id("b1"), id("b2"), id("x3"));
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.groups.iter().map(|g| (g.name.as_str(), g.chapters, g.hidden)).collect::<Vec<_>>(), vec![("Alfa", 2, false), ("Beta", 2, false), ("", 1, false)]);
+    assert_eq!(listed(&core, series, b1).group.as_deref(), Some("Beta"));
+    assert_eq!(view.reading.chapter_count, 5);
+
+    reading::set_read(&mut core.db(), &[b1], true).unwrap();
+    sources::save_chapter_progress(&core.db(), b2, 3, 10, 0.0).unwrap();
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert!(listed(&core, series, b1).hidden && listed(&core, series, b2).hidden);
+    assert!(!listed(&core, series, a1).hidden);
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (3, 0), "contagens só com os grupos à vista");
+    assert_eq!(view.reading.resume.as_ref().map(|r| r.chapter_id), Some(a1));
+    assert_eq!(view.groups.iter().find(|g| g.name == "Beta").map(|g| g.hidden), Some(true));
+    // Nada é apagado.
+    assert_eq!(state(&core, b1), ReadState::Read);
+    assert_eq!(position(&core, b2), Some((3, 10)));
+    // O próximo capítulo pula o grupo escondido, mesmo partindo de um capítulo dele.
+    assert_eq!(sources::neighbors(&core.db(), series, a1).unwrap(), (None, Some(a2)));
+    assert_eq!(sources::neighbors(&core.db(), series, a2).unwrap(), (Some(a1), Some(x3)));
+    assert_eq!(sources::neighbors(&core.db(), series, b1).unwrap(), (Some(a1), Some(a2)));
+
+    // Capítulo novo de grupo escondido não conta como novidade nem vira aviso.
+    sources::set_following(&core.db(), series, true).unwrap();
+    let mut more = first.to_vec();
+    more.extend([("a4", "4", Some("Alfa")), ("b4", "4", Some("Beta"))]);
+    let fresh = sync_groups(&core, series, &more);
+    assert_eq!(fresh.len(), 2);
+    assert_eq!(new_count(&core, series), 1);
+    let notice = prancha_lib::notifications::chapters_discovered(&core.db(), series, &fresh).unwrap().unwrap();
+    let recorded = prancha_lib::notifications::record(&core.db(), &notice, 1).unwrap().unwrap();
+    let body: String = core.db().query_row("SELECT body FROM notifications WHERE id = ?1", [recorded.id], |r| r.get(0)).unwrap();
+    assert_eq!(body, "Capítulo 4 está disponível.");
+
+    // Esconder todos não é aceito; mostrar de novo devolve tudo como estava.
+    let all = ["Alfa".to_string(), "Beta".to_string(), String::new()];
+    assert_eq!(sources::set_hidden_groups(&mut core.db(), series, &all).unwrap_err().code(), "invalid");
+    sources::set_hidden_groups(&mut core.db(), series, &[]).unwrap();
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (7, 1));
+    assert!(view.groups.iter().all(|g| !g.hidden));
+}
+
+#[test]
+fn a_series_with_one_group_shows_no_group_filter() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("a1", "1", Some("Alfa")), ("a2", "2", Some("Alfa"))]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
+    sync_groups(&core, series, &[("a1", "1", None), ("a2", "2", None)]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
 }

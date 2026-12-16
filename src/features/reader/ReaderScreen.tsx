@@ -35,6 +35,7 @@ import {
   clampPage,
   hasTallPages,
   isContinuous,
+  chapterStartLabel,
   nextMode,
   pageIndicator,
   spreadIndexOf,
@@ -296,7 +297,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
 
   const { schedule, flush } = useProgressSaver(content.saveProgress, pageCount);
 
-  const chapterStarts = useMemo(() => new Map(chapters.slice(1).map((c) => [c.first, c.title ?? ""])), [chapters]);
+  const chapterStarts = useMemo(() => new Map(chapters.slice(1).map((c) => [c.first, chapterStartLabel(c)])), [chapters]);
   const startSet = useMemo(() => new Set(chapterStarts.keys()), [chapterStarts]);
   const spreads = useMemo(() => buildSpreads(pageCount, mode, settings["reader.coverAlone"], sizes, startSet), [pageCount, mode, settings, sizes, startSet]);
   const spreadIdx = spreadIndexOf(spreads, page);
@@ -811,7 +812,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
         )}
         {!continuous && firstShown === chapter.first && chapterIndex > 0 && (
           <p role="status" className="p-enter pointer-events-none absolute top-[53px] left-1/2 z-10 max-w-[80%] -translate-x-1/2 truncate rounded-full border border-border bg-elevated/90 px-3 py-1 text-xs text-muted shadow-overlay">
-            A partir daqui: {chapter.title}
+            A partir daqui: {chapterStartLabel(chapter)}
           </p>
         )}
         {/* Sobre a página, o aviso ganha fundo próprio: texto solto em cima da arte não se lê. */}

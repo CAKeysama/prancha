@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use super::signing::sha256_hex;
+use super::sources::SourceChapter;
 use crate::core::Core;
 use crate::error::{AppError, AppResult};
 
@@ -569,6 +570,8 @@ struct ChapterRow {
     chapter_number: f64,
     source_order: i64,
     upload_date: String,
+    #[serde(default)]
+    scanlator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -598,15 +601,17 @@ fn to_details(manga: MangaDetails) -> ComicDetails {
     ComicDetails { rating: None, id: manga.id.to_string(), title: manga.title, synopsis: manga.description, cover_url: manga.thumbnail_url, authors, genres: manga.genre, status, language: None }
 }
 
-fn to_chapter(chapter: ChapterRow) -> Chapter {
-    Chapter {
+fn to_chapter(chapter: ChapterRow) -> SourceChapter {
+    let group = chapter.scanlator.filter(|name| !name.trim().is_empty());
+    let chapter = Chapter {
         id: chapter.id.to_string(),
         title: chapter.name,
         // O servidor usa -1 quando a fonte não numera, e 0 quando não informa a data.
         number: (chapter.chapter_number >= 0.0).then(|| chapter.chapter_number.to_string()),
         published_at: chapter.upload_date.parse::<i64>().ok().filter(|date| *date > 0),
         order: chapter.source_order.max(0) as u32,
-    }
+    };
+    SourceChapter { chapter, group }
 }
 
 fn to_pages(paths: Vec<String>) -> Vec<Page> {
@@ -645,8 +650,8 @@ pub fn details(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResu
     Ok(to_details(reply.manga))
 }
 
-pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Chapter>> {
-    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate}}}", json!({ "i": number(remote_id)? }), cancel)?;
+pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<SourceChapter>> {
+    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate scanlator}}}", json!({ "i": number(remote_id)? }), cancel)?;
     Ok(reply.chapters.into_iter().map(to_chapter).collect())
 }
 
@@ -702,8 +707,11 @@ mod tests {
         assert!(page.has_more);
         assert_eq!((page.results[0].id.as_str(), page.results[0].cover_url.as_deref()), ("1", Some("/api/v1/manga/1/thumbnail")));
 
-        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0"},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1"}]}}}"#, "fetchChapters").unwrap();
-        let chapters: Vec<Chapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000","scanlator":"Grupo A"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0","scanlator":" "},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1","scanlator":null}]}}}"#, "fetchChapters").unwrap();
+        let chapters: Vec<SourceChapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        // O grupo vem da fonte; em branco ou ausente é "sem grupo".
+        assert_eq!(chapters.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), vec![Some("Grupo A"), None, None]);
+        let chapters: Vec<Chapter> = chapters.into_iter().map(|c| c.chapter).collect();
         assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at, chapters[0].order), ("7", Some("1"), Some(1_620_684_028_000), 1));
         assert_eq!((chapters[1].number.as_deref(), chapters[1].published_at), (None, None));
         assert_eq!(chapters[2].number.as_deref(), Some("2.5"));

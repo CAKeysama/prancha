@@ -1440,6 +1440,17 @@ pub async fn series_set_chapter_sort(state: S<'_>, id: i64, sort: String) -> App
     blocking(&state, move |c| sources::set_chapter_sort(&c.db(), id, &sort)).await
 }
 
+/// Esconde grupos de tradução na obra (M13). Devolve a obra como ficou, sem consultar a fonte.
+#[tauri::command]
+pub async fn series_set_hidden_groups(state: S<'_>, id: i64, hidden: Vec<String>) -> AppResult<sources::SeriesView> {
+    blocking(&state, move |c| {
+        let mut conn = c.db();
+        sources::set_hidden_groups(&mut conn, id, &hidden)?;
+        sources::stored_series(&conn, id)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn comic_set_reader_mode(state: S<'_>, id: i64, mode: Option<String>) -> AppResult<()> {
     blocking(&state, move |c| library::set_reader_mode(&c.db(), id, mode.as_deref())).await

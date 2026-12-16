@@ -311,6 +311,7 @@ pub fn run() {
             commands::series_set_read,
             commands::series_forget,
             commands::series_set_chapter_sort,
+            commands::series_set_hidden_groups,
             commands::series_set_reader_mode,
             commands::series_set_reader_direction,
             commands::comic_set_reader_mode,

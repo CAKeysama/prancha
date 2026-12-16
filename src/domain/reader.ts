@@ -80,7 +80,12 @@ export interface ReaderChapter {
   count: number;
   /** A Leitura Guiada precisa do arquivo na biblioteca. */
   guidedComicId: number | null;
+  /** Capítulos que faltam entre o anterior e este, como "Faltam 2 capítulos (13–14)". */
+  gap?: string | null;
 }
+
+/** O que aparece no começo de um capítulo, depois do anterior. */
+export const chapterStartLabel = (chapter: ReaderChapter) => `${chapter.title ?? ""}${chapter.gap ? ` · ${chapter.gap}` : ""}`;
 
 export function chapterAt<T extends ReaderChapter>(chapters: T[], page: number): T {
   return chapters.findLast((chapter) => chapter.first <= page) ?? chapters[0]!;

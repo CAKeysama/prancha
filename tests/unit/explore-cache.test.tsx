@@ -268,7 +268,7 @@ describe("as outras telas", () => {
 });
 
 describe("obra e biblioteca", () => {
-  const view = { ...card(1, "Obra a"), chapters: [], readStatus: "unread", chapterCount: 0, chaptersRead: 0, resume: null, collections: [], sourceError: null, sourceProtected: false };
+  const view = { ...card(1, "Obra a"), chapters: [], readStatus: "unread", chapterCount: 0, chaptersRead: 0, resume: null, collections: [], sourceError: null, sourceProtected: false, groups: [] };
 
   it("a obra aberta há pouco volta com o que está gravado, sem consultar a fonte", async () => {
     handlers.series_stored = () => view;

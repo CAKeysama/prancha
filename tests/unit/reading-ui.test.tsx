@@ -147,7 +147,7 @@ function card(id: number, title: string, overrides: Partial<SeriesCard> = {}): S
 }
 
 function chapter(id: number, title: string, overrides: Partial<ChapterView> = {}): ChapterView {
-  return { id, remoteId: String(id), title, number: null, publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, ...overrides };
+  return { id, remoteId: String(id), title, number: null, publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, group: null, hidden: false, ...overrides };
 }
 
 let handlers: Record<string, (args: Record<string, unknown>) => unknown>;
@@ -214,6 +214,7 @@ describe("Lista de capítulos da obra", () => {
     collections: [],
     sourceError: null,
     sourceProtected: false,
+    groups: [],
   });
 
   async function openSeries(chapters: ChapterView[] = CHAPTERS) {

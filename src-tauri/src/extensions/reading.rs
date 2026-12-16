@@ -249,9 +249,9 @@ pub fn recover_sessions(conn: &Connection) -> AppResult<usize> {
     Ok(recovered)
 }
 
-/// Quantos capítulos novos cada obra tem. Uma consulta só para a lista inteira.
+/// Quantos capítulos novos cada obra tem, sem os de grupos escondidos. Uma consulta só para a lista inteira.
 pub fn new_counts(conn: &Connection) -> AppResult<std::collections::HashMap<i64, i64>> {
-    let mut statement = conn.prepare("SELECT series_id, count(*) FROM online_chapters WHERE acknowledged_at IS NULL GROUP BY series_id")?;
+    let mut statement = conn.prepare(&format!("SELECT c.series_id, count(*) FROM online_chapters c WHERE c.acknowledged_at IS NULL AND NOT {} GROUP BY c.series_id", super::sources::HIDDEN_SQL))?;
     let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     Ok(rows)
 }

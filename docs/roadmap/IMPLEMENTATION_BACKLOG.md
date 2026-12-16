@@ -28,7 +28,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M07 | Cache em disco das páginas online | PARCIAL | P1 | M | — | `TESTING` |
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `TESTING` |
 | M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `TESTING` |
-| M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `NOT_STARTED` |
+| M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `TESTING` |
 | M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `NOT_STARTED` |
 | M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `NOT_STARTED` |
 | M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `NOT_STARTED` |
@@ -182,8 +182,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P1 / M. **Dependências:** nenhuma; muda a API de extensões (campo opcional).
 - **Arquivos:** WIT e `extensions/runtime.rs`, `extensions/suwayomi.rs`, migração, `extensions/sources.rs`, `extensions/reading.rs`, `src/features/online/SeriesScreen.tsx`, `docs/extensions/EXTENSION_API.md`.
 - **Critérios de aceitação:** esconder um grupo não apaga progresso; próximo capítulo respeita o filtro; capítulo 16.5 não conta como falta.
-- **Testes:** obra com dois grupos intercalados.
-- **Status:** `NOT_STARTED`.
+- **Testes:** [especificação, seção 7](specs/M13-grupos-e-capitulos-faltando.md).
+- **Status:** `TESTING` (versão 0.25.0; falta o E2E e a conferência visual no Windows com WebView2, com uma obra real de vários grupos). Desvio: o grupo vem só da ponte do Mihon; o contrato WebAssembly não muda, porque um campo novo no `record chapter` quebraria as extensões compiladas.
 
 ### M24. Aviso de obra parecida ao guardar
 

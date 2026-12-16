@@ -515,7 +515,8 @@ pub fn chapters_discovered(conn: &Connection, series_id: i64, chapter_ids: &[i64
     }
     let placeholders = vec!["?"; chapter_ids.len()].join(",");
     let mut statement = conn.prepare(&format!(
-        "SELECT id, remote_id, title FROM online_chapters WHERE series_id = ? AND id IN ({placeholders}) ORDER BY sort_order DESC, id"
+        "SELECT c.id, c.remote_id, c.title FROM online_chapters c WHERE c.series_id = ? AND c.id IN ({placeholders}) AND NOT {hidden} ORDER BY c.sort_order DESC, c.id",
+        hidden = crate::extensions::sources::HIDDEN_SQL
     ))?;
     let mut values: Vec<i64> = vec![series_id];
     values.extend_from_slice(chapter_ids);
@@ -1068,7 +1069,8 @@ mod tests {
         let mut conn = conn();
         let ch = |id: &str, order: u32| Chapter { id: id.into(), title: format!("Capítulo {id}"), number: Some(id.into()), published_at: None, order };
         let sync = |conn: &mut Connection, list: &[Chapter], now: i64| {
-            let fresh = sources::store_chapters(conn, 1, list).unwrap();
+            let list: Vec<sources::SourceChapter> = list.iter().cloned().map(sources::SourceChapter::from).collect();
+            let fresh = sources::store_chapters(conn, 1, &list).unwrap();
             chapters_discovered(conn, 1, &fresh).unwrap().and_then(|n| record(conn, &n, now).unwrap())
         };
         assert_eq!(sync(&mut conn, &[ch("1", 1), ch("2", 2)], 10), None, "a primeira sincronização é a referência");

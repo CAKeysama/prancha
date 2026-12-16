@@ -31,6 +31,25 @@ const MAX_TITLE_CHARS: usize = 300;
 const MAX_TEXT_CHARS: usize = 4000;
 const MAX_NAMES: usize = 32;
 const MAX_REMOTE_ID_BYTES: usize = 1024;
+/// Nome de grupo de tradução guardado (o resto é cortado).
+const MAX_GROUP_CHARS: usize = 120;
+
+/// O capítulo `c` é de um grupo escondido na obra (M13). Vale para qualquer consulta com `online_chapters c`.
+pub const HIDDEN_SQL: &str = "EXISTS (SELECT 1 FROM series_hidden_groups h WHERE h.series_id = c.series_id AND h.name = coalesce(c.scanlator, ''))";
+
+/// Um capítulo como a fonte o entregou, mais o grupo de tradução, que o contrato das extensões WebAssembly
+/// ainda não tem (só a ponte do Mihon informa).
+#[derive(Debug, Clone)]
+pub struct SourceChapter {
+    pub chapter: super::runtime::Chapter,
+    pub group: Option<String>,
+}
+
+impl From<super::runtime::Chapter> for SourceChapter {
+    fn from(chapter: super::runtime::Chapter) -> Self {
+        SourceChapter { chapter, group: None }
+    }
+}
 const MAX_COVER_BYTES: u64 = 16 * 1024 * 1024;
 const COVER_TIMEOUT: Duration = Duration::from_secs(30);
 const CONCURRENT_IMAGES: usize = 4;
@@ -256,11 +275,13 @@ pub struct SeriesCard {
     pub last_update_at: Option<i64>,
     pub favorite: bool,
     /// Capítulos que chegaram depois da primeira sincronização e ainda não foram abertos nem marcados como lidos.
+    /// Os de grupos escondidos não contam.
     pub new_count: i64,
 }
 
 const CARD_SELECT: &str = "SELECT o.id, o.extension_id, o.source_id, s.name, o.remote_id, o.title, o.cover_url, o.summary, o.author, o.genres, o.status, o.language, o.following, o.chapter_sort, o.last_checked_at, o.last_update_at, o.favorite,
-        (SELECT count(*) FROM online_chapters n WHERE n.series_id = o.id AND n.acknowledged_at IS NULL)
+        (SELECT count(*) FROM online_chapters n WHERE n.series_id = o.id AND n.acknowledged_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM series_hidden_groups h WHERE h.series_id = n.series_id AND h.name = coalesce(n.scanlator, '')))
     FROM online_series o LEFT JOIN extension_sources s ON s.extension_id = o.extension_id AND s.source_id = o.source_id";
 
 fn card_from_row(r: &Row) -> rusqlite::Result<SeriesCard> {
@@ -617,6 +638,19 @@ pub struct ChapterView {
     pub is_new: bool,
     pub first_seen_at: Option<i64>,
     pub completed_at: Option<i64>,
+    /// Grupo de tradução, quando a fonte informa.
+    pub group: Option<String>,
+    /// De um grupo escondido nesta obra: fica fora da lista, das contagens e do próximo capítulo.
+    pub hidden: bool,
+}
+
+/// Um grupo de tradução da obra. `name` vazio é "sem grupo".
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupView {
+    pub name: String,
+    pub chapters: usize,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -625,6 +659,8 @@ pub struct SeriesView {
     #[serde(flatten)]
     pub series: SeriesCard,
     pub chapters: Vec<ChapterView>,
+    /// Grupos de tradução, só quando a obra tem mais de um (ou algum escondido).
+    pub groups: Vec<GroupView>,
     #[serde(flatten)]
     pub reading: SeriesReading,
     /// A fonte não respondeu: o que aparece é o último conhecido.
@@ -658,6 +694,8 @@ pub struct SeriesReading {
 /// Onde a leitura continua: no capítulo mais adiantado já iniciado ou, se ele terminou, no seguinte ainda não lido.
 /// Terminados todos, ler de novo começa do primeiro. `chapters` vem na ordem de leitura.
 fn reading_of(conn: &Connection, id: i64, chapters: &[ChapterView]) -> AppResult<SeriesReading> {
+    let chapters: Vec<ChapterView> = chapters.iter().filter(|chapter| !chapter.hidden).cloned().collect();
+    let chapters = chapters.as_slice();
     let read = |chapter: &ChapterView| chapter.completed_at.is_some();
     let touched = |chapter: &ChapterView| read(chapter) || matches!(chapter.read_state, ReadState::Reading | ReadState::InProgress);
     let chapters_read = chapters.iter().filter(|chapter| read(chapter)).count();
@@ -694,13 +732,14 @@ pub fn chapters_of(conn: &Connection, series_id: i64) -> AppResult<Vec<ChapterVi
     let mut statement = conn.prepare(
         &format!("SELECT c.id, c.remote_id, c.title, c.number, c.published_at, c.sort_order, c.file_path, c.comic_id, coalesce(p.page_index, q.page_index), coalesce(p.page_count, q.page_count),
                 d.id, d.status, d.pages_done, d.pages_total, d.error,
-                {active}, c.reading_started_at IS NOT NULL, c.completed_at, c.manual_unread, c.acknowledged_at IS NULL, c.first_seen_at
+                {active}, c.reading_started_at IS NOT NULL, c.completed_at, c.manual_unread, c.acknowledged_at IS NULL, c.first_seen_at,
+                c.scanlator, {hidden}
          FROM online_chapters c
          LEFT JOIN reading_progress p ON p.comic_id = c.comic_id
          LEFT JOIN chapter_progress q ON q.chapter_id = c.id
          LEFT JOIN chapter_downloads d ON d.id = (SELECT max(x.id) FROM chapter_downloads x WHERE x.chapter_id = c.id)
          WHERE c.series_id = ?1
-         ORDER BY c.sort_order, c.id", active = reading::active_session_sql("?2")),
+         ORDER BY c.sort_order, c.id", active = reading::active_session_sql("?2"), hidden = HIDDEN_SQL),
     )?;
     let rows = statement.query_map(params![series_id, now_ms()], |r| {
         let completed_at: Option<i64> = r.get(17)?;
@@ -735,9 +774,55 @@ pub fn chapters_of(conn: &Connection, series_id: i64) -> AppResult<Vec<ChapterVi
             is_new: r.get(19)?,
             first_seen_at: r.get(20)?,
             completed_at,
+            group: r.get(21)?,
+            hidden: r.get(22)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Os grupos da obra, na ordem em que aparecem primeiro. Vazio quando há um grupo só e nada escondido.
+pub fn groups_of(conn: &Connection, series_id: i64, chapters: &[ChapterView]) -> AppResult<Vec<GroupView>> {
+    let mut groups: Vec<GroupView> = Vec::new();
+    for chapter in chapters {
+        let name = chapter.group.clone().unwrap_or_default();
+        match groups.iter_mut().find(|g| g.name == name) {
+            Some(group) => group.chapters += 1,
+            None => groups.push(GroupView { name, chapters: 1, hidden: chapter.hidden }),
+        }
+    }
+    let mut statement = conn.prepare("SELECT name FROM series_hidden_groups WHERE series_id = ?1 ORDER BY name")?;
+    let hidden: Vec<String> = statement.query_map([series_id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    // Um grupo escondido que sumiu da fonte continua na lista, para poder ser mostrado de novo.
+    for name in hidden {
+        if !groups.iter().any(|g| g.name == name) {
+            groups.push(GroupView { name, chapters: 0, hidden: true });
+        }
+    }
+    if groups.len() < 2 && !groups.iter().any(|g| g.hidden) {
+        groups.clear();
+    }
+    Ok(groups)
+}
+
+/// Esconde os grupos escolhidos na obra e mostra os outros. Nada é apagado: progresso, estados e downloads ficam.
+/// Pelo menos um grupo com capítulos precisa continuar à vista.
+pub fn set_hidden_groups(conn: &mut Connection, series_id: i64, hidden: &[String]) -> AppResult<()> {
+    let chapters = chapters_of(conn, series_id)?;
+    let mut names: Vec<String> = hidden.iter().map(|name| name.trim().chars().take(MAX_GROUP_CHARS).collect::<String>()).collect();
+    names.sort();
+    names.dedup();
+    let visible = chapters.iter().any(|chapter| !names.contains(&chapter.group.clone().unwrap_or_default()));
+    if !chapters.is_empty() && !visible {
+        return Err(AppError::user("invalid", "Deixe pelo menos um grupo à vista."));
+    }
+    let tx = conn.transaction()?;
+    tx.execute("DELETE FROM series_hidden_groups WHERE series_id = ?1", [series_id])?;
+    for name in &names {
+        tx.execute("INSERT INTO series_hidden_groups (series_id, name) VALUES (?1, ?2)", params![series_id, name])?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// O capítulo só some do registro se ninguém depende dele localmente: arquivo, biblioteca ou histórico de leitura.
@@ -746,7 +831,7 @@ pub fn chapters_of(conn: &Connection, series_id: i64) -> AppResult<Vec<ChapterVi
 /// A primeira sincronização é o ponto de referência e nunca marca o histórico como novo; obras não acompanhadas não
 /// geram novidades. O capítulo que já existia mantém `first_seen_at`, `acknowledged_at` e o estado de leitura.
 /// Devolve os ids dos capítulos que acabaram de ser marcados como novos (para quem quiser avisar a pessoa).
-pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[super::runtime::Chapter]) -> AppResult<Vec<i64>> {
+pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[SourceChapter]) -> AppResult<Vec<i64>> {
     let tx = conn.transaction()?;
     let now = now_ms();
     let flags_new: bool = tx.query_row(
@@ -758,7 +843,7 @@ pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[super::
     let mut seen = HashSet::new();
     let mut fresh = Vec::new();
     let mut newest: Option<i64> = None;
-    for chapter in chapters.iter().take(MAX_CHAPTERS) {
+    for SourceChapter { chapter, group } in chapters.iter().take(MAX_CHAPTERS) {
         if chapter.id.is_empty() || chapter.id.len() > MAX_REMOTE_ID_BYTES || !seen.insert(chapter.id.as_str()) {
             continue;
         }
@@ -766,9 +851,9 @@ pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[super::
         newest = newest.max(chapter.published_at);
         let known: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM online_chapters WHERE series_id = ?1 AND remote_id = ?2)", params![series_id, chapter.id], |r| r.get(0))?;
         tx.execute(
-            "INSERT INTO online_chapters (series_id, remote_id, title, number, published_at, sort_order, first_seen_at, acknowledged_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (series_id, remote_id) DO UPDATE SET title = excluded.title, number = excluded.number, published_at = excluded.published_at, sort_order = excluded.sort_order",
-            params![series_id, chapter.id, title, clean(chapter.number.as_deref(), 40), chapter.published_at, chapter.order, now, acknowledged],
+            "INSERT INTO online_chapters (series_id, remote_id, title, number, published_at, sort_order, first_seen_at, acknowledged_at, scanlator) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (series_id, remote_id) DO UPDATE SET title = excluded.title, number = excluded.number, published_at = excluded.published_at, sort_order = excluded.sort_order, scanlator = excluded.scanlator",
+            params![series_id, chapter.id, title, clean(chapter.number.as_deref(), 40), chapter.published_at, chapter.order, now, acknowledged, clean(group.as_deref(), MAX_GROUP_CHARS)],
         )?;
         if flags_new && !known {
             fresh.push(tx.last_insert_rowid());
@@ -794,7 +879,7 @@ pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[super::
 /// O que há registrado, sem consultar a fonte. Funciona sem internet e depois de remover a extensão.
 pub fn stored_series(conn: &Connection, id: i64) -> AppResult<SeriesView> {
     let chapters = chapters_of(conn, id)?;
-    Ok(SeriesView { series: card(conn, id)?, reading: reading_of(conn, id, &chapters)?, chapters, source_error: None, source_protected: false })
+    Ok(SeriesView { series: card(conn, id)?, reading: reading_of(conn, id, &chapters)?, groups: groups_of(conn, id, &chapters)?, chapters, source_error: None, source_protected: false })
 }
 
 fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()> {
@@ -819,7 +904,11 @@ pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<S
             return Err(AppError::user("series_blocked", "Esta obra não está disponível no Prancha."));
         }
         store_details(core, &core.db(), &SeriesPlace { extension: &extension, source_id: &series.source_id, source: &source, remote_id: &series.remote_id }, &series.title, &details)?;
-        let chapters = if extension.bridged { suwayomi::chapters(core, &series.remote_id, cancel)? } else { core.engine()?.chapters(&extension, cancel, &series.source_id, &series.remote_id)? };
+        let chapters: Vec<SourceChapter> = if extension.bridged {
+            suwayomi::chapters(core, &series.remote_id, cancel)?
+        } else {
+            core.engine()?.chapters(&extension, cancel, &series.source_id, &series.remote_id)?.into_iter().map(SourceChapter::from).collect()
+        };
         Ok(chapters)
     })();
     match remote {
@@ -879,6 +968,9 @@ pub struct ChapterSession {
     pub start: Progress,
     pub previous_id: Option<i64>,
     pub next_id: Option<i64>,
+    /// Números deste capítulo e do próximo, para avisar de capítulos faltando entre os dois (M13).
+    pub number: Option<String>,
+    pub next_number: Option<String>,
     /// Só com o arquivo no disco: é o que a Leitura Guiada precisa.
     pub comic_id: Option<i64>,
     pub genres: Vec<String>,
@@ -931,9 +1023,10 @@ fn cache_slot(core: &Core, chapter: &ChapterRow) -> ChapterSlot {
 }
 
 /// Anterior e próximo na ordem de leitura, que não muda com a ordenação escolhida na tela.
-fn neighbors(conn: &Connection, series_id: i64, id: i64) -> AppResult<(Option<i64>, Option<i64>)> {
-    let mut statement = conn.prepare("SELECT id FROM online_chapters WHERE series_id = ?1 ORDER BY sort_order, id")?;
-    let ids: Vec<i64> = statement.query_map([series_id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+/// Capítulos de grupos escondidos ficam de fora, a não ser o próprio capítulo aberto.
+pub fn neighbors(conn: &Connection, series_id: i64, id: i64) -> AppResult<(Option<i64>, Option<i64>)> {
+    let mut statement = conn.prepare(&format!("SELECT c.id FROM online_chapters c WHERE c.series_id = ?1 AND (c.id = ?2 OR NOT {HIDDEN_SQL}) ORDER BY c.sort_order, c.id"))?;
+    let ids: Vec<i64> = statement.query_map(params![series_id, id], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let Some(position) = ids.iter().position(|chapter| *chapter == id) else { return Ok((None, None)) };
     Ok((position.checked_sub(1).map(|p| ids[p]), ids.get(position + 1).copied()))
 }
@@ -973,7 +1066,17 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
         }
     };
     let (previous_id, next_id) = neighbors(&core.db(), chapter.series_id, id)?;
+    let number_of = |chapter: i64| -> AppResult<Option<String>> {
+        Ok(core.db().query_row("SELECT number FROM online_chapters WHERE id = ?1", [chapter], |r| r.get(0)).optional()?.flatten())
+    };
+    let number = number_of(id)?;
+    let next_number = match next_id {
+        Some(next) => number_of(next)?,
+        None => None,
+    };
     Ok(ChapterSession {
+        number,
+        next_number,
         id,
         series_id: chapter.series_id,
         series_title: chapter.series_title,
