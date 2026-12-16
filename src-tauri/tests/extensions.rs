@@ -3638,3 +3638,110 @@ fn a_title_with_nothing_left_after_cleanup_matches_nothing() {
     core.db().execute("INSERT INTO comics (path, file_name, format, fingerprint, title, series, added_at, updated_at) VALUES ('x', 'x', 'cbz', 'f', 'x', '!!', 1, 1)", []).unwrap();
     assert!(similar_in_library(&core.db(), opened).unwrap().items.is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Ações em lote na biblioteca (M26)
+// ---------------------------------------------------------------------------
+
+/// Duas HQs importadas (arquivos de verdade) e uma obra guardada com três capítulos.
+fn batch_library(core: &Core) -> (tempfile::TempDir, Vec<i64>, Vec<std::path::PathBuf>, i64) {
+    let files = tempfile::tempdir().unwrap();
+    let mut comics = Vec::new();
+    let mut paths = Vec::new();
+    for n in 1..=2 {
+        let path = files.path().join(format!("hq{n}.cbz"));
+        common::make_cbz(&path, &[("01.png", common::png(20, 30, n))]);
+        let item = prancha_lib::import::process_one(&core.db(), &core.paths.covers, &path, prancha_lib::import::DuplicatePolicy::Allow);
+        comics.push(item.comic_id.unwrap());
+        paths.push(path);
+    }
+    let series = found_series(core, "obra");
+    sync_groups(core, series, &[("b1", "1", Some("Alfa")), ("b2", "2", Some("Beta")), ("b3", "3", Some("Alfa"))]);
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    (files, comics, paths, series)
+}
+
+#[test]
+fn a_batch_action_reaches_every_selected_comic_and_series() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: comics.clone(), series: vec![series, series] };
+
+    let outcome = apply(&core, &selection, &BatchAction::Favorite { value: true }).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1), "repetidos contam uma vez");
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(favorites, 2);
+
+    let collection = prancha_lib::library::create_collection(&core.db(), "Lote").unwrap();
+    apply(&core, &selection, &BatchAction::AddToCollection { collection_id: collection }).unwrap();
+    let (in_comics, in_series): (i64, i64) = core
+        .db()
+        .query_row(
+            "SELECT (SELECT count(*) FROM comic_collections WHERE collection_id = ?1), (SELECT count(*) FROM series_collections WHERE collection_id = ?1)",
+            [collection],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((in_comics, in_series), (2, 1));
+
+    apply(&core, &selection, &BatchAction::Read { value: true }).unwrap();
+    let completed: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'completed'", [], |r| r.get(0)).unwrap();
+    assert_eq!(completed, 2);
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.reading.chapters_read, 3);
+    // Marcação manual: nada entra na fila do MyAnimeList.
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+
+    apply(&core, &selection, &BatchAction::Read { value: false }).unwrap();
+    let unread: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'unread'", [], |r| r.get(0)).unwrap();
+    assert_eq!(unread, 2);
+    assert_eq!(sources::stored_series(&core.db(), series).unwrap().reading.chapters_read, 0);
+}
+
+#[test]
+fn a_batch_with_one_missing_item_changes_nothing() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: vec![comics[0], comics[1], 999_999], series: vec![series] };
+    assert!(apply(&core, &selection, &BatchAction::Favorite { value: true }).is_err());
+    assert!(apply(&core, &selection, &BatchAction::Remove).is_err());
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!((favorites, left), (0, 2));
+
+    // Uma coleção apagada no meio do caminho também não deixa nada pela metade.
+    let collection = prancha_lib::library::create_collection(&core.db(), "Some").unwrap();
+    prancha_lib::library::delete_collection(&core.db(), collection).unwrap();
+    let valid = Selection { comics: comics.clone(), series: vec![series] };
+    assert!(apply(&core, &valid, &BatchAction::AddToCollection { collection_id: collection }).is_err());
+    let linked: i64 = core.db().query_row("SELECT count(*) FROM comic_collections", [], |r| r.get(0)).unwrap();
+    assert_eq!(linked, 0);
+}
+
+#[test]
+fn removing_in_batch_keeps_the_files_on_disk() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, paths, series) = batch_library(&core);
+    let outcome = apply(&core, &Selection { comics: comics.clone(), series: vec![series] }, &BatchAction::Remove).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1));
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(paths.iter().all(|p| p.exists()), "os arquivos continuam no disco");
+    assert!(sources::library_series(&core.db()).unwrap().iter().all(|s| s.id != series), "a obra sai da biblioteca");
+}
+
+#[test]
+fn downloading_in_batch_queues_the_visible_chapters_of_each_series() {
+    use prancha_lib::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let outcome = apply(&core, &Selection { comics, series: vec![series] }, &BatchAction::Download).unwrap();
+    assert_eq!(outcome.downloads, 2, "o capítulo do grupo escondido fica fora");
+    let queued: i64 = core.db().query_row("SELECT count(DISTINCT chapter_id) FROM chapter_downloads", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 2);
+}

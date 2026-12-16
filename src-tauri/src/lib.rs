@@ -1,6 +1,7 @@
 //! Prancha — backend nativo.
 
 pub mod backup;
+pub mod batch;
 pub mod commands;
 pub mod core;
 pub mod covers;
@@ -313,6 +314,7 @@ pub fn run() {
             commands::series_set_chapter_sort,
             commands::series_set_hidden_groups,
             commands::series_similar,
+            commands::library_batch,
             commands::series_set_reader_mode,
             commands::series_set_reader_direction,
             commands::comic_set_reader_mode,

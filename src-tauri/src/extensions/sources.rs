@@ -882,7 +882,7 @@ pub fn stored_series(conn: &Connection, id: i64) -> AppResult<SeriesView> {
     Ok(SeriesView { series: card(conn, id)?, reading: reading_of(conn, id, &chapters)?, groups: groups_of(conn, id, &chapters)?, chapters, source_error: None, source_protected: false })
 }
 
-fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()> {
+pub fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()> {
     let removed = conn.execute(
         "DELETE FROM online_series WHERE id = ?1 AND following = 0 AND favorite = 0 AND NOT EXISTS (SELECT 1 FROM series_collections x WHERE x.series_id = ?1) AND NOT EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = ?1 AND (c.comic_id IS NOT NULL OR c.file_path IS NOT NULL OR c.reading_started_at IS NOT NULL OR c.completed_at IS NOT NULL OR EXISTS (SELECT 1 FROM chapter_progress q WHERE q.chapter_id = c.id)))",
         [id],
@@ -1433,19 +1433,33 @@ pub fn remove_series_from_collection(conn: &Connection, collection_id: i64, id: 
 
 /// Marca a obra inteira como lida ou não lida, incluindo os capítulos baixados. A posição salva de cada capítulo fica.
 pub fn set_series_read(conn: &mut Connection, id: i64, read: bool) -> AppResult<()> {
+    let tx = conn.transaction()?;
+    set_series_read_in(&tx, id, read)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// O mesmo que [`set_series_read`], dentro de uma transação aberta por quem chama (ações em lote).
+pub fn set_series_read_in(conn: &Connection, id: i64, read: bool) -> AppResult<()> {
     card(conn, id)?;
     let ids: Vec<i64> = {
         let mut statement = conn.prepare("SELECT id FROM online_chapters WHERE series_id = ?1")?;
         let rows = statement.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
         rows
     };
-    reading::set_read(conn, &ids, read)?;
-    Ok(())
+    reading::set_read_in(conn, &ids, read)
 }
 
 /// Tira a obra da biblioteca. Capítulos baixados continuam lá, como as HQs que são.
 pub fn forget_series(core: &Core, id: i64) -> AppResult<()> {
     let conn = core.db();
+    forget_series_in(&conn, id)?;
+    remove_if_unused(core, &conn, id)
+}
+
+/// A parte de [`forget_series`] que só mexe no banco, para caber numa transação. Quem chama tira a obra que
+/// sobrou sem uso com [`remove_if_unused`] depois.
+pub fn forget_series_in(conn: &Connection, id: i64) -> AppResult<()> {
     conn.execute("UPDATE online_series SET favorite = 0, following = 0 WHERE id = ?1", [id])?;
     conn.execute("DELETE FROM series_collections WHERE series_id = ?1", [id])?;
     conn.execute("DELETE FROM chapter_progress WHERE chapter_id IN (SELECT id FROM online_chapters WHERE series_id = ?1)", [id])?;
@@ -1454,7 +1468,7 @@ pub fn forget_series(core: &Core, id: i64) -> AppResult<()> {
         [id],
     )?;
     conn.execute("DELETE FROM reading_sessions WHERE chapter_id IN (SELECT id FROM online_chapters WHERE series_id = ?1)", [id])?;
-    remove_if_unused(core, &conn, id)
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]

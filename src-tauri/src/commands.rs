@@ -230,6 +230,13 @@ pub async fn remove_comic(state: S<'_>, id: i64, delete_original: bool) -> AppRe
     .await
 }
 
+/// A mesma ação para várias HQs e obras (M26). Tudo ou nada; marcar como lido não vai ao MyAnimeList.
+#[tauri::command]
+pub async fn library_batch(state: S<'_>, selection: crate::batch::Selection, action: crate::batch::BatchAction) -> AppResult<crate::batch::BatchOutcome> {
+    let core = state.inner().clone();
+    changing(&state, move |_| crate::batch::apply(&core, &selection, &action)).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelocateResult {

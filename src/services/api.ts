@@ -21,6 +21,7 @@ import type {
   StorageInfo,
 } from "../domain/types";
 import type { GuidedPage, GuidedRegion } from "../domain/guided";
+import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/library-selection";
 import type {
   BrowsePage,
   ChapterSession,
@@ -146,6 +147,8 @@ export const api = {
     call<void>("set_comic_collections", { comicId, collectionIds }),
   addToCollection: (collectionId: number, comicIds: number[]) =>
     call<void>("add_to_collection", { collectionId, comicIds }),
+  /** A mesma ação para várias HQs e obras (M26). Tudo ou nada. */
+  libraryBatch: (selection: BatchSelection, action: BatchAction) => call<BatchOutcome>("library_batch", { selection, action }),
   removeFromCollection: (collectionId: number, comicId: number) =>
     call<void>("remove_from_collection", { collectionId, comicId }),
 

@@ -7,7 +7,8 @@ import { Segmented, Select } from "../../components/Form";
 import { PageHeader } from "../../components/PageHeader";
 import { cn } from "../../components/cn";
 import { buildQuery, countFilters, nextTri, NO_FILTERS, rememberFilters, type ChipFilters, type SavedFilters, type Tri } from "../../domain/library-filters";
-import { itemCountLabel, mergeItems, seriesMatches } from "../../domain/library-items";
+import { itemCountLabel, itemKey, mergeItems, seriesMatches } from "../../domain/library-items";
+import { rangeKeys, selectionOf, toggled, visibleOnly } from "../../domain/library-selection";
 import { parseLibrarySearch } from "../../domain/library-search";
 import { STATUS_LABELS } from "../../domain/progress";
 import { FORMAT_LABELS, type ComicFormat, type LibraryQuery, type ReadStatus, type SortKey } from "../../domain/types";
@@ -16,7 +17,9 @@ import { useLibraryData } from "../../app/library-events";
 import { useSettings } from "../../app/settings-context";
 import { useScrollMemory } from "../../app/scroll-memory";
 import { AddComicsButtons } from "./AddComicsButtons";
+import { BatchBar } from "./BatchBar";
 import { ComicCollectionView } from "./ComicCollectionView";
+import { SelectionContext, type SelectionApi } from "./selection";
 import { useLibrarySeries } from "./use-library-series";
 
 interface LibraryPreset {
@@ -273,6 +276,73 @@ export function LibraryScreen({ preset }: { preset: LibraryPreset }) {
   const chipCount = countFilters(filters);
   const filtering = Boolean(search.trim() || chipCount);
 
+  // Seleção múltipla (M26): só entre os itens à vista, na ordem da tela. Mudar a pesquisa ou os filtros recomeça.
+  const scope = useMemo(() => JSON.stringify({ ...query, sort: undefined, descending: undefined }), [query]);
+  const [picked, setPicked] = useState<{ scope: string; keys: ReadonlySet<string> }>(() => ({ scope, keys: new Set() }));
+  const anchor = useRef<string | null>(null);
+  const visibleKeys = useMemo(() => (data ?? []).map(itemKey), [data]);
+  const selected = useMemo(() => (picked.scope === scope ? visibleOnly(picked.keys, visibleKeys) : new Set<string>()), [picked, scope, visibleKeys]);
+  const visibleRef = useRef(visibleKeys);
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    visibleRef.current = visibleKeys;
+    selectedRef.current = selected;
+  }, [visibleKeys, selected]);
+  const change = useCallback((next: (current: ReadonlySet<string>) => Iterable<string>) => setPicked({ scope, keys: new Set(next(selectedRef.current)) }), [scope]);
+  const clearSelection = useCallback(() => {
+    anchor.current = null;
+    setPicked({ scope, keys: new Set() });
+  }, [scope]);
+  const selectionApi = useMemo<SelectionApi>(
+    () => ({
+      active: selected.size > 0,
+      isSelected: (key) => selected.has(key),
+      pointer: (key, m) => {
+        if (m.shiftKey) {
+          const range = rangeKeys(visibleRef.current, anchor.current, key);
+          change((current) => [...(m.ctrlKey || m.metaKey ? current : []), ...range]);
+          if (anchor.current === null) anchor.current = key;
+          return true;
+        }
+        if (m.ctrlKey || m.metaKey) {
+          anchor.current = key;
+          change((current) => toggled(current, key));
+          return true;
+        }
+        return false;
+      },
+      toggle: (key, shift) => {
+        if (shift && anchor.current !== null) {
+          const range = rangeKeys(visibleRef.current, anchor.current, key);
+          change((current) => [...current, ...range]);
+          return;
+        }
+        anchor.current = key;
+        change((current) => toggled(current, key));
+      },
+    }),
+    [selected, change],
+  );
+  // Ctrl+A seleciona tudo o que está à vista; Esc limpa. Fora de campos de texto e com nenhuma janela ou menu aberto.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      if (document.querySelector("[role='dialog'], [role='menu']")) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a") {
+        if (visibleRef.current.length === 0) return;
+        e.preventDefault();
+        change(() => visibleRef.current);
+      } else if (e.key === "Escape" && selectedRef.current.size > 0) {
+        e.preventDefault();
+        clearSelection();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [change, clearSelection]);
+  const batchSelection = useMemo(() => (data && selected.size > 0 ? selectionOf(data, selected) : null), [data, selected]);
+
   const setSortValue = (value: string) => {
     const [key, dir] = value.split(":") as [SortKey, string];
     if (preset.persistSort) {
@@ -405,7 +475,12 @@ export function LibraryScreen({ preset }: { preset: LibraryPreset }) {
             actions={<Button onClick={clearFilters}>{searching && filtered ? "Limpar pesquisa e filtros" : searching ? "Limpar pesquisa" : "Limpar filtros"}</Button>}
           />
         )}
-        {data && data.length > 0 && <ComicCollectionView items={data} view={view} scrollRef={scrollRef} collectionId={preset.collectionId} />}
+        {data && data.length > 0 && (
+          <SelectionContext.Provider value={selectionApi}>
+            <ComicCollectionView items={data} view={view} scrollRef={scrollRef} collectionId={preset.collectionId} />
+          </SelectionContext.Provider>
+        )}
+        {batchSelection && <BatchBar selection={batchSelection} onClear={clearSelection} />}
       </div>
     </div>
   );

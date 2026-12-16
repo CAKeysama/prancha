@@ -542,6 +542,82 @@ describe("biblioteca", () => {
   });
 });
 
+describe("seleção múltipla", () => {
+  const many = (titles: string[]) => titles.map((title, i) => ({ ...comic, id: i + 1, title, status: "unread" as const, progress: null }));
+
+  it("Ctrl e Shift selecionam, Shift depois de filtrar pega só os visíveis, e Esc limpa", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa", "Beta", "Gama", "Delta"]);
+    overrides.list_comics = (args) => ((args.query as { words?: string[] }).words?.join() === "a" ? comics.filter((c) => c.title !== "Beta") : comics);
+    overrides.library_batch = (args) => ({ comics: (args.selection as { comics: number[] }).comics.length, series: 0, downloads: 0 });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await screen.findByRole("button", { name: "Ver detalhes de Beta" });
+
+    // Ctrl+clique seleciona sem abrir.
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("button", { name: "Ver detalhes de Alfa" }));
+    await user.keyboard("{/Control}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("1 item selecionado");
+    expect(screen.getByRole("checkbox", { name: "Selecionar Alfa" })).toHaveAttribute("aria-checked", "true");
+
+    // Filtrar recomeça a seleção; o Shift pega o intervalo só entre os que estão à vista.
+    await user.type(screen.getByLabelText(/Pesquisar por título/), "a");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ver detalhes de Beta" })).toBeNull());
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Selecionar Alfa" }));
+    await user.keyboard("{Shift>}");
+    await user.click(screen.getByRole("button", { name: "Ver detalhes de Delta" }));
+    await user.keyboard("{/Shift}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("3 itens selecionados");
+
+    await user.click(screen.getByRole("button", { name: "Favoritar" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "library_batch")?.args).toEqual({ selection: { comics: [1, 3, 4], series: [] }, action: { kind: "favorite", value: true } }));
+    expect(await screen.findByText("3 itens nos favoritos")).toBeInTheDocument();
+
+    // Esc fora da pesquisa limpa a seleção; o clique simples continua abrindo.
+    screen.getByRole("button", { name: "Ver detalhes de Alfa" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+  });
+
+  it("Ctrl+A seleciona tudo à vista, mas não dentro da pesquisa; remover pede confirmação com a contagem", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa", "Beta", "Gama"]);
+    overrides.library_batch = () => ({ comics: 3, series: 0, downloads: 0 });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await screen.findByRole("button", { name: "Ver detalhes de Gama" });
+
+    await user.click(screen.getByLabelText(/Pesquisar por título/));
+    await user.keyboard("{Control>}a{/Control}");
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+
+    screen.getByRole("button", { name: "Ver detalhes de Alfa" }).focus();
+    await user.keyboard("{Control>}a{/Control}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("3 itens selecionados");
+
+    await user.click(screen.getByRole("button", { name: "Mais ações em lote" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Remover da biblioteca/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Remover 3 itens da biblioteca?" });
+    expect(within(dialog).getByText(/os arquivos continuam no computador/)).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === "library_batch")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Remover 3 itens" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "library_batch")?.args.action).toEqual({ kind: "remove" }));
+    await waitFor(() => expect(screen.queryByTestId("selection-count")).toBeNull());
+  });
+
+  it("a tela inicial não tem seleção", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa"]);
+    render(<App />);
+    await screen.findAllByRole("button", { name: "Ver detalhes de Alfa" });
+    expect(screen.queryByRole("checkbox", { name: "Selecionar Alfa" })).toBeNull();
+  });
+});
+
 describe("capas", () => {
   it("a capa substituta é identificada como tal", () => {
     render(<Cover comicId={1} title="Sem Capa" kind="placeholder" rev={1} error="arquivo danificado" />);

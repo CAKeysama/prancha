@@ -30,7 +30,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `TESTING` |
 | M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `TESTING` |
 | M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `TESTING` |
-| M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `NOT_STARTED` |
+| M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `TESTING` |
 | M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `NOT_STARTED` |
 | E8 | Impressão digital das extensões Mihon no desktop | PARCIAL | P2 | M | PR #51 | `NOT_STARTED` |
 | M11 | Ajustes de imagem no leitor | AUSENTE | P2 | M | M12 | `NOT_STARTED` |
@@ -202,8 +202,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P2 / M. **Dependências:** nenhuma.
 - **Arquivos:** `src/features/library/LibraryScreen.tsx`, `ComicItem.tsx`, comandos em lote em `commands.rs` e `library.rs`.
 - **Critérios de aceitação:** ação em lote é tudo ou nada; marcar lido em lote não envia ao MyAnimeList; remover pede confirmação com a contagem.
-- **Testes:** Shift+clique depois de filtrar seleciona só os visíveis.
-- **Status:** `NOT_STARTED`.
+- **Testes:** Shift+clique depois de filtrar seleciona só os visíveis. Detalhes na [especificação, seção 7](specs/M26-selecao-multipla.md).
+- **Status:** `TESTING` (versão 0.27.0; falta o E2E e a conferência visual no Windows com WebView2). Desvios: remover em lote não manda arquivos para a Lixeira, e baixar em lote não é transacional (seção 8 da especificação).
 
 ### M21. Novidades na tela de notificações
 
