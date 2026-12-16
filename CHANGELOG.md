@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.32.0] - 2026-12-16
+
+Para quando a sua internet bloqueia o site de uma fonte: os nomes dos sites podem ser resolvidos por DNS sobre HTTPS.
+
+### Novidades
+
+- **DNS sobre HTTPS para as fontes**: em Plugins › Acesso aos sites, escolha Cloudflare ou Google em "DNS dos sites das fontes". Os nomes dos sites passam a ser resolvidos por HTTPS, nas extensões, nas fontes do Mihon e nas janelas de verificação do site, e a sua operadora não consegue bloquear ou desviar esses endereços pelo DNS dela. Se o provedor não responder, o Prancha usa o DNS do sistema. O padrão continua o DNS do sistema.
+
 ## [0.31.0] - 2026-12-16
 
 Menos paradas na verificação anti-robô: o Prancha passa sozinho pelo desafio dos sites das fontes do Mihon.
