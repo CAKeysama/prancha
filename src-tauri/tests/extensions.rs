@@ -2106,6 +2106,49 @@ fn a_series_with_online_progress_is_not_forgotten() {
     assert_eq!(sources::prune_stale(&core, &core.db()).unwrap(), 0);
 }
 
+const AVIF: &[u8] = include_bytes!("fixtures/pagina.avif");
+
+#[test]
+fn avif_pages_are_read_online_downloaded_and_resumed() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = serve(|_| Reply::ok(AVIF.to_vec()).header("Content-Type", "image/avif"));
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap(), (AVIF.to_vec(), "image/avif"));
+
+    // Como se uma página já tivesse vindo antes de o app fechar.
+    let now = 1i64;
+    core.db().execute("INSERT INTO chapter_downloads (chapter_id, status, created_at, updated_at) VALUES (?1, 'running', ?2, ?2)", [chapter_id, now]).unwrap();
+    let id = core.db().last_insert_rowid();
+    let temp = core.paths.data_dir.join("downloads/tmp").join(id.to_string());
+    std::fs::create_dir_all(&temp).unwrap();
+    std::fs::write(temp.join("0001.avif"), AVIF).unwrap();
+    let before = server.seen().len();
+    downloads::on_startup(&core).unwrap();
+    let view = wait_until(&core, id, &["completed", "failed"]);
+    assert_eq!(view.status, "completed", "{view:?}");
+    assert_eq!(server.seen().len() - before, 2, "a página AVIF salva não foi pedida de novo");
+
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    let names = entry_names(&info.path);
+    assert!(["0001.avif", "0002.avif", "0003.avif"].iter().all(|name| names.contains(&name.to_string())), "{names:?}");
+    let (bytes, mime) = core.pages.read_page(&info, 2).unwrap();
+    assert_eq!((bytes, mime), (AVIF.to_vec(), "image/avif"));
+}
+
+#[test]
+fn a_broken_avif_page_is_refused_as_an_invalid_image() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let mut broken = AVIF.to_vec();
+    let ispe = broken.windows(4).position(|w| w == b"ispe").unwrap();
+    broken[ispe..ispe + 4].copy_from_slice(b"xxxx");
+    let server = serve(move |_| Reply::ok(broken.clone()).header("Content-Type", "image/avif"));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "failed");
+    assert!(view.error.as_deref().unwrap().contains("Página 1: imagem inválida"), "{view:?}");
+    assert_eq!(server.seen().len(), 1, "não é falha passageira");
+}
+
 #[test]
 fn online_pages_follow_the_same_rules_as_downloads() {
     let (_dir, core, _repo) = core_with_fixture(&["exemplo.com"]);

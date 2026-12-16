@@ -31,6 +31,10 @@ A decisão e as alternativas estão na [ADR 0002](../adr/0002-repositorios-do-mi
 
 Por isso, só instale uma extensão do Mihon se confiar em quem a publica. O Prancha avisa antes de adicionar o repositório e antes de instalar.
 
+## Formatos de página
+
+Páginas em JPEG, PNG, WebP, GIF, BMP e AVIF abrem no leitor e entram nos downloads. O Prancha confere cada imagem antes de mostrar ou guardar. AVIF é conferido pelas dimensões que o próprio arquivo declara, sem decodificar, porque quem exibe é o WebView2. Um capítulo baixado com páginas AVIF vira um CBZ com arquivos `.avif`: abre no Prancha, mas leitores externos antigos podem não abrir. Como o Prancha não decodifica AVIF, a capa desses capítulos na biblioteca é a substituta.
+
 ## O que não funciona
 
 - **Fontes que dependem de um navegador embutido** falham com um erro.

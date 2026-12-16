@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Identificador | M20 |
-| Status | `READY` |
+| Status | `TESTING` |
 | Prioridade | P1 (sobe dentro da etapa 1: hoje a leitura online dessas fontes também falha) |
 | Complexidade | P |
 | Depende de | nada (combina com M03 se os dois mexerem em `downloads.rs` ao mesmo tempo: fazer em PRs separados, na ordem do roadmap) |

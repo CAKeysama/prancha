@@ -20,7 +20,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M02 | Observabilidade: logs, tela de falha, relatório (inclui A2) | PARCIAL | P0 | P | — | `TESTING` |
 | M01 | Backup e restauração (inclui A7) | AUSENTE | P0 | M | M02 | `TESTING` |
 | M03 | Downloads resilientes | PARCIAL | P1 | P | M02 | `TESTING` |
-| M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `READY` |
+| M20 | AVIF na leitura online e nos downloads | PARCIAL | P1 | P | — | `TESTING` |
 | M12 | Modo e direção de leitura por HQ local | PARCIAL | P1 | P | — | `READY` |
 | M10 | Clique por zonas e arrastar com zoom | AUSENTE | P1 | P | — | `READY` |
 | M18 | Aviso de atualização de extensões | PARCIAL | P2 | P | — | `NOT_STARTED` |
@@ -94,9 +94,9 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Estado atual:** PARCIAL. HQs locais com AVIF já funcionam; online e download recusam.
 - **Prioridade / complexidade:** P1 / P.
 - **Dependências:** nenhuma.
-- **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `src-tauri/src/extensions/sources.rs`, possivelmente `src-tauri/src/covers.rs`, `docs/extensions/COMPATIBILITY.md`.
+- **Arquivos:** `src-tauri/src/extensions/downloads.rs`, `src-tauri/src/extensions/sources.rs`, `src-tauri/src/covers.rs` (`validate_page`, `avif_dimensions`), `docs/extensions/COMPATIBILITY.md`.
 - **Critérios de aceitação e testes:** [especificação, seções 5 e 6](specs/M20-avif.md).
-- **Status:** `READY`.
+- **Status:** `TESTING` (versão 0.17.0; falta rodar o E2E e a conferência visual no Windows com WebView2).
 
 ### M12. Modo e direção por HQ local
 

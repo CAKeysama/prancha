@@ -994,6 +994,7 @@ pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &
         "webp" => "image/webp",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
+        "avif" => "image/avif",
         _ => "image/jpeg",
     };
     Ok((bytes, mime))

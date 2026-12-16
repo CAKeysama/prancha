@@ -512,6 +512,7 @@ pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
         image::ImageFormat::WebP => Some("webp"),
         image::ImageFormat::Gif => Some("gif"),
         image::ImageFormat::Bmp => Some("bmp"),
+        image::ImageFormat::Avif => Some("avif"),
         _ => None,
     }
 }
@@ -577,7 +578,7 @@ fn try_fetch_page(core: &Core, extension: &Installed, page: &Page, position: usi
         });
     }
     let extension_name = image_extension(&response.body).ok_or_else(|| PageFailure::last(AppError::user("download_page", format!("Página {}: o arquivo recebido não é uma imagem.", position + 1))))?;
-    covers::decode_limited(&response.body).map_err(|why| PageFailure::last(AppError::user("download_page", format!("Página {}: imagem inválida ({why}).", position + 1))))?;
+    covers::validate_page(&response.body).map_err(|why| PageFailure::last(AppError::user("download_page", format!("Página {}: {why}.", position + 1))))?;
     Ok((response.body, extension_name))
 }
 
@@ -646,7 +647,7 @@ fn existing_pages(temp: &Path) -> HashMap<usize, PathBuf> {
             let path = entry.path();
             let number = path.file_stem()?.to_str()?.parse::<usize>().ok()?;
             let extension = path.extension()?.to_str()?;
-            matches!(extension, "png" | "jpg" | "webp" | "gif" | "bmp").then(|| (number, path.clone()))
+            matches!(extension, "png" | "jpg" | "webp" | "gif" | "bmp" | "avif").then(|| (number, path.clone()))
         })
         .collect()
 }
@@ -782,7 +783,7 @@ pub fn validate_cbz(path: &Path, expected_pages: usize) -> AppResult<()> {
     }
     let first = listing.pages.first().ok_or_else(|| invalid("sem páginas".into()))?;
     let bytes = formats::read_entry(ComicFormat::Cbz, path, first).map_err(|e| invalid(e.to_string()))?;
-    covers::decode_limited(&bytes).map_err(invalid)?;
+    covers::validate_page(&bytes).map_err(invalid)?;
     Ok(())
 }
 
@@ -850,6 +851,7 @@ mod tests {
     fn the_format_comes_from_the_content() {
         assert_eq!(image_extension(b"\x89PNG\r\n\x1a\n...."), Some("png"));
         assert_eq!(image_extension(b"\xff\xd8\xff\xe0...."), Some("jpg"));
+        assert_eq!(image_extension(include_bytes!("../../tests/fixtures/pagina.avif")), Some("avif"));
         assert_eq!(image_extension(b"<html>erro</html>"), None);
         assert_eq!(image_extension(b"MZ executavel"), None);
         assert_eq!(image_extension(b""), None);

@@ -21,6 +21,8 @@ const COVER_WIDTH: u32 = 400;
 /// Proporção máxima altura/largura (tiras verticais muito longas são recortadas no topo).
 const MAX_ASPECT: f32 = 2.0;
 const MAX_DIMENSION: u32 = 30_000;
+/// Memória máxima de uma imagem decodificada (RGBA).
+const MAX_DECODED_BYTES: u64 = 1024 * 1024 * 1024;
 /// Quantas páginas tentamos antes de desistir da primeira página válida.
 const FIRST_PAGE_ATTEMPTS: usize = 5;
 
@@ -64,9 +66,54 @@ pub fn decode_limited(bytes: &[u8]) -> Result<DynamicImage, String> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
-    limits.max_alloc = Some(1024 * 1024 * 1024);
+    limits.max_alloc = Some(MAX_DECODED_BYTES);
     reader.limits(limits);
     reader.decode().map_err(|e| format!("imagem inválida ({e})"))
+}
+
+/// Confere uma página antes de guardar ou mostrar. AVIF não tem decodificador no app (o WebView2 exibe),
+/// então vale o tamanho declarado no próprio arquivo; as outras imagens são decodificadas como sempre.
+pub fn validate_page(bytes: &[u8]) -> Result<(), String> {
+    if image::guess_format(bytes).ok() == Some(ImageFormat::Avif) {
+        return avif_dimensions(bytes).map(|_| ()).ok_or_else(|| "imagem inválida (AVIF sem dimensões válidas)".to_string());
+    }
+    decode_limited(bytes).map(|_| ())
+}
+
+/// Largura e altura de um AVIF, lidas da caixa `ispe` (`meta` › `iprp` › `ipco`), sem decodificar.
+/// Recusa arquivo cortado, sem `ispe`, com dimensão zero ou maior que o limite das outras imagens.
+pub fn avif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let meta = find_box(bytes, b"meta")?;
+    // `meta` é uma "full box": versão e flags antes das caixas internas.
+    let iprp = find_box(meta.get(4..)?, b"iprp")?;
+    let ipco = find_box(iprp, b"ipco")?;
+    let ispe = find_box(ipco, b"ispe")?;
+    let field = |at: usize| ispe.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let (width, height) = (field(4)?, field(8)?);
+    let pixels = u64::from(width) * u64::from(height);
+    let fits = (1..=MAX_DIMENSION).contains(&width) && (1..=MAX_DIMENSION).contains(&height) && pixels * 4 <= MAX_DECODED_BYTES;
+    fits.then_some((width, height))
+}
+
+/// O conteúdo da primeira caixa ISO-BMFF `kind` neste nível. Uma caixa que passa do fim conta como arquivo cortado.
+fn find_box<'a>(mut data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+    while data.len() >= 8 {
+        let size = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as u64;
+        let (header, size) = match size {
+            0 => (8, data.len() as u64),
+            1 => (16, u64::from_be_bytes(data.get(8..16)?.try_into().ok()?)),
+            n => (8, n),
+        };
+        if size < header || size > data.len() as u64 {
+            return None;
+        }
+        let (content, rest) = (&data[header as usize..size as usize], &data[size as usize..]);
+        if &data[4..8] == kind {
+            return Some(content);
+        }
+        data = rest;
+    }
+    None
 }
 
 /// Decodifica uma imagem com limites e gera a miniatura JPEG.
@@ -145,6 +192,48 @@ pub fn generate(format: ComicFormat, path: &Path, listing: &Listing) -> CoverOut
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 40 × 60, gerada pelo Pillow com libavif.
+    const AVIF: &[u8] = include_bytes!("../tests/fixtures/pagina.avif");
+
+    fn avif_with_size(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = AVIF.to_vec();
+        let at = bytes.windows(4).position(|w| w == b"ispe").unwrap() + 8;
+        bytes[at..at + 4].copy_from_slice(&width.to_be_bytes());
+        bytes[at + 4..at + 8].copy_from_slice(&height.to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn avif_size_comes_from_the_header() {
+        assert_eq!(avif_dimensions(AVIF), Some((40, 60)));
+        assert!(validate_page(AVIF).is_ok());
+        assert_eq!(avif_dimensions(&avif_with_size(30_000, 2)), Some((30_000, 2)));
+    }
+
+    #[test]
+    fn broken_avif_is_refused() {
+        let ispe = AVIF.windows(4).position(|w| w == b"ispe").unwrap();
+        assert_eq!(avif_dimensions(&AVIF[..ispe + 6]), None, "cortado no meio do ispe");
+        assert_eq!(avif_dimensions(&AVIF[..64]), None, "cortado no meta");
+        let mut without = AVIF.to_vec();
+        without[ispe..ispe + 4].copy_from_slice(b"xxxx");
+        assert_eq!(avif_dimensions(&without), None, "sem ispe");
+        for (w, h) in [(0, 60), (40, 0), (30_001, 10), (20_000, 20_000)] {
+            assert_eq!(avif_dimensions(&avif_with_size(w, h)), None, "{w} × {h}");
+        }
+        let error = validate_page(&without).unwrap_err();
+        assert!(error.starts_with("imagem inválida"), "{error}");
+        assert_eq!(avif_dimensions(b"\x00\x00\x00\x0cftypavif"), None);
+    }
+
+    #[test]
+    fn other_pages_are_still_decoded() {
+        assert!(validate_page(&png(40, 60)).is_ok());
+        let mut cut = png(40, 60);
+        cut.truncate(cut.len() / 2);
+        assert!(validate_page(&cut).is_err());
+    }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([(x % 255) as u8, (y % 255) as u8, 90, 255]));
