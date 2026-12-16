@@ -20,6 +20,8 @@ import {
   type NotificationQuery,
 } from "../../src/domain/notifications";
 import { sanitizeSettings } from "../../src/domain/settings";
+import { chapterName, dayLabel, groupByDay, type FeedItem } from "../../src/domain/chapter-feed";
+import type { ChapterView } from "../../src/domain/online";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -71,6 +73,24 @@ describe("regras da central", () => {
       ["older", 1],
     ]);
     expect(formatWhen(at(11, 8), now)).toMatch(/^Ontem, 08:00$/);
+  });
+
+  it("novidades: agrupa por dia no fuso do computador, a partir da meia-noite local", () => {
+    const now = new Date(2026, 11, 16, 0, 30).getTime();
+    const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
+    expect(dayLabel(at(16, 0, 5), now)).toBe("Hoje");
+    // 23h50 de ontem é ontem, mesmo que em UTC já seja outro dia.
+    expect(dayLabel(at(15, 23, 50), now)).toBe("Ontem");
+    expect(dayLabel(at(10, 12), now)).toMatch(/10 de dezembro/);
+    expect(dayLabel(new Date(2025, 0, 3).getTime(), now)).toMatch(/2025/);
+    const item = (seenAt: number) => ({ seenAt }) as FeedItem;
+    expect(groupByDay([item(at(16, 0, 10)), item(at(15, 23, 59)), item(at(15, 1)), item(at(9, 9))], now).map((d) => [d.label, d.items.length])).toEqual([
+      ["Hoje", 1],
+      ["Ontem", 2],
+      [dayLabel(at(9, 9), now), 1],
+    ]);
+    expect(chapterName({ number: "12", title: "Capítulo 12" })).toBe("Capítulo 12");
+    expect(chapterName({ number: "12", title: "A chegada" })).toBe("12 · A chegada");
   });
 
   it("aplica leituras e páginas novas sem buscar tudo de novo", () => {
@@ -562,5 +582,130 @@ describe("preferências", () => {
     await screen.findByRole("heading", { name: "Notificações", level: 1 });
     await user.click(screen.getByRole("button", { name: "Preferências de notificação" }));
     expect(await screen.findByRole("switch", { name: "Capítulos novos" })).toBeInTheDocument();
+  });
+});
+
+describe("Novidades em Capítulos novos", () => {
+  function feedChapter(id: number, patch: Partial<ChapterView> = {}): ChapterView {
+    return {
+      id,
+      remoteId: `r${id}`,
+      title: `Capítulo ${id}`,
+      number: String(id),
+      publishedAt: null,
+      order: id,
+      state: "available",
+      comicId: null,
+      progress: null,
+      download: null,
+      readState: "unread",
+      isNew: true,
+      firstSeenAt: 1,
+      completedAt: null,
+      group: null,
+      hidden: false,
+      ...patch,
+    };
+  }
+  let feed: FeedItem[];
+  beforeEach(() => {
+    const today = new Date();
+    today.setHours(9, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    feed = [
+      { seriesId: 1, seriesTitle: "Torre dos Ventos", seriesHasCover: false, sourceName: "Acervo", seenAt: today.getTime(), chapter: feedChapter(12, { group: "Alfa" }) },
+      { seriesId: 2, seriesTitle: "Farol de Papel", seriesHasCover: false, sourceName: "Acervo", seenAt: yesterday.getTime(), chapter: feedChapter(30, { readState: "read", completedAt: 5 }) },
+    ];
+  });
+  function withFeed() {
+    mockIPC(
+      (cmd, payload) => {
+        const args = (payload ?? {}) as Record<string, unknown>;
+        calls.push({ cmd, args });
+        switch (cmd) {
+          case "get_settings":
+            return settings;
+          case "notifications_unread":
+            return 0;
+          case "notifications_list":
+            return { items: [], nextCursor: null, unread: 0 };
+          case "chapter_feed": {
+            const state = (args.query as { state?: string }).state;
+            const items = feed.filter((i) => (state === "unread" ? i.chapter.readState !== "read" : state === "read" ? i.chapter.readState === "read" : true));
+            return { items, nextCursor: null };
+          }
+          case "chapters_set_read": {
+            const id = (args.ids as number[])[0]!;
+            const read = args.read as boolean;
+            feed = feed.map((i) => (i.chapter.id === id ? { ...i, chapter: { ...i.chapter, readState: read ? "read" : "unread" } } : i));
+            return [{ id, seriesId: 1, readState: read ? "read" : "unread", isNew: false, completedAt: read ? 1 : null }];
+          }
+          case "list_comics":
+          case "pending_pdf_covers":
+          case "list_collections":
+          case "series_library":
+            return [];
+          default:
+            return null;
+        }
+      },
+      { shouldMockEvents: true },
+    );
+  }
+
+  async function openChapters(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await bell());
+    const popup = await screen.findByRole("dialog", { name: "Notificações" });
+    await user.click(within(popup).getByRole("button", { name: "Ver todas" }));
+    await screen.findByRole("heading", { name: "Notificações", level: 1 });
+    await user.click(within(screen.getByRole("group", { name: "Categoria" })).getByRole("button", { name: "Capítulos novos" }));
+    return screen.findByTestId("chapter-feed");
+  }
+
+  it("lista por dia, com ler, marcar como lido e baixar na linha", async () => {
+    withFeed();
+    const user = userEvent.setup();
+    render(<App />);
+    const list = await openChapters(user);
+    expect(within(list).getByRole("heading", { name: "Hoje" })).toBeInTheDocument();
+    expect(within(list).getByRole("heading", { name: "Ontem" })).toBeInTheDocument();
+    expect(within(list).getByText("Alfa · Acervo", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Não lidos" })).toBeInTheDocument();
+
+    await user.click(within(list).getByRole("button", { name: "Baixar Capítulo 12" }));
+    expect(calls.find((c) => c.cmd === "downloads_enqueue")?.args).toEqual({ chapterIds: [12] });
+    await user.click(within(list).getByRole("button", { name: "Marcar Capítulo 12 como lido" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "chapters_set_read")?.args).toEqual({ ids: [12], read: true }));
+    expect(await within(list).findByRole("button", { name: "Marcar Capítulo 12 como não lido" })).toBeInTheDocument();
+    // Marcar à mão não fala com o MyAnimeList.
+    expect(calls.some((c) => c.cmd.startsWith("mal_"))).toBe(false);
+
+    await user.click(within(list).getByRole("button", { name: "Ler Torre dos Ventos, Capítulo 12" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "chapter_open")).toBe(true));
+  });
+
+  it("só não lidos: o capítulo marcado como lido sai da lista; J e K andam pelas linhas", async () => {
+    withFeed();
+    const user = userEvent.setup();
+    render(<App />);
+    await openChapters(user);
+    await user.click(screen.getByRole("radio", { name: "Não lidos" }));
+    await waitFor(() => expect(screen.getAllByTestId("feed-chapter")).toHaveLength(1));
+    const rows = screen.getAllByRole("button", { name: /^Ler / });
+    rows[0]!.focus();
+    await user.keyboard("j");
+    expect(document.activeElement).toBe(rows[0]);
+    await user.click(screen.getByRole("button", { name: "Marcar Capítulo 12 como lido" }));
+    expect(await screen.findByText("Nenhum capítulo novo para ler")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Lidos" }));
+    await waitFor(() => expect(screen.getAllByTestId("feed-chapter")).toHaveLength(2));
+    const both = screen.getAllByRole("button", { name: /^Ler / });
+    both[0]!.focus();
+    await user.keyboard("j");
+    expect(document.activeElement).toBe(both[1]);
+    await user.keyboard("k");
+    expect(document.activeElement).toBe(both[0]);
   });
 });

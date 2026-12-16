@@ -1447,6 +1447,12 @@ pub async fn series_set_chapter_sort(state: S<'_>, id: i64, sort: String) -> App
     blocking(&state, move |c| sources::set_chapter_sort(&c.db(), id, &sort)).await
 }
 
+/// Novidades (M21): capítulos que chegaram nas obras da biblioteca, do mais recente ao mais antigo.
+#[tauri::command]
+pub async fn chapter_feed(state: S<'_>, query: crate::extensions::chapter_feed::FeedQuery) -> AppResult<crate::extensions::chapter_feed::FeedPage> {
+    blocking(&state, move |c| crate::extensions::chapter_feed::feed(&c.db(), &query)).await
+}
+
 /// Obras parecidas já guardadas (M24): outra fonte ou HQs locais da mesma série. Só informa.
 #[tauri::command]
 pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extensions::similar::SimilarReport> {

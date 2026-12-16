@@ -1,5 +1,6 @@
 //! Extensões de fontes de leitura: repositórios, execução em WebAssembly e downloads.
 
+pub mod chapter_feed;
 pub mod downloads;
 pub mod install;
 pub mod minors;

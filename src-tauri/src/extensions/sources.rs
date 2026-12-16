@@ -728,56 +728,70 @@ fn reading_of(conn: &Connection, id: i64, chapters: &[ChapterView]) -> AppResult
     })
 }
 
-pub fn chapters_of(conn: &Connection, series_id: i64) -> AppResult<Vec<ChapterView>> {
-    let mut statement = conn.prepare(
-        &format!("SELECT c.id, c.remote_id, c.title, c.number, c.published_at, c.sort_order, c.file_path, c.comic_id, coalesce(p.page_index, q.page_index), coalesce(p.page_count, q.page_count),
-                d.id, d.status, d.pages_done, d.pages_total, d.error,
-                {active}, c.reading_started_at IS NOT NULL, c.completed_at, c.manual_unread, c.acknowledged_at IS NULL, c.first_seen_at,
-                c.scanlator, {hidden}
-         FROM online_chapters c
-         LEFT JOIN reading_progress p ON p.comic_id = c.comic_id
+/// As colunas de um [`ChapterView`], na ordem que [`chapter_from_row`] lê. `?2` é o instante atual.
+pub fn chapter_columns() -> String {
+    format!(
+        "c.id, c.remote_id, c.title, c.number, c.published_at, c.sort_order, c.file_path, c.comic_id, coalesce(p.page_index, q.page_index), coalesce(p.page_count, q.page_count),
+         d.id, d.status, d.pages_done, d.pages_total, d.error,
+         {active}, c.reading_started_at IS NOT NULL, c.completed_at, c.manual_unread, c.acknowledged_at IS NULL, c.first_seen_at,
+         c.scanlator, {hidden}",
+        active = reading::active_session_sql("?2"),
+        hidden = HIDDEN_SQL
+    )
+}
+
+/// As junções que [`chapter_columns`] usa, depois de `FROM online_chapters c`.
+pub const CHAPTER_JOINS: &str = "LEFT JOIN reading_progress p ON p.comic_id = c.comic_id
          LEFT JOIN chapter_progress q ON q.chapter_id = c.id
-         LEFT JOIN chapter_downloads d ON d.id = (SELECT max(x.id) FROM chapter_downloads x WHERE x.chapter_id = c.id)
-         WHERE c.series_id = ?1
-         ORDER BY c.sort_order, c.id", active = reading::active_session_sql("?2"), hidden = HIDDEN_SQL),
-    )?;
-    let rows = statement.query_map(params![series_id, now_ms()], |r| {
-        let completed_at: Option<i64> = r.get(17)?;
-        let file_path: Option<String> = r.get(6)?;
-        let comic_id: Option<i64> = r.get(7)?;
-        let downloaded = file_path.as_deref().is_some_and(|path| std::path::Path::new(path).exists());
-        let state = if comic_id.is_some() {
-            "offline"
-        } else if downloaded {
-            "downloaded"
-        } else {
-            "available"
-        };
-        Ok(ChapterView {
-            id: r.get(0)?,
-            remote_id: r.get(1)?,
-            title: r.get(2)?,
-            number: r.get(3)?,
-            published_at: r.get(4)?,
-            order: r.get(5)?,
-            state: state.into(),
-            comic_id,
-            progress: match (r.get::<_, Option<i64>>(8)?, r.get::<_, Option<i64>>(9)?) {
-                (Some(page_index), Some(page_count)) => Some(ChapterProgress { page_index, page_count }),
-                _ => None,
-            },
-            download: match r.get::<_, Option<i64>>(10)? {
-                Some(id) => Some(ChapterDownload { id, status: r.get(11)?, pages_done: r.get(12)?, pages_total: r.get(13)?, error: r.get(14)? }),
-                None => None,
-            },
-            read_state: reading::derive_state(r.get(15)?, r.get(16)?, completed_at.is_some(), r.get::<_, i64>(18)? != 0),
-            is_new: r.get(19)?,
-            first_seen_at: r.get(20)?,
-            completed_at,
-            group: r.get(21)?,
-            hidden: r.get(22)?,
-        })
-    })?;
+         LEFT JOIN chapter_downloads d ON d.id = (SELECT max(x.id) FROM chapter_downloads x WHERE x.chapter_id = c.id)";
+
+/// Quantas colunas [`chapter_columns`] ocupa: as seguintes ficam para quem chama.
+pub const CHAPTER_COLUMN_COUNT: usize = 23;
+
+pub fn chapter_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChapterView> {
+    let completed_at: Option<i64> = r.get(17)?;
+    let file_path: Option<String> = r.get(6)?;
+    let comic_id: Option<i64> = r.get(7)?;
+    let downloaded = file_path.as_deref().is_some_and(|path| std::path::Path::new(path).exists());
+    let state = if comic_id.is_some() {
+        "offline"
+    } else if downloaded {
+        "downloaded"
+    } else {
+        "available"
+    };
+    Ok(ChapterView {
+        id: r.get(0)?,
+        remote_id: r.get(1)?,
+        title: r.get(2)?,
+        number: r.get(3)?,
+        published_at: r.get(4)?,
+        order: r.get(5)?,
+        state: state.into(),
+        comic_id,
+        progress: match (r.get::<_, Option<i64>>(8)?, r.get::<_, Option<i64>>(9)?) {
+            (Some(page_index), Some(page_count)) => Some(ChapterProgress { page_index, page_count }),
+            _ => None,
+        },
+        download: match r.get::<_, Option<i64>>(10)? {
+            Some(id) => Some(ChapterDownload { id, status: r.get(11)?, pages_done: r.get(12)?, pages_total: r.get(13)?, error: r.get(14)? }),
+            None => None,
+        },
+        read_state: reading::derive_state(r.get(15)?, r.get(16)?, completed_at.is_some(), r.get::<_, i64>(18)? != 0),
+        is_new: r.get(19)?,
+        first_seen_at: r.get(20)?,
+        completed_at,
+        group: r.get(21)?,
+        hidden: r.get(22)?,
+    })
+}
+
+pub fn chapters_of(conn: &Connection, series_id: i64) -> AppResult<Vec<ChapterView>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {columns} FROM online_chapters c {CHAPTER_JOINS} WHERE c.series_id = ?1 ORDER BY c.sort_order, c.id",
+        columns = chapter_columns()
+    ))?;
+    let rows = statement.query_map(params![series_id, now_ms()], chapter_from_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

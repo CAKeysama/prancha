@@ -31,7 +31,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `TESTING` |
 | M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `TESTING` |
 | M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `TESTING` |
-| M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `NOT_STARTED` |
+| M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `TESTING` |
 | E8 | Impressão digital das extensões Mihon no desktop | PARCIAL | P2 | M | PR #51 | `NOT_STARTED` |
 | M11 | Ajustes de imagem no leitor | AUSENTE | P2 | M | M12 | `NOT_STARTED` |
 | M15 | Marcadores | AUSENTE | P2 | P | — | `NOT_STARTED` |
@@ -212,8 +212,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P2 / M. **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/src/notifications.rs`, `src/features/notifications/NotificationsScreen.tsx`.
 - **Critérios de aceitação:** agrupamento no fuso local; marcar lido manualmente não sincroniza com o MAL.
-- **Testes:** os da auditoria (M21).
-- **Status:** `NOT_STARTED`.
+- **Testes:** os da auditoria (M21). Detalhes na [especificação, seção 7](specs/M21-novidades.md).
+- **Status:** `TESTING` (versão 0.28.0; falta o E2E e a conferência visual no Windows com WebView2). Sem ações em lote nesta lista.
 
 ### E8. Impressão digital das extensões Mihon no desktop
 

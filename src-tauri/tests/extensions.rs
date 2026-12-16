@@ -3745,3 +3745,75 @@ fn downloading_in_batch_queues_the_visible_chapters_of_each_series() {
     let queued: i64 = core.db().query_row("SELECT count(DISTINCT chapter_id) FROM chapter_downloads", [], |r| r.get(0)).unwrap();
     assert_eq!(queued, 2);
 }
+
+// ---------------------------------------------------------------------------
+// Novidades em Notificações › Capítulos novos (M21)
+// ---------------------------------------------------------------------------
+
+/// Sincroniza de novo depois de um instante, para o `first_seen_at` dos capítulos novos ser maior.
+fn later_sync(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    std::thread::sleep(Duration::from_millis(3));
+    sync_groups(core, series, chapters)
+}
+
+#[test]
+fn the_feed_lists_what_arrived_after_the_first_sync_of_library_series() {
+    use prancha_lib::extensions::chapter_feed::{FeedQuery, FeedState, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_following(&core.db(), series, true).unwrap();
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa"))]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.is_empty(), "o histórico da primeira sincronização não é novidade");
+
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta"))]);
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta")), ("c4", "4", Some("Alfa"))]);
+    let page = feed(&core.db(), &FeedQuery::default()).unwrap();
+    let titles: Vec<&str> = page.items.iter().map(|i| i.chapter.title.as_str()).collect();
+    assert_eq!(titles, ["Capítulo 4", "Capítulo 3", "Capítulo 3"], "o mais recente primeiro");
+    assert!(page.items.iter().all(|i| i.series_id == series && i.seen_at > 0));
+    assert_eq!(page.next_cursor, None);
+
+    // Grupo escondido sai; obra fora da biblioteca também.
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    assert_eq!(feed(&core.db(), &FeedQuery::default()).unwrap().items.len(), 2);
+    let other = other_series(&core, series, "fora", "Outra obra");
+    sync_groups(&core, other, &[("o1", "1", None)]);
+    later_sync(&core, other, &[("o1", "1", None), ("o2", "2", None)]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.iter().all(|i| i.series_id == series));
+
+    // Marcar como lido à mão tira do "só não lidos", põe em "lidos" e não vai ao MyAnimeList.
+    let four = page.items[0].chapter.id;
+    reading::set_read(&mut core.db(), &[four], true).unwrap();
+    let unread = feed(&core.db(), &FeedQuery { state: FeedState::Unread, ..Default::default() }).unwrap();
+    assert!(unread.items.iter().all(|i| i.chapter.id != four));
+    let read = feed(&core.db(), &FeedQuery { state: FeedState::Read, ..Default::default() }).unwrap();
+    assert_eq!(read.items.iter().map(|i| i.chapter.id).collect::<Vec<_>>(), [four]);
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+}
+
+#[test]
+fn feed_pages_never_split_chapters_that_arrived_together() {
+    use prancha_lib::extensions::chapter_feed::{FeedQuery, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    let mut list: Vec<(String, String)> = vec![("p0".into(), "0".into())];
+    let as_refs = |list: &[(String, String)]| list.iter().map(|(id, n)| (id.clone(), n.clone())).collect::<Vec<_>>();
+    sync_groups(&core, series, &as_refs(&list).iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    for batch in 1..=3 {
+        list.push((format!("p{batch}a"), format!("{batch}")));
+        list.push((format!("p{batch}b"), format!("{batch}.5")));
+        let refs = as_refs(&list);
+        later_sync(&core, series, &refs.iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    }
+    let first = feed(&core.db(), &FeedQuery { limit: Some(3), ..Default::default() }).unwrap();
+    assert_eq!(first.items.len(), 4, "a página fecha o grupo do último capítulo");
+    let cursor = first.next_cursor.expect("há mais");
+    let second = feed(&core.db(), &FeedQuery { limit: Some(3), before: Some(cursor), ..Default::default() }).unwrap();
+    assert_eq!(second.items.len(), 2);
+    assert_eq!(second.next_cursor, None);
+    let mut all: Vec<i64> = first.items.iter().chain(&second.items).map(|i| i.chapter.id).collect();
+    all.dedup();
+    assert_eq!(all.len(), 6);
+}

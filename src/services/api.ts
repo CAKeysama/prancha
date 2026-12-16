@@ -22,6 +22,7 @@ import type {
 } from "../domain/types";
 import type { GuidedPage, GuidedRegion } from "../domain/guided";
 import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/library-selection";
+import type { FeedPage, FeedState } from "../domain/chapter-feed";
 import type {
   BrowsePage,
   ChapterSession,
@@ -227,6 +228,8 @@ export const api = {
   chapterReadingTouch: (id: number) => call<boolean>("chapter_reading_touch", { id }),
   chapterReadingEnd: (id: number) => call<ChapterReadInfo>("chapter_reading_end", { id }),
   chapterReadingComplete: (id: number) => call<ChapterReadInfo>("chapter_reading_complete", { id }),
+  /** Novidades (M21): capítulos que chegaram nas obras da biblioteca. */
+  chapterFeed: (query: { state?: FeedState; before?: number; limit?: number }) => call<FeedPage>("chapter_feed", { query }),
   chaptersSetRead: (ids: number[], read: boolean) => call<ChapterReadInfo[]>("chapters_set_read", { ids, read }),
   chaptersMarkPreviousRead: (id: number) => call<ChapterReadInfo[]>("chapters_mark_previous_read", { id }),
   seriesRefreshFollowing: (requestId: string) => call<SeriesCard[]>("series_refresh_following", { requestId }),
