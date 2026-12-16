@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.31.0] - 2026-12-16
+
+Menos paradas na verificação anti-robô: o Prancha passa sozinho pelo desafio dos sites das fontes do Mihon.
+
+### Novidades
+
+- **Passagem automática da verificação anti-robô**: quando o site de uma fonte do Mihon pede a verificação do Cloudflare, o Prancha abre o site no navegador do sistema, numa janela fora da tela, e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece "Verificar no site", como antes. A opção fica em Plugins › Acesso aos sites e vem ligada.
+
 ## [0.30.0] - 2026-12-16
 
 Marque as páginas que quer reencontrar: uma tecla no leitor e elas ficam à mão nos detalhes e na página da obra.
