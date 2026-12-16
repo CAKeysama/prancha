@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.15.0-ea.1] - 2026-12-16
+
+Prévia (acesso antecipado) da 0.15.0 para teste: traz o registro de diagnóstico da 0.14.0 e as cópias de segurança da 0.15.0, que ainda não entraram na versão oficial. Não chega como atualização automática.
+
+### Observações
+
+- Instalada por cima da versão oficial, a prévia migra o banco como a 0.15.0 fará. Antes da migração, o próprio Prancha guarda uma cópia em Configurações › Armazenamento › Cópias de segurança.
+- O instalador MSI mostra a versão 0.15.0.1, porque esse formato só aceita números.
+
 ## [0.15.0] - 2026-12-15
 
 Seus dados do Prancha ganham cópias de segurança: automáticas, todo dia e antes de cada atualização, e em arquivo, para guardar ou levar a outro computador.
