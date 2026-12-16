@@ -440,9 +440,13 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
   });
 });
 
-// Roda só com páginas reais: os quadrinhos e o gabarito ficam em tests/real, fora do git.
+// Roda só com páginas reais: os quadrinhos e o gabarito ficam em tests/real, fora do git. Sem eles (no GitHub), o grupo é
+// pulado em vez de derrubar o arquivo inteiro na leitura do gabarito.
+const REAL_MANIFEST = join(ROOT, "tests", "real", "manifest.json");
 test.describe.serial("Leitura Guiada em páginas reais", () => {
-  const manifest = JSON.parse(readFileSync(join(ROOT, "tests", "real", "manifest.json"), "utf8")) as {
+  test.skip(!existsSync(REAL_MANIFEST), "sem as páginas reais de tests/real");
+  if (!existsSync(REAL_MANIFEST)) return;
+  const manifest = JSON.parse(readFileSync(REAL_MANIFEST, "utf8")) as {
     comics: Array<{ title: string; path: string; pageCount: number }>;
     pdf: { title: string; path: string; pageCount: number };
     guided: { comic: number; dense: number; denseCount: number; nextCount: number; empty: number; afterEmptyCount: number; last: number; doubtful: number; doubtfulCount: number };
