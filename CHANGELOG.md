@@ -3,6 +3,17 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.24.0] - 2026-12-16
+
+Escolha as pastas onde guarda suas HQs e os arquivos novos entram sozinhos na biblioteca.
+
+### Novidades
+
+- **Pastas monitoradas**: em Configurações › Biblioteca, adicione as pastas onde ficam suas HQs. O Prancha procura nelas ao abrir e, com o app aberto, os arquivos que chegam entram sozinhos, só depois de terminarem de ser copiados. Um aviso na central junta as HQs novas.
+- **HQ movida continua com o progresso**: mover ou renomear um arquivo dentro das pastas monitoradas mantém a página, os favoritos e as coleções. Um arquivo apagado fica como ausente.
+- **Pasta de rede ou disco externo desconectado**: as HQs dessa pasta não são marcadas como ausentes; quando a pasta volta, ela é procurada de novo.
+- **OneDrive**: arquivos que estão só na nuvem não são baixados à força. A pasta mostra quantos são, e eles entram quando ficam no computador.
+
 ## [0.23.0] - 2026-12-16
 
 Na leitura online, a página que você está vendo chega primeiro, mesmo depois de pular para o meio do capítulo.
