@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.27.0] - 2026-12-16
+
+Organize vários quadrinhos de uma vez: selecione com Ctrl ou Shift e aplique a mesma ação a todos.
+
+### Novidades
+
+- **Seleção múltipla na biblioteca**: Ctrl+clique seleciona um item sem abrir, Shift+clique seleciona um intervalo, Ctrl+A seleciona tudo o que está à vista e Esc limpa. Cada cartão também tem uma caixa de seleção, que aparece ao passar o mouse.
+- **Ações em lote**: com itens selecionados, uma barra permite favoritar, marcar como concluída ou não lida, adicionar a uma coleção, baixar os capítulos das obras online e remover da biblioteca, com confirmação. Se algum item não puder ser alterado, nada muda. Remover tira do catálogo e mantém os arquivos no computador, e marcar como lida em lote não atualiza o MyAnimeList.
+
 ## [0.26.0] - 2026-12-16
 
 O Prancha avisa quando a obra que você abriu já está na biblioteca por outra fonte ou como arquivos.
