@@ -14,7 +14,7 @@ export type ControlsBehavior = "autohide" | "always";
 /** Clique nas laterais da página: desligado (padrão) ou vira a página pelos lados. */
 export type ClickZones = "off" | "sides";
 /** Quem resolve os nomes dos sites das fontes: o DNS do sistema ou um provedor público por HTTPS. */
-export type SourcesDns = "system" | "cloudflare" | "google";
+export type SourcesDns = "system" | "adguard" | "cloudflare" | "google";
 /** Fundo atrás das páginas: o do tema, preto ou branco. */
 export type ReaderBackground = "theme" | "black" | "white";
 type LibraryView = "grid" | "list";
@@ -155,7 +155,7 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   "reader.controls": ["autohide", "always"],
   "reader.clickZones": ["off", "sides"],
   "reader.background": ["theme", "black", "white"],
-  "sources.dns": ["system", "cloudflare", "google"],
+  "sources.dns": ["system", "adguard", "cloudflare", "google"],
 };
 
 function sanitizeOnboarding(v: unknown): OnboardingState {

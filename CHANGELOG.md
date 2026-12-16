@@ -9,7 +9,7 @@ Para quando a sua internet bloqueia o site de uma fonte: os nomes dos sites pode
 
 ### Novidades
 
-- **DNS sobre HTTPS para as fontes**: em Plugins › Acesso aos sites, escolha Cloudflare ou Google em "DNS dos sites das fontes". Os nomes dos sites passam a ser resolvidos por HTTPS, nas extensões, nas fontes do Mihon e nas janelas de verificação do site, e a sua operadora não consegue bloquear ou desviar esses endereços pelo DNS dela. Se o provedor não responder, o Prancha usa o DNS do sistema. O padrão continua o DNS do sistema.
+- **DNS sobre HTTPS para as fontes**: em Plugins › Acesso aos sites, escolha AdGuard, Cloudflare ou Google em "DNS dos sites das fontes". Os nomes dos sites passam a ser resolvidos por HTTPS, nas extensões, nas fontes do Mihon e nas janelas de verificação do site, e a sua operadora não consegue bloquear ou desviar esses endereços pelo DNS dela. Se o provedor não responder, o Prancha usa o DNS do sistema. O padrão continua o DNS do sistema.
 
 ## [0.31.0] - 2026-12-16
 

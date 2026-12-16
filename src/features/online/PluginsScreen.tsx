@@ -12,6 +12,7 @@ import { api, errorMessage } from "../../services/api";
 
 const DNS_LABELS: Record<SourcesDns, string> = {
   system: "DNS do sistema",
+  adguard: "AdGuard (dns.adguard-dns.com)",
   cloudflare: "Cloudflare (1.1.1.1)",
   google: "Google (8.8.8.8)",
 };

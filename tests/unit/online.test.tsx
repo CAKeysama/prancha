@@ -170,8 +170,9 @@ describe("Plugins", () => {
     await open("Plugins");
     const dns = await screen.findByRole("combobox", { name: "DNS dos sites das fontes" });
     expect(dns).toHaveValue("system");
-    await userEvent.selectOptions(dns, "cloudflare");
-    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.dns")?.args.value).toBe("cloudflare"));
+    expect(within(dns).getAllByRole("option").map((o) => o.textContent)).toEqual(["DNS do sistema", "AdGuard (dns.adguard-dns.com)", "Cloudflare (1.1.1.1)", "Google (8.8.8.8)"]);
+    await userEvent.selectOptions(dns, "adguard");
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.dns")?.args.value).toBe("adguard"));
   });
 
   it("remover pergunta antes, tira do menu e para o que estava rodando", async () => {
