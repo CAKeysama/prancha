@@ -3,6 +3,20 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.21.0] - 2026-12-16
+
+Os filtros da biblioteca também escondem, a pesquisa entende autor, série, editora e tag, e o que você escolheu continua lá ao reabrir o app.
+
+### Novidades
+
+- **Filtros de três estados**: em Filtrar, cada estado de leitura e tipo de arquivo alterna entre ignorar, mostrar só esses (✓) e esconder (⊘). Dá para pedir "tudo menos os concluídos" ou "sem PDF". Favoritos ganham "Só favoritos" e "Sem favoritos". Os filtros que escondem aparecem como "Exceto …" abaixo da pesquisa.
+- **Pesquisa por campo**: `autor:kenji`, `serie:`, `editora:`, `tag:"slice of life"` e `estado:lendo` procuram só naquele campo; `-palavra` ou `-tag:terror` escondem. Frases entre aspas são procuradas inteiras. Um campo que não existe vira texto comum (`re:zero` continua achando Re:Zero).
+
+### Melhorias
+
+- **Filtros lembrados**: os filtros de cada lista (biblioteca, Continuar lendo, Recentes, Favoritos e cada coleção) e a ordenação das listas que não usam a da biblioteca ficam salvos e voltam ao reabrir o app. O texto da pesquisa continua só enquanto o app está aberto.
+- **Tipo de arquivo**: virou chips, então dá para escolher mais de um tipo de uma vez.
+
 ## [0.20.0] - 2026-12-16
 
 As extensões avisam quando têm versão nova, e um clique atualiza todas de uma vez.
