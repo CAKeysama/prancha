@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.26.0] - 2026-12-16
+
+O Prancha avisa quando a obra que você abriu já está na biblioteca por outra fonte ou como arquivos.
+
+### Novidades
+
+- **Obra parecida**: ao abrir uma obra online, um aviso mostra se ela já está guardada por outra fonte (mesmo título, sem contar maiúsculas, acentos e pontuação, ou o mesmo vínculo no MyAnimeList) ou como HQs locais da mesma série, com o progresso de cada uma e um link para abri-la. O aviso só informa: guardar, ler e baixar continuam iguais, e o X o dispensa.
+
 ## [0.25.0] - 2026-12-16
 
 Obras com vários grupos de tradução ficam com uma lista limpa, e o Prancha avisa quando faltam capítulos.
