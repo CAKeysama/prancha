@@ -29,7 +29,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M08 | Pré-carregamento pela página atual | PARCIAL | P1 | M | M07 | `TESTING` |
 | M06 | Pastas monitoradas | AUSENTE | P1 | M | M02 | `TESTING` |
 | M13 | Grupos de tradução e capítulos faltando | AUSENTE | P1 | M | — | `TESTING` |
-| M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `NOT_STARTED` |
+| M24 | Aviso de obra parecida ao guardar | AUSENTE | P2 | P | — | `TESTING` |
 | M26 | Seleção múltipla e ações em lote | AUSENTE | P2 | M | — | `NOT_STARTED` |
 | M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `NOT_STARTED` |
 | E8 | Impressão digital das extensões Mihon no desktop | PARCIAL | P2 | M | PR #51 | `NOT_STARTED` |
@@ -192,8 +192,8 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 - **Prioridade / complexidade:** P2 / P. **Dependências:** nenhuma.
 - **Arquivos:** `src-tauri/src/extensions/sources.rs`, `src/features/online/SeriesScreen.tsx`.
 - **Critérios de aceitação:** título vazio não casa com tudo; o aviso nunca bloqueia.
-- **Testes:** caixa diferente, id MAL igual com títulos diferentes.
-- **Status:** `NOT_STARTED`.
+- **Testes:** caixa diferente, id MAL igual com títulos diferentes. Detalhes na [especificação, seção 7](specs/M24-obra-parecida.md).
+- **Status:** `TESTING` (versão 0.26.0; falta a conferência visual no Windows com WebView2). O aviso fica na página da obra, não num diálogo ao guardar, e também aponta HQs locais da mesma série.
 
 ### M26. Seleção múltipla e ações em lote
 

@@ -752,6 +752,45 @@ describe("Obra e capítulos", () => {
     expect(within(filter).getByRole("button", { name: /Alfa/ })).toBeDisabled();
   });
 
+  it("obra parecida: avisa sem bloquear, abre a outra e some ao dispensar", async () => {
+    const chapters = [chapter(1, "Um")];
+    handlers.series_stored = () => view(chapters);
+    handlers.series_open = () => view(chapters);
+    handlers.series_similar = () => ({
+      inLibrary: false,
+      items: [
+        { kind: "series", id: 7, title: "Obra", sourceName: "Fonte B", chaptersRead: 3, chapterCount: 10, byMal: false },
+        { kind: "comics", series: "Obra", count: 2, firstId: 42 },
+      ],
+    });
+    handlers.comic_details = () => null;
+    await openSeries();
+    const notice = await screen.findByTestId("similar-notice");
+    expect(notice.textContent).toContain("Você já tem esta obra na biblioteca");
+    expect(within(notice).getByRole("button", { name: "Obra em Fonte B, 3 de 10 capítulos lidos" })).toBeTruthy();
+    expect(within(notice).getByRole("button", { name: "Obra, 2 arquivos locais" })).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "series_similar")?.args).toEqual({ id: 1 });
+    // O aviso não tira nada do lugar: favoritar e ler continuam ali.
+    expect(screen.getByTestId("series-favorite")).toBeTruthy();
+    expect(screen.getAllByTestId("chapter")).toHaveLength(1);
+
+    await userEvent.click(within(notice).getByRole("button", { name: "Dispensar aviso" }));
+    expect(screen.queryByTestId("similar-notice")).toBeNull();
+  });
+
+  it("obra parecida: abrir a da outra fonte navega até ela", async () => {
+    handlers.series_stored = (args) => (args.id === 7 ? { ...view([chapter(5, "Cinco")]), ...card(7, "Obra (outra)") } : view([chapter(1, "Um")]));
+    handlers.series_open = handlers.series_stored;
+    handlers.series_similar = (args) => (args.id === 1 ? { inLibrary: true, items: [{ kind: "series", id: 7, title: "Obra", sourceName: null, chaptersRead: 0, chapterCount: 0, byMal: true }] } : { inLibrary: true, items: [] });
+    await openSeries();
+    const notice = await screen.findByTestId("similar-notice");
+    expect(notice.textContent).toContain("também está na biblioteca");
+    expect(notice.textContent).toContain("mesma obra no MyAnimeList");
+    await userEvent.click(within(notice).getByRole("button", { name: "Obra em fonte não instalada" }));
+    expect(await screen.findByRole("heading", { name: "Obra (outra)" })).toBeTruthy();
+    expect(screen.queryByTestId("similar-notice")).toBeNull();
+  });
+
   it("com a fonte fora do ar, mostra o último conhecido e deixa ler o que é local", async () => {
     const chapters = [chapter(1, "Local", { state: "offline", comicId: 9 })];
     handlers.series_stored = () => view(chapters);

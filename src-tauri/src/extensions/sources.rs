@@ -1366,7 +1366,7 @@ pub struct LibrarySeries {
 }
 
 /// O que põe uma obra online na biblioteca: favorita, acompanhada, numa coleção ou com leitura começada.
-const IN_LIBRARY: &str = "(o.favorite = 1 OR o.following = 1
+pub const IN_LIBRARY: &str = "(o.favorite = 1 OR o.following = 1
                 OR EXISTS (SELECT 1 FROM series_collections x WHERE x.series_id = o.id)
                 OR EXISTS (SELECT 1 FROM online_chapters c JOIN chapter_progress q ON q.chapter_id = c.id WHERE c.series_id = o.id)
                 OR EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = o.id AND (c.reading_started_at IS NOT NULL OR c.completed_at IS NOT NULL)))";

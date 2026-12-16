@@ -11,6 +11,7 @@ pub mod recommended;
 pub mod repository;
 pub mod runtime;
 pub mod signing;
+pub mod similar;
 pub mod sources;
 pub mod suwayomi;
 pub mod updates;

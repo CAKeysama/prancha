@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CloudOff, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
@@ -24,12 +24,15 @@ import {
   missingChapters,
   missingLabel,
   previousChapters,
+  similarLabel,
   sortedChapters,
   type ChapterReadInfo,
   type ChapterReadState,
   type ChapterView,
   type GroupView,
   type SeriesView,
+  type SimilarItem,
+  type SimilarReport,
 } from "../../domain/online";
 import { formatDate } from "../../domain/progress";
 import { ApiError, api, errorMessage } from "../../services/api";
@@ -49,6 +52,9 @@ const syncedAt = new Map<number, number>();
 const lastViews = new Map<number, SeriesView>();
 const MAX_VIEWS = 30;
 
+/** Avisos de obra parecida dispensados nesta sessão, por obra. */
+const dismissedSimilar = new Set<number>();
+
 function remember(view: SeriesView) {
   lastViews.delete(view.id);
   lastViews.set(view.id, view);
@@ -59,6 +65,7 @@ function remember(view: SeriesView) {
 export function clearSeriesMemory() {
   syncedAt.clear();
   lastViews.clear();
+  dismissedSimilar.clear();
 }
 
 const ACTIVE = new Set(["queued", "running", "paused"]);
@@ -238,6 +245,32 @@ function GroupFilter({ groups, onChange }: { groups: GroupView[]; onChange: (hid
   );
 }
 
+/** A mesma obra já guardada por outra fonte ou como arquivos (M24). Só avisa: guardar, ler e baixar seguem iguais. */
+function SimilarNotice({ report, onOpen, onDismiss }: { report: SimilarReport; onOpen: (item: SimilarItem) => void; onDismiss: () => void }) {
+  return (
+    <div role="status" data-testid="similar-notice" className="mb-5 flex items-start gap-3 rounded-md border border-border bg-surface px-4 py-3">
+      <Copy size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{report.inLibrary ? "Esta obra também está na biblioteca de outro jeito" : "Você já tem esta obra na biblioteca"}</p>
+        <p className="mt-0.5 text-sm text-muted">
+          {report.inLibrary ? "O progresso de cada uma é separado." : "Se guardar esta também, o progresso fica separado entre as duas."}
+        </p>
+        <ul className="mt-2 space-y-1">
+          {report.items.map((item) => (
+            <li key={item.kind === "series" ? `s${item.id}` : `c${item.firstId}`}>
+              <button type="button" className="text-left text-sm font-medium text-accent-fg underline-offset-2 hover:underline focus-visible:underline" onClick={() => onOpen(item)}>
+                {similarLabel(item)}
+              </button>
+              {item.kind === "series" && item.byMal && <span className="ml-1.5 text-xs text-muted">mesma obra no MyAnimeList</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <IconButton icon={X} label="Dispensar aviso" variant="ghost" size="sm" onClick={onDismiss} />
+    </div>
+  );
+}
+
 export function SeriesScreen({ id }: { id: number }) {
   const nav = useNav();
   const toast = useToast();
@@ -252,6 +285,19 @@ export function SeriesScreen({ id }: { id: number }) {
   }, [view, id]);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [similarOf, setSimilarOf] = useState<{ id: number; report: SimilarReport } | null>(null);
+  const [, setDismissals] = useState(0);
+  // Consulta só o banco local; volta a olhar quando a biblioteca muda (guardar, favoritar, importar).
+  useEffect(() => {
+    let alive = true;
+    api
+      .seriesSimilar(id)
+      .then((report) => alive && setSimilarOf(report ? { id, report } : null))
+      .catch(() => alive && setSimilarOf(null));
+    return () => {
+      alive = false;
+    };
+  }, [id, version]);
 
   const readStored = useCallback(() => {
     api
@@ -514,6 +560,12 @@ export function SeriesScreen({ id }: { id: number }) {
     setRefreshing(true);
     setAttempt((n) => n + 1);
   };
+  const similar = similarOf?.id === id ? similarOf.report : null;
+  const openSimilar = (item: SimilarItem) => nav.navigate(item.kind === "series" ? { name: "series", id: item.id } : { name: "comic", id: item.firstId });
+  const dismissSimilar = () => {
+    dismissedSimilar.add(id);
+    setDismissals((n) => n + 1);
+  };
   const searchElsewhere = () => {
     searchAcrossSources(view.title);
     nav.navigate({ name: "explore" });
@@ -568,6 +620,7 @@ export function SeriesScreen({ id }: { id: number }) {
             </div>
           </div>
         )}
+        {similar && similar.items.length > 0 && !dismissedSimilar.has(id) && <SimilarNotice report={similar} onOpen={openSimilar} onDismiss={dismissSimilar} />}
         <div className="flex gap-8 max-md:flex-col">
           <div className="w-56 shrink-0 max-md:mx-auto max-md:w-44">
             <OnlineCover series={view} eager />

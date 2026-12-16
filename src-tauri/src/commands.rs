@@ -1440,6 +1440,12 @@ pub async fn series_set_chapter_sort(state: S<'_>, id: i64, sort: String) -> App
     blocking(&state, move |c| sources::set_chapter_sort(&c.db(), id, &sort)).await
 }
 
+/// Obras parecidas já guardadas (M24): outra fonte ou HQs locais da mesma série. Só informa.
+#[tauri::command]
+pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extensions::similar::SimilarReport> {
+    blocking(&state, move |c| crate::extensions::similar::similar_in_library(&c.db(), id)).await
+}
+
 /// Esconde grupos de tradução na obra (M13). Devolve a obra como ficou, sem consultar a fonte.
 #[tauri::command]
 pub async fn series_set_hidden_groups(state: S<'_>, id: i64, hidden: Vec<String>) -> AppResult<sources::SeriesView> {

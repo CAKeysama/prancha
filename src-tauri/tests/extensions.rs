@@ -3556,3 +3556,85 @@ fn a_series_with_one_group_shows_no_group_filter() {
     sync_groups(&core, series, &[("a1", "1", None), ("a2", "2", None)]);
     assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Obra parecida na biblioteca (M24)
+// ---------------------------------------------------------------------------
+
+/// Outra obra da mesma extensão, com outro id remoto e o título dado.
+fn other_series(core: &Core, like: i64, remote: &str, title: &str) -> i64 {
+    let conn = core.db();
+    conn.execute(
+        "INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at)
+         SELECT extension_id, source_id, ?2, ?3, 1, 1 FROM online_series WHERE id = ?1",
+        rusqlite::params![like, remote, title],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+fn link_mal(core: &Core, series: i64, mal_id: i64) {
+    core.db()
+        .execute(
+            "INSERT INTO mal_links (extension_id, source_id, remote_id, mal_id, origin, linked_at) SELECT extension_id, source_id, remote_id, ?2, 'manual', 1 FROM online_series WHERE id = ?1",
+            rusqlite::params![series, mal_id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_series_already_kept_under_another_source_or_as_files_is_pointed_out() {
+    use prancha_lib::extensions::similar::{Similar, similar_in_library};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = 'Torre dos Ventos' WHERE id = ?1", [opened]).unwrap();
+
+    // Mesmo título em outra caixa, sem acento e com pontuação, mas fora da biblioteca: não conta.
+    let kept = other_series(&core, opened, "outra", "TORRE DOS VENTOS!");
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(!report.in_library);
+    assert!(report.items.is_empty(), "obra que só passou por Explorar não é da biblioteca");
+
+    sources::set_favorite(&core.db(), kept, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(matches!(report.items.as_slice(), [Similar::Series { id, by_mal: false, .. }] if *id == kept));
+
+    // Mesmo id do MyAnimeList com outro título também casa.
+    let translated = other_series(&core, opened, "traduzida", "Tower of Winds");
+    sources::set_following(&core.db(), translated, true).unwrap();
+    assert_eq!(similar_in_library(&core.db(), opened).unwrap().items.len(), 1);
+    link_mal(&core, opened, 4242);
+    link_mal(&core, translated, 4242);
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Series { id, by_mal: true, .. } if *id == translated)));
+
+    // HQs locais com a mesma série.
+    let comics_dir = tempfile::tempdir().unwrap();
+    for n in 1..=2 {
+        let path = comics_dir.path().join(format!("v{n}.cbz"));
+        let pages = [("01.png", common::png(20, 30, n))];
+        common::make_cbz(&path, &pages);
+        let item = prancha_lib::import::process_one(&core.db(), &core.paths.covers, &path, prancha_lib::import::DuplicatePolicy::Allow);
+        core.db().execute("UPDATE comics SET series = 'Torre dos ventos' WHERE id = ?1", [item.comic_id.unwrap()]).unwrap();
+    }
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Comics { count: 2, .. })));
+
+    // Guardar a obra aberta muda só o "já está na biblioteca".
+    sources::set_favorite(&core.db(), opened, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(report.in_library);
+    assert!(!report.items.iter().any(|i| matches!(i, Similar::Series { id, .. } if *id == opened)), "a própria obra não aparece");
+}
+
+#[test]
+fn a_title_with_nothing_left_after_cleanup_matches_nothing() {
+    use prancha_lib::extensions::similar::similar_in_library;
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = '?!' WHERE id = ?1", [opened]).unwrap();
+    let other = other_series(&core, opened, "outra", "…");
+    sources::set_favorite(&core.db(), other, true).unwrap();
+    core.db().execute("INSERT INTO comics (path, file_name, format, fingerprint, title, series, added_at, updated_at) VALUES ('x', 'x', 'cbz', 'f', 'x', '!!', 1, 1)", []).unwrap();
+    assert!(similar_in_library(&core.db(), opened).unwrap().items.is_empty());
+}

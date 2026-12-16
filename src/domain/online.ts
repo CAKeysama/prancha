@@ -241,6 +241,25 @@ export interface GroupView {
   hidden: boolean;
 }
 
+/** A mesma obra já guardada de outro jeito (M24): outra fonte ou arquivos locais. */
+export type SimilarItem =
+  | { kind: "series"; id: number; title: string; sourceName: string | null; chaptersRead: number; chapterCount: number; byMal: boolean }
+  | { kind: "comics"; series: string; count: number; firstId: number };
+
+export interface SimilarReport {
+  /** A obra aberta já está na biblioteca. */
+  inLibrary: boolean;
+  items: SimilarItem[];
+}
+
+/** Uma linha do aviso de obra parecida. */
+export function similarLabel(item: SimilarItem): string {
+  if (item.kind === "comics") return `${item.series}, ${item.count === 1 ? "1 arquivo local" : `${item.count} arquivos locais`}`;
+  const where = item.sourceName ?? "fonte não instalada";
+  const progress = item.chapterCount > 0 ? `, ${item.chaptersRead} de ${item.chapterCount} ${item.chapterCount === 1 ? "capítulo lido" : "capítulos lidos"}` : "";
+  return `${item.title} em ${where}${progress}`;
+}
+
 export const NO_GROUP_LABEL = "Sem grupo";
 
 export const groupLabel = (name: string | null) => (name ? name : NO_GROUP_LABEL);
