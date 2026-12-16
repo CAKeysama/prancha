@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { ErrorState, Spinner } from "../../components/Feedback";
 import { chapterStream, type ChapterSession } from "../../domain/online";
 import { chapterAt, webtoonHint } from "../../domain/reader";
+import { clampBookmarkPage } from "../../domain/bookmarks";
 import { ReadingLifecycle, serialQueue } from "../../domain/reading-lifecycle";
 import { ApiError, api, errorMessage } from "../../services/api";
 import { cancellable } from "../../services/events";
@@ -73,7 +74,7 @@ function useReadingLifecycle(): ReadingLifecycle {
 const isCancelled = (e: unknown) => e instanceof ApiError && e.code === "extension_cancelled";
 
 /** Lê um capítulo de uma fonte sem baixar. Voltar leva à página da obra. */
-export function ChapterReaderScreen({ id }: { id: number }) {
+export function ChapterReaderScreen({ id, page }: { id: number; page?: number }) {
   const nav = useNav();
   const [chapterId, setChapterId] = useState(id);
   const [attempt, setAttempt] = useState(0);
@@ -87,7 +88,8 @@ export function ChapterReaderScreen({ id }: { id: number }) {
     const requestId = `chapter-${++requestCounter}`;
     api
       .chapterOpen(requestId, chapterId)
-      .then((session) => alive && setResult({ key, session }))
+      // Aberto por um marcador: o primeiro capítulo começa na página marcada (M15).
+      .then((session) => alive && setResult({ key, session: page !== undefined && chapterId === id ? { ...session, start: { ...session.start, pageIndex: clampBookmarkPage(page, session.pageCount), scrollRatio: 0 } } : session }))
       .catch((e: unknown) => {
         if (alive && !isCancelled(e)) setResult({ key, error: errorMessage(e), protected: e instanceof ApiError && e.code === "source_protected" });
       });
@@ -95,7 +97,7 @@ export function ChapterReaderScreen({ id }: { id: number }) {
       alive = false;
       void api.sourceCancel(requestId).catch(() => undefined);
     };
-  }, [chapterId, key]);
+  }, [chapterId, key, id, page]);
 
   const current = result?.key === key ? result : null;
   // Da tela inicial ou da biblioteca, voltar não leva à página da obra.

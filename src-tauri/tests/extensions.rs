@@ -2954,6 +2954,54 @@ fn removing_a_downloaded_comic_only_unlinks_the_chapter() {
 }
 
 #[test]
+fn a_bookmark_follows_the_chapter_through_download_and_removal() {
+    use prancha_lib::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    let online = Target::Chapter { id: chapter_id };
+    assert!(bookmarks::toggle(&core.db(), online, 1).unwrap(), "marcado lendo online");
+
+    // Baixou: pela HQ, o marcador é o do capítulo.
+    let view = downloaded(&core, chapter_id);
+    let comic_id = view.comic_id.unwrap();
+    let comic = Target::Comic { id: comic_id };
+    assert_eq!(bookmarks::resolve(&core.db(), comic).unwrap(), online);
+    assert_eq!(bookmarks::list(&core.db(), comic).unwrap().iter().map(|b| b.page_index).collect::<Vec<_>>(), [1]);
+    assert!(bookmarks::toggle(&core.db(), comic, 2).unwrap(), "marcado lendo o arquivo baixado");
+    let in_series = bookmarks::of_series(&core.db(), view.series_id).unwrap();
+    assert_eq!(in_series.iter().map(|b| (b.chapter_id, b.page_index)).collect::<Vec<_>>(), [(chapter_id, 1), (chapter_id, 2)]);
+    assert_eq!(in_series[0].chapter_title, "Capítulo 1");
+
+    // O arquivo baixado sai da biblioteca: os marcadores ficam no capítulo.
+    core.db().execute("DELETE FROM comics WHERE id = ?1", [comic_id]).unwrap();
+    assert_eq!(bookmarks::list(&core.db(), online).unwrap().len(), 2);
+
+    // Baixou de novo e a obra saiu da biblioteca, mas o arquivo ficou: os marcadores passam para a HQ.
+    let again = downloaded(&core, chapter_id).comic_id.unwrap();
+    core.db().execute("DELETE FROM online_series WHERE id = ?1", [view.series_id]).unwrap();
+    let kept = bookmarks::list(&core.db(), Target::Comic { id: again }).unwrap();
+    assert_eq!(kept.iter().map(|b| b.page_index).collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
+fn series_bookmarks_skip_hidden_groups() {
+    use prancha_lib::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c1b", "1", Some("Beta"))]);
+    let ids: Vec<i64> = sources::chapters_of(&core.db(), series).unwrap().iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    for id in &ids {
+        bookmarks::toggle(&core.db(), Target::Chapter { id: *id }, 0).unwrap();
+    }
+    assert_eq!(bookmarks::of_series(&core.db(), series).unwrap().len(), 2);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let shown = bookmarks::of_series(&core.db(), series).unwrap();
+    assert_eq!(shown.iter().map(|b| b.chapter_id).collect::<Vec<_>>(), [ids[0]]);
+}
+
+#[test]
 fn a_chapter_gone_from_the_source_stays_if_it_is_local() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = pages_server();

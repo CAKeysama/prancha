@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod batch;
+pub mod bookmarks;
 pub mod commands;
 pub mod core;
 pub mod covers;
@@ -314,6 +315,10 @@ pub fn run() {
             commands::series_set_chapter_sort,
             commands::series_set_hidden_groups,
             commands::series_similar,
+            commands::bookmarks_list,
+            commands::bookmark_toggle,
+            commands::bookmark_remove,
+            commands::series_bookmarks,
             commands::library_batch,
             commands::chapter_feed,
             commands::series_set_reader_mode,

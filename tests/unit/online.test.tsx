@@ -973,9 +973,9 @@ describe("regras puras", () => {
   it("capítulos em sequência começam onde o anterior termina", () => {
     const session = (id: number, pageCount: number, comicId: number | null = null) => ({ id, seriesId: 1, seriesTitle: "Obra", title: `Cap ${id}`, pageCount, start: { pageIndex: 0, pageCount, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, number: String(id), nextNumber: null, comicId, genres: [], readerMode: null, readerDirection: null });
     expect(chapterStream([session(7, 6), session(8, 5, 3), session(9, 2)])).toEqual([
-      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null, gap: null },
-      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3, gap: null },
-      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null, gap: null },
+      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null, gap: null, bookmark: { kind: "chapter", id: 7 } },
+      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3, gap: null, bookmark: { kind: "chapter", id: 8 } },
+      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null, gap: null, bookmark: { kind: "chapter", id: 9 } },
     ]);
     // Do 9 para o 12, faltam o 10 e o 11; o 12.5 não abre buraco.
     const [, twelve, half] = chapterStream([session(9, 2), { ...session(12, 3), number: "12" }, { ...session(13, 1), number: "12.5" }]);

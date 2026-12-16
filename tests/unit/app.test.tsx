@@ -457,6 +457,22 @@ describe("biblioteca", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
   });
 
+  it("detalhes: os marcadores da HQ abrem o leitor na página marcada", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    overrides.get_comic = () => ({ ...comic, path: "C:/HQs/teste.cbz", fileSize: 2048, year: null, artist: null, publisher: null, summaryText: null, coverPage: null, tags: [], collections: [], fieldSources: {} });
+    overrides.bookmarks_list = () => [{ id: 9, pageIndex: 3, createdAt: 1 }];
+    overrides.open_comic = () => ({ comic, path: "C:/HQs/teste.cbz", pageCount: 10, start: { pageIndex: 0, pageCount: 10, scrollRatio: 0, updatedAt: 1 }, readerMode: "single", readerDirection: "ltr" });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.click(await screen.findByRole("button", { name: "Ver detalhes de Teste em Quadrinhos" }));
+    const section = await screen.findByTestId("comic-bookmarks");
+    expect(calls.find((c) => c.cmd === "bookmarks_list")?.args).toEqual({ target: { kind: "comic", id: 7 } });
+    await user.click(within(section).getByRole("button", { name: "Página 4" }));
+    expect(await screen.findByTestId("reader-indicator")).toHaveTextContent("Página 4 de 10");
+  });
+
   it("coleção vazia: uma ação de adicionar, e renomear e excluir no menu", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     overrides.list_collections = () => [{ id: 3, name: "Lendo agora", comicCount: 0, preview: [], createdAt: 1, updatedAt: 1 }];

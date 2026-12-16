@@ -34,7 +34,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | M21 | Novidades na tela de notificações | PARCIAL | P2 | M | — | `TESTING` |
 | E8 | Impressão digital das extensões Mihon no desktop | PARCIAL | P2 | M | PR #51 | `BLOCKED` |
 | M11 | Ajustes de imagem no leitor | AUSENTE | P2 | M | M12 | `IN_PROGRESS` |
-| M15 | Marcadores | AUSENTE | P2 | P | — | `NOT_STARTED` |
+| M15 | Marcadores | AUSENTE | P2 | P | — | `TESTING` |
 | M17 | Preferências e filtros das fontes | PARCIAL | P2 | M | — | `NOT_STARTED` |
 | M30 | Integração com o Windows | AUSENTE | P2 | M | — | `NOT_STARTED` |
 | A1 | Fila única de tarefas em segundo plano | AUSENTE | P1 | M | M02, M03 | `NOT_STARTED` |
@@ -230,7 +230,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 | ID | Descrição | Estado atual | Arquivos principais | Critério de aceitação central | Status |
 |---|---|---|---|---|---|
 | M11 | Painel "Imagem" no leitor: fundo, cortar margens, dividir páginas largas, brilho, tons de cinza, inverter | AUSENTE | `PageView.tsx`, `ReaderPanels.tsx`, comando de análise de margens | Filtros não afetam capas nem a Leitura Guiada | `IN_PROGRESS` (parte 1, fundo e filtros, em `TESTING` na 0.29.0; [especificação](specs/M11-ajustes-de-imagem.md)) |
-| M15 | Marcadores por página (tecla B) | AUSENTE | migração `bookmarks`, leitor, detalhes | Marcador sobrevive à religação do arquivo e ao download do capítulo | `NOT_STARTED` |
+| M15 | Marcadores por página (tecla B) | AUSENTE | migração `bookmarks`, leitor, detalhes | Marcador sobrevive à religação do arquivo e ao download do capítulo | `TESTING` (0.30.0; [especificação](specs/M15-marcadores.md)) |
 | M17 | Filtros das fontes no Explorar e preferências das fontes Mihon | PARCIAL | `ExploreScreen.tsx`, `extensions/suwayomi.rs` | Cada tipo de filtro vai e volta pela ponte; valores inválidos recusados | `NOT_STARTED` |
 | M30 | Associação de arquivos, instância única, `prancha://` com confirmação, Jump List | AUSENTE | `tauri.conf.json`, `lib.rs`, plugins oficiais | Dois cliques num CBZ abrem no Prancha aberto ou fechado | `NOT_STARTED` |
 

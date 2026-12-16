@@ -130,9 +130,9 @@ function Screen({ route }: { route: Route }) {
     case "settings":
       return <SettingsScreen key={route.section ?? ""} section={route.section} />;
     case "reader":
-      return <ReaderScreen key={route.id} id={route.id} />;
+      return <ReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
     case "chapter":
-      return <ChapterReaderScreen key={route.id} id={route.id} />;
+      return <ChapterReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
   }
 }
 

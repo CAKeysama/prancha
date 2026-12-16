@@ -1459,6 +1459,30 @@ pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extension
     blocking(&state, move |c| crate::extensions::similar::similar_in_library(&c.db(), id)).await
 }
 
+/// Marcadores de uma HQ ou de um capítulo (M15), em ordem de página.
+#[tauri::command]
+pub async fn bookmarks_list(state: S<'_>, target: crate::bookmarks::Target) -> AppResult<Vec<crate::bookmarks::Bookmark>> {
+    blocking(&state, move |c| crate::bookmarks::list(&c.db(), target)).await
+}
+
+/// Marca ou desmarca uma página (M15). Devolve se a página ficou marcada.
+#[tauri::command]
+pub async fn bookmark_toggle(state: S<'_>, target: crate::bookmarks::Target, page_index: i64) -> AppResult<bool> {
+    blocking(&state, move |c| crate::bookmarks::toggle(&c.db(), target, page_index)).await
+}
+
+/// Apaga um marcador (M15).
+#[tauri::command]
+pub async fn bookmark_remove(state: S<'_>, id: i64) -> AppResult<()> {
+    blocking(&state, move |c| crate::bookmarks::remove(&c.db(), id)).await
+}
+
+/// Marcadores de todos os capítulos de uma obra (M15).
+#[tauri::command]
+pub async fn series_bookmarks(state: S<'_>, id: i64) -> AppResult<Vec<crate::bookmarks::SeriesBookmark>> {
+    blocking(&state, move |c| crate::bookmarks::of_series(&c.db(), id)).await
+}
+
 /// Esconde grupos de tradução na obra (M13). Devolve a obra como ficou, sem consultar a fonte.
 #[tauri::command]
 pub async fn series_set_hidden_groups(state: S<'_>, id: i64, hidden: Vec<String>) -> AppResult<sources::SeriesView> {

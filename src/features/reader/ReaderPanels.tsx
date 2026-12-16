@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { EyeOff, Keyboard, RotateCcw, X } from "lucide-react";
+import { BookmarkCheck, EyeOff, Keyboard, RotateCcw, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { Kbd } from "../../components/Feedback";
@@ -254,6 +254,7 @@ export function PageIndexPanel({
   count,
   current,
   isPdf,
+  marked = new Set<number>(),
   onSelect,
   onClose,
 }: {
@@ -261,6 +262,8 @@ export function PageIndexPanel({
   count: number;
   current: number[];
   isPdf: boolean;
+  /** Páginas com marcador (M15), contadas dentro do capítulo. */
+  marked?: ReadonlySet<number>;
   onSelect: (page: number) => void;
   onClose: () => void;
 }) {
@@ -306,9 +309,34 @@ export function PageIndexPanel({
           Ir
         </Button>
       </form>
+      {marked.size > 0 && (
+        <section aria-labelledby="index-bookmarks" className="mb-4">
+          <h3 id="index-bookmarks" className="mb-1.5 text-sm font-medium">
+            Marcadores
+          </h3>
+          <ul className="flex flex-wrap gap-1.5">
+            {[...marked]
+              .filter((p) => p < count)
+              .sort((a, b) => a - b)
+              .map((p) => (
+                <li key={p}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(p)}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-border px-2.5 text-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <BookmarkCheck aria-hidden size={13} className="text-accent" />
+                    Página {p + 1}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
       <div ref={list} className="grid grid-cols-3 gap-2">
         {Array.from({ length: count }, (_, i) => {
           const active = current.includes(i);
+          const bookmarked = marked.has(i);
           return (
             <button
               key={i}
@@ -316,9 +344,9 @@ export function PageIndexPanel({
               data-index={i}
               onClick={() => onSelect(i)}
               aria-current={active ? "page" : undefined}
-              aria-label={`Ir para a página ${i + 1}`}
+              aria-label={`Ir para a página ${i + 1}${bookmarked ? " (marcada)" : ""}`}
               className={cn(
-                "flex flex-col items-center gap-1 rounded-md border p-1 text-xs",
+                "relative flex flex-col items-center gap-1 rounded-md border p-1 text-xs",
                 active ? "border-accent bg-accent-subtle text-accent-fg" : "border-border hover:bg-hover",
               )}
             >
@@ -330,6 +358,11 @@ export function PageIndexPanel({
                 )}
               </span>
               <span>{i + 1}</span>
+              {bookmarked && (
+                <span aria-hidden data-testid="index-bookmark" className="absolute top-1.5 right-1.5 rounded-sm bg-elevated/90 p-0.5 text-accent shadow-overlay">
+                  <BookmarkCheck size={14} />
+                </span>
+              )}
             </button>
           );
         })}

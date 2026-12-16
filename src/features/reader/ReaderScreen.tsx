@@ -21,11 +21,15 @@ import {
   ZoomIn,
   ZoomOut,
   ListOrdered,
+  Bookmark,
+  BookmarkCheck,
 } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorState, Spinner } from "../../components/Feedback";
 import { cn } from "../../components/cn";
 import { useToast } from "../../components/Toast";
+import { bookmarkToast } from "../../domain/bookmarks";
+import { useBookmarks } from "./useBookmarks";
 import {
   DOUBLE_CLICK_ZOOM,
   FIT_LABELS,
@@ -157,7 +161,7 @@ export interface ReaderContent {
   lifecycle?: ReadingLifecycle;
 }
 
-export function ReaderScreen({ id }: { id: number }) {
+export function ReaderScreen({ id, page }: { id: number; page?: number }) {
   const nav = useNav();
   const [session, setSession] = useState<ReaderSession | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
@@ -182,7 +186,7 @@ export function ReaderScreen({ id }: { id: number }) {
           return status;
         }),
       resetProgress: () => api.resetProgress(session.comic.id),
-      chapters: [{ title: null, first: 0, count: pageCount, guidedComicId: session.comic.id }],
+      chapters: [{ title: null, first: 0, count: pageCount, guidedComicId: session.comic.id, bookmark: { kind: "comic", id: session.comic.id } }],
       backLabel: "Biblioteca",
       backTitle: "Voltar à biblioteca",
       chosenMode: session.readerMode,
@@ -219,7 +223,8 @@ export function ReaderScreen({ id }: { id: number }) {
         } else {
           setPageCount(s.pageCount);
         }
-        setSession(s);
+        // Aberta por um marcador: começa na página marcada, sem mexer no progresso guardado até a leitura andar.
+        setSession(page === undefined ? s : { ...s, start: { ...s.start, pageIndex: page, scrollRatio: 0 } });
       })
       .catch((e: unknown) => {
         if (alive) setError({ code: e instanceof ApiError ? e.code : "unknown", message: errorMessage(e) });
@@ -228,7 +233,7 @@ export function ReaderScreen({ id }: { id: number }) {
       alive = false;
       if (doc) void doc.loadingTask.destroy();
     };
-  }, [id]);
+  }, [id, page]);
 
   if (error) {
     return (
@@ -309,6 +314,18 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   const isLast = spreadIdx >= spreads.length - 1;
   const chapter = chapterAt(chapters, page);
   const chapterIndex = chapters.indexOf(chapter);
+  // Marcadores (M15): a página é contada dentro do capítulo, como no índice.
+  const bookmarks = useBookmarks(chapter.bookmark?.kind, chapter.bookmark?.id);
+  // Numa dupla, vale a primeira página dela na ordem de leitura.
+  const pageInChapter = (continuous ? page : spread[0]!) - chapter.first;
+  const pageMarked = bookmarks.pages.has(pageInChapter);
+  const toggleBookmark = () => {
+    if (!bookmarks.enabled) return;
+    bookmarks
+      .toggle(pageInChapter)
+      .then((marked) => toast.success(bookmarkToast(marked, pageInChapter)))
+      .catch((e: unknown) => toast.error("Não foi possível marcar a página", errorMessage(e)));
+  };
 
   const onSize = useCallback((i: number, s: Size) => {
     lifecycle?.pageRendered(i);
@@ -603,6 +620,8 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           return setHelp(true);
         case "back":
           return back();
+        case "bookmark":
+          return toggleBookmark();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -795,6 +814,16 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           </Button>
         )}
         <IconButton icon={ModeIcon} label={`Alternar modo de exibição (atual: ${MODE_LABELS[mode]})`} shortcut={k("cycleMode")} onClick={() => setMode(nextMode(mode))} size="sm" />
+        {bookmarks.enabled && (
+          <IconButton
+            icon={pageMarked ? BookmarkCheck : Bookmark}
+            label={pageMarked ? "Remover o marcador desta página" : "Marcar esta página"}
+            shortcut={k("bookmark")}
+            pressed={pageMarked}
+            onClick={toggleBookmark}
+            size="sm"
+          />
+        )}
         <IconButton icon={ListOrdered} label="Índice de páginas" shortcut={k("pageIndex")} pressed={panel === "index"} onClick={() => togglePanel("index")} size="sm" />
         <IconButton icon={Settings2} label="Configurações de leitura" pressed={panel === "settings"} onClick={() => togglePanel("settings")} size="sm" />
         <IconButton icon={fullscreen ? Minimize : Maximize} label={fullscreen ? "Sair da tela cheia" : "Entrar em tela cheia"} shortcut={k("fullscreen")} onClick={() => void toggleFullscreen()} size="sm" />
@@ -863,6 +892,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
             count={chapter.count}
             current={(continuous ? [page] : spread).map((p) => p - chapter.first)}
             isPdf={!!pdf}
+            marked={bookmarks.pages}
             onSelect={(p) => {
               // Escolheu a página: o foco vai para a leitura, para as setas e o Espaço seguirem dali.
               focusReading();

@@ -16,6 +16,7 @@ import { useLibraryData, useLibraryVersion } from "../../app/library-events";
 import { useNav } from "../../app/navigation";
 import { useSettings } from "../../app/settings-context";
 import { SourceBadge, useComicActions } from "./comic-actions";
+import { ComicBookmarks } from "../reader/BookmarkList";
 
 /** Só a capa substituta e a pendente pedem explicação; as reais não têm legenda. */
 const COVER_KIND_TEXT: Partial<Record<string, string>> = {
@@ -186,6 +187,8 @@ export function DetailsScreen({ id }: { id: number }) {
                 </Button>
               </div>
             </div>
+
+            <ComicBookmarks comicId={comic.id} missing={comic.missing} />
 
             <h2 className="mt-6 mb-1 text-base font-semibold">Informações</h2>
             <dl>

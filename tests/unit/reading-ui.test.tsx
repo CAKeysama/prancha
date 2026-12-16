@@ -235,6 +235,26 @@ describe("Lista de capítulos da obra", () => {
     series = card(1, "Obra");
   });
 
+  it("os marcadores aparecem por capítulo e abrem a leitura na página marcada", async () => {
+    handlers.series_bookmarks = () => [
+      { id: 1, chapterId: 2, chapterTitle: "Dois", chapterNumber: "2", pageIndex: 4, createdAt: 1 },
+      { id: 2, chapterId: 2, chapterTitle: "Dois", chapterNumber: "2", pageIndex: 6, createdAt: 2 },
+      { id: 3, chapterId: 3, chapterTitle: "Três", chapterNumber: "3", pageIndex: 0, createdAt: 3 },
+    ];
+    handlers.chapter_open = () => ({ id: 2, seriesId: 1, seriesTitle: "Obra", title: "Dois", pageCount: 8, start: { pageIndex: 2, pageCount: 8, scrollRatio: 0.5, updatedAt: 0 }, previousId: 1, nextId: 3, number: "2", nextNumber: "3", comicId: null, genres: [], readerMode: "single", readerDirection: "ltr" });
+    await openSeries();
+    const section = await screen.findByTestId("series-bookmarks");
+    expect(within(section).getByRole("list", { name: "Marcadores de Dois" }).children).toHaveLength(2);
+    expect(within(section).getByRole("list", { name: "Marcadores de Três" }).children).toHaveLength(1);
+    await userEvent.click(within(section).getByRole("button", { name: "Remover o marcador da página 1" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmark_remove")?.args).toEqual({ id: 3 }));
+    await waitFor(() => expect(within(section).queryByRole("list", { name: "Marcadores de Três" })).toBeNull());
+
+    await userEvent.click(within(section).getByRole("button", { name: "Página 5" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "chapter_open")?.args.id).toBe(2));
+    expect(await screen.findByTestId("reader-indicator")).toHaveTextContent("Página 5 de 8");
+  });
+
   it("mostra os quatro estados, e a marca de novo só onde é novo", async () => {
     await openSeries();
     expect(row("Um").dataset.readState).toBe("read");
@@ -581,6 +601,39 @@ describe("Leitor", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Ir para a página 4" }));
     expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 4 de 5");
     expect(document.activeElement).toHaveAttribute("data-reader-viewport");
+  });
+
+  it("B marca a página atual: o botão fica pressionado, o índice mostra o marcador, e B de novo desmarca", async () => {
+    const marked = new Set<number>([2]);
+    handlers.bookmarks_list = () => [...marked].map((pageIndex) => ({ id: pageIndex + 1, pageIndex, createdAt: 1 }));
+    handlers.bookmark_toggle = (args) => {
+      const page = args.pageIndex as number;
+      if (marked.has(page)) marked.delete(page);
+      else marked.add(page);
+      return marked.has(page);
+    };
+    await openReader();
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmarks_list")?.args).toEqual({ target: { kind: "comic", id: 7 } }));
+    const mark = screen.getByRole("button", { name: "Marcar esta página" });
+    expect(mark).toHaveAttribute("aria-pressed", "false");
+    await userEvent.keyboard("b");
+    await waitFor(() => expect(calls.find((c) => c.cmd === "bookmark_toggle")?.args).toEqual({ target: { kind: "comic", id: 7 }, pageIndex: 0 }));
+    expect(await screen.findByText("Página 1 marcada.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover o marcador desta página" })).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.keyboard("i");
+    const panel = screen.getByRole("complementary", { name: "Índice de páginas" });
+    expect(within(panel).getByRole("button", { name: "Ir para a página 1 (marcada)" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Ir para a página 3 (marcada)" })).toBeInTheDocument();
+    expect(within(panel).getAllByTestId("index-bookmark")).toHaveLength(2);
+    // A lista de marcadores no topo do índice leva direto à página.
+    await userEvent.click(within(panel).getByRole("button", { name: "Página 3" }));
+    expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 3 de 5");
+
+    await userEvent.keyboard("{Home}");
+    await userEvent.keyboard("b");
+    expect(await screen.findByText("Marcador da página 1 removido.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Marcar esta página" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("trocar modo e direção numa HQ grava só nela, sem mudar o padrão", async () => {

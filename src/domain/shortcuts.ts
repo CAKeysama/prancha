@@ -18,7 +18,8 @@ export type ShortcutAction =
   | "pageIndex"
   | "guided"
   | "help"
-  | "back";
+  | "back"
+  | "bookmark";
 
 export type ShortcutMap = Record<ShortcutAction, string[]>;
 
@@ -41,6 +42,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   guided: "Entrar ou sair da Leitura Guiada",
   help: "Mostrar atalhos",
   back: "Voltar à biblioteca",
+  bookmark: "Marcar ou desmarcar a página",
 };
 
 /**
@@ -66,6 +68,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   guided: ["G"],
   help: ["?"],
   back: ["Backspace"],
+  bookmark: ["B"],
 };
 
 export const SHORTCUT_ACTIONS = Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[];

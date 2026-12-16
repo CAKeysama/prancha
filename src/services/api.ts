@@ -23,6 +23,7 @@ import type {
 import type { GuidedPage, GuidedRegion } from "../domain/guided";
 import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/library-selection";
 import type { FeedPage, FeedState } from "../domain/chapter-feed";
+import type { Bookmark, BookmarkTarget, SeriesBookmark } from "../domain/bookmarks";
 import type {
   BrowsePage,
   ChapterSession,
@@ -212,6 +213,10 @@ export const api = {
   seriesSetChapterSort: (id: number, sort: "asc" | "desc") => call<SeriesCard>("series_set_chapter_sort", { id, sort }),
   /** A mesma obra já guardada por outra fonte ou como arquivos (M24). Só informa: nada é bloqueado. */
   seriesSimilar: (id: number) => call<SimilarReport>("series_similar", { id }),
+  seriesBookmarks: (id: number) => call<SeriesBookmark[]>("series_bookmarks", { id }),
+  bookmarksList: (target: BookmarkTarget) => call<Bookmark[]>("bookmarks_list", { target }),
+  bookmarkToggle: (target: BookmarkTarget, pageIndex: number) => call<boolean>("bookmark_toggle", { target, pageIndex }),
+  bookmarkRemove: (id: number) => call<void>("bookmark_remove", { id }),
   seriesSetHiddenGroups: (id: number, hidden: string[]) => call<SeriesView>("series_set_hidden_groups", { id, hidden }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),
   seriesSetReaderDirection: (id: number, direction: ReadingDirection) => call<void>("series_set_reader_direction", { id, direction }),

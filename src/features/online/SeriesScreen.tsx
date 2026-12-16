@@ -42,6 +42,7 @@ import { searchAcrossSources } from "./ExploreScreen";
 import { Fact, OnlineCover, SourceTrouble, siteAnswered } from "./parts";
 import { MalSeriesFact } from "../mal/MalSeries";
 import { sound } from "../../services/sound";
+import { SeriesBookmarks } from "../reader/BookmarkList";
 
 let requestCounter = 0;
 
@@ -636,6 +637,7 @@ export function SeriesScreen({ id }: { id: number }) {
               {view.lastCheckedAt && <Fact label="Última consulta">{formatDate(view.lastCheckedAt)}</Fact>}
               <MalSeriesFact seriesId={view.id} title={view.title} />
             </dl>
+            <SeriesBookmarks seriesId={view.id} version={version} />
 
             <div className="mt-6 mb-1 flex flex-wrap items-center gap-2">
               <h2 className="flex-1 text-base font-semibold">

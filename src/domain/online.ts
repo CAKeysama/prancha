@@ -482,7 +482,7 @@ export function chapterStream(sessions: ChapterSession[]): Array<ReaderChapter &
     const previous = sessions[i - 1];
     const missing = previous ? missingBetween(previous.number, session.number) : null;
     const gap = missing ? missingLabel({ count: missing.to - missing.from + 1, ranges: [missing] }) : null;
-    const chapter = { id: session.id, title: session.title, first, count: session.pageCount, guidedComicId: session.comicId, gap };
+    const chapter = { id: session.id, title: session.title, first, count: session.pageCount, guidedComicId: session.comicId, gap, bookmark: { kind: "chapter" as const, id: session.id } };
     first += session.pageCount;
     return chapter;
   });

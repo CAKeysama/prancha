@@ -426,6 +426,36 @@ fn moved_file_is_relinked_and_keeps_progress() {
 }
 
 #[test]
+fn bookmarks_survive_relinking_the_file() {
+    use prancha_lib::bookmarks::{self, Target};
+    let e = env();
+    let a = make_cbz(&e.input("marcada.cbz"), &as_files(&pages(10)));
+    let id = e.import_ok(&a);
+    let target = Target::Comic { id };
+    assert!(bookmarks::toggle(&e.conn, target, 4).unwrap(), "marcou");
+    assert!(bookmarks::toggle(&e.conn, target, 7).unwrap());
+    assert!(!bookmarks::toggle(&e.conn, target, 7).unwrap(), "a segunda vez desmarca");
+    assert!(bookmarks::toggle(&e.conn, target, -1).is_err());
+    assert!(matches!(bookmarks::list(&e.conn, Target::Comic { id: id + 99 }), Err(prancha_lib::error::AppError::NotFound)));
+
+    std::fs::create_dir_all(e.input("outra")).unwrap();
+    let moved = e.input("outra/marcada.cbz");
+    std::fs::rename(&a, &moved).unwrap();
+    library::set_missing(&e.conn, id, true).unwrap();
+    assert_eq!(e.import(&moved).status, "relinked");
+    let list = bookmarks::list(&e.conn, target).unwrap();
+    assert_eq!(list.iter().map(|b| b.page_index).collect::<Vec<_>>(), [4]);
+
+    bookmarks::remove(&e.conn, list[0].id).unwrap();
+    bookmarks::remove(&e.conn, list[0].id).unwrap();
+    assert!(bookmarks::list(&e.conn, target).unwrap().is_empty());
+    bookmarks::toggle(&e.conn, target, 2).unwrap();
+    e.conn.execute("DELETE FROM comics WHERE id = ?1", [id]).unwrap();
+    let left: i64 = e.conn.query_row("SELECT count(*) FROM bookmarks", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "a HQ removida leva os marcadores");
+}
+
+#[test]
 fn all_formats_import_end_to_end() {
     let e = env();
     let pg = as_files(&pages(3));

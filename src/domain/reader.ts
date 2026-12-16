@@ -1,6 +1,7 @@
 // Regras puras do leitor (testadas em tests/unit/reader.test.ts).
 
 import type { FitMode, ReaderMode, ReadingDirection } from "./settings";
+import type { BookmarkTarget } from "./bookmarks";
 
 export interface Size {
   width: number;
@@ -82,6 +83,8 @@ export interface ReaderChapter {
   guidedComicId: number | null;
   /** Capítulos que faltam entre o anterior e este, como "Faltam 2 capítulos (13–14)". */
   gap?: string | null;
+  /** Onde ficam os marcadores deste trecho (M15). Sem isto, a tecla de marcar não faz nada. */
+  bookmark?: BookmarkTarget | null;
 }
 
 /** O que aparece no começo de um capítulo, depois do anterior. */
