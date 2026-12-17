@@ -21,12 +21,17 @@ import {
   ZoomIn,
   ZoomOut,
   ListOrdered,
+  Bookmark,
+  BookmarkCheck,
 } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ErrorState, Spinner } from "../../components/Feedback";
 import { cn } from "../../components/cn";
 import { useToast } from "../../components/Toast";
+import { bookmarkToast } from "@prancha/shared/domain/bookmarks";
+import { useBookmarks } from "./useBookmarks";
 import {
+  DOUBLE_CLICK_ZOOM,
   FIT_LABELS,
   MODE_LABELS,
   buildSpreads,
@@ -34,16 +39,19 @@ import {
   clampPage,
   hasTallPages,
   isContinuous,
+  chapterStartLabel,
   nextMode,
+  pageFilter,
   pageIndicator,
   spreadIndexOf,
   zoomIn,
   zoomOut,
   type ReaderChapter,
   type Size,
+  type ZoneAction,
 } from "@prancha/shared/domain/reader";
 import { actionForKey, formatKey, keyFromEvent, resolveArrow, type ShortcutAction } from "@prancha/shared/domain/shortcuts";
-import type { FitMode, ReaderMode } from "@prancha/shared/domain/settings";
+import type { FitMode, ReaderMode, ReadingDirection } from "@prancha/shared/domain/settings";
 import type { ReaderSession } from "@prancha/shared/domain/types";
 import { api, ApiError, errorMessage } from "@prancha/shared/services/api";
 import { openPdf } from "@prancha/shared/services/pdf";
@@ -60,12 +68,15 @@ import { IS_ANDROID, useCompact } from "../../app/platform";
 import type { Navigation, ReadingLifecycle } from "@prancha/shared/domain/reading-lifecycle";
 import { APPEAR_LATE, usePreload } from "./PageView";
 import { useProgressSaver } from "./useProgressSaver";
+import { usePagePointer } from "./usePagePointer";
 import { sound } from "@prancha/shared/services/sound";
 
 const MODE_ICONS: Record<ReaderMode, typeof Square> = { single: RectangleVertical, double: Columns2, vertical: LayoutList, webtoon: GalleryVertical };
 const FIT_ICONS: Record<"page" | "width", typeof Square> = { page: Square, width: MoveHorizontal };
 /** Sem atividade por este tempo, os controles saem da frente da página. */
 const HIDE_AFTER_MS = 2800;
+/** Por quanto tempo as zonas de clique aparecem desenhadas sobre a página ao ligar a opção. */
+const ZONES_HINT_MS = 2000;
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -93,6 +104,25 @@ function SideButton({ side, icon: Icon, label, onClick, disabled, visible }: { s
   );
 }
 
+/** As três zonas de clique desenhadas sobre a página, por um instante, ao ligar a opção. */
+function ClickZonesHint({ continuous, rtl }: { continuous: boolean; rtl: boolean }) {
+  const [left, right] = continuous ? ["Sobe uma tela", "Desce uma tela"] : rtl ? ["Próxima página", "Página anterior"] : ["Página anterior", "Próxima página"];
+  const zones: Array<[string, string]> = [
+    [left, "30%"],
+    ["Mostra ou esconde os controles", "40%"],
+    [right, "30%"],
+  ];
+  return (
+    <div aria-hidden data-testid="click-zones-hint" className="p-enter pointer-events-none absolute inset-0 z-10 flex">
+      {zones.map(([label, width], i) => (
+        <div key={i} style={{ width }} className={cn("flex items-center justify-center bg-accent/10 p-3", i === 1 && "border-x-2 border-dashed border-accent/70")}>
+          <span className="rounded-full border border-border bg-elevated/95 px-3 py-1 text-center text-sm font-medium text-fg shadow-overlay">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** O que o leitor mostra. Vem da biblioteca ou de um capítulo de uma fonte, e o leitor é o mesmo. */
 export interface ReaderContent {
   title: string;
@@ -109,8 +139,18 @@ export interface ReaderContent {
   webtoonHint: boolean;
   /** Sem isto, a escolha do modo vale para todas as leituras. */
   saveMode?: (mode: ReaderMode) => void;
+  /** Direção guardada para esta obra. Sem ela, vale a das configurações. */
+  chosenDirection: ReadingDirection | null;
+  /** Sem isto, a escolha da direção vale para todas as leituras. */
+  saveDirection?: (direction: ReadingDirection) => void;
+  /** Até onde vale a escolha feita no leitor ("Só nesta HQ"), ao lado de "Usar como padrão". */
+  scope?: string;
+  /** A detecção de páginas em tira não vira escolha guardada: numa HQ da biblioteca ela se repete a cada abertura. */
+  forgetDetectedMode?: boolean;
   /** A cada página que passa. */
   onPage?: (page: number) => void;
+  /** Quantas visões à frente pré-carregar. Sem isto, 2. */
+  preloadAhead?: number;
   /** Ainda vem mais um capítulo depois da última página. */
   waitingForNext?: boolean;
   /** O que aparece depois da última página. */
@@ -122,7 +162,7 @@ export interface ReaderContent {
   lifecycle?: ReadingLifecycle;
 }
 
-export function ReaderScreen({ id }: { id: number }) {
+export function ReaderScreen({ id, page }: { id: number; page?: number }) {
   const nav = useNav();
   const [session, setSession] = useState<ReaderSession | null>(null);
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
@@ -147,11 +187,16 @@ export function ReaderScreen({ id }: { id: number }) {
           return status;
         }),
       resetProgress: () => api.resetProgress(session.comic.id),
-      chapters: [{ title: null, first: 0, count: pageCount, guidedComicId: session.comic.id }],
+      chapters: [{ title: null, first: 0, count: pageCount, guidedComicId: session.comic.id, bookmark: { kind: "comic", id: session.comic.id } }],
       backLabel: "Biblioteca",
       backTitle: "Voltar à biblioteca",
-      chosenMode: null,
+      chosenMode: session.readerMode,
       webtoonHint: false,
+      saveMode: (mode) => void api.comicSetReaderMode(session.comic.id, mode).catch(() => undefined),
+      chosenDirection: session.readerDirection,
+      saveDirection: (direction) => void api.comicSetReaderDirection(session.comic.id, direction).catch(() => undefined),
+      scope: "Só nesta HQ",
+      forgetDetectedMode: true,
     };
   }, [session, pageCount]);
 
@@ -179,7 +224,8 @@ export function ReaderScreen({ id }: { id: number }) {
         } else {
           setPageCount(s.pageCount);
         }
-        setSession(s);
+        // Aberta por um marcador: começa na página marcada, sem mexer no progresso guardado até a leitura andar.
+        setSession(page === undefined ? s : { ...s, start: { ...s.start, pageIndex: page, scrollRatio: 0 } });
       })
       .catch((e: unknown) => {
         if (alive) setError({ code: e instanceof ApiError ? e.code : "unknown", message: errorMessage(e) });
@@ -188,7 +234,7 @@ export function ReaderScreen({ id }: { id: number }) {
       alive = false;
       if (doc) void doc.loadingTask.destroy();
     };
-  }, [id]);
+  }, [id, page]);
 
   if (error) {
     return (
@@ -224,13 +270,17 @@ export function ReaderScreen({ id }: { id: number }) {
   return <Reader key={session.comic.id} content={content} pdf={pdf} zoomState={zoomState} />;
 }
 
+/** O fundo atrás das páginas (M11). */
+const READER_BACKGROUND = { theme: "bg-reader", black: "bg-black", white: "bg-white" } as const;
+
 export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: ReaderContent; pdf: PDFDocumentProxy | null; zoomState: [number, Dispatch<SetStateAction<number>>] }) {
   const nav = useNav();
   const toast = useToast();
   const { settings, update } = useSettings();
   const onboarding = useOnboarding();
-  const { pageCount, chapters, saveMode, onPage, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
-  const direction = settings["reader.direction"];
+  const { pageCount, chapters, saveMode, saveDirection, forgetDetectedMode, onPage, preloadAhead = 2, waitingForNext, nextChapter, previousChapter, lifecycle } = content;
+  const [chosenDirection, setChosenDirection] = useState(content.chosenDirection);
+  const direction: ReadingDirection = chosenDirection ?? settings["reader.direction"];
   const fit = settings["reader.fit"];
   const rtl = direction === "rtl";
   const shortcuts = settings["reader.shortcuts"];
@@ -258,7 +308,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
 
   const { schedule, flush } = useProgressSaver(content.saveProgress, pageCount);
 
-  const chapterStarts = useMemo(() => new Map(chapters.slice(1).map((c) => [c.first, c.title ?? ""])), [chapters]);
+  const chapterStarts = useMemo(() => new Map(chapters.slice(1).map((c) => [c.first, chapterStartLabel(c)])), [chapters]);
   const startSet = useMemo(() => new Set(chapterStarts.keys()), [chapterStarts]);
   const spreads = useMemo(() => buildSpreads(pageCount, mode, settings["reader.coverAlone"], sizes, startSet), [pageCount, mode, settings, sizes, startSet]);
   const spreadIdx = spreadIndexOf(spreads, page);
@@ -266,6 +316,18 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   const isLast = spreadIdx >= spreads.length - 1;
   const chapter = chapterAt(chapters, page);
   const chapterIndex = chapters.indexOf(chapter);
+  // Marcadores (M15): a página é contada dentro do capítulo, como no índice.
+  const bookmarks = useBookmarks(chapter.bookmark?.kind, chapter.bookmark?.id);
+  // Numa dupla, vale a primeira página dela na ordem de leitura.
+  const pageInChapter = (continuous ? page : spread[0]!) - chapter.first;
+  const pageMarked = bookmarks.pages.has(pageInChapter);
+  const toggleBookmark = () => {
+    if (!bookmarks.enabled) return;
+    bookmarks
+      .toggle(pageInChapter)
+      .then((marked) => toast.success(bookmarkToast(marked, pageInChapter)))
+      .catch((e: unknown) => toast.error("Não foi possível marcar a página", errorMessage(e)));
+  };
 
   const onSize = useCallback((i: number, s: Size) => {
     lifecycle?.pageRendered(i);
@@ -280,8 +342,8 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
 
   // Uma obra em tiras continua assim nos próximos capítulos, sem precisar descobrir de novo.
   useEffect(() => {
-    if (tall && chosenMode === null) saveMode?.("webtoon");
-  }, [tall, chosenMode, saveMode]);
+    if (tall && chosenMode === null && !forgetDetectedMode) saveMode?.("webtoon");
+  }, [tall, chosenMode, saveMode, forgetDetectedMode]);
 
   useEffect(() => {
     onPage?.(page);
@@ -311,11 +373,12 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     if (continuous) lifecycle?.view({ pages: [pageRef.current], how: "restore" });
   }, [continuous, lifecycle]);
 
-  // Pré-carrega as próximas duas visões e a anterior.
+  // Pré-carrega as próximas visões (duas, ou mais nos capítulos online) e a anterior, nessa ordem.
   const neighbors = useMemo(() => {
     if (continuous) return [];
-    return [spreads[spreadIdx + 1], spreads[spreadIdx + 2], spreads[spreadIdx - 1]].flat().filter((p): p is number => p !== undefined);
-  }, [spreads, spreadIdx, continuous]);
+    const ahead = Array.from({ length: preloadAhead }, (_, i) => spreads[spreadIdx + i + 1]);
+    return [...ahead, spreads[spreadIdx - 1]].flat().filter((p): p is number => p !== undefined);
+  }, [spreads, spreadIdx, continuous, preloadAhead]);
   usePreload(content.pageSrc, neighbors, !pdf, onSize);
 
   const goToPage = useCallback(
@@ -391,6 +454,16 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     if (saveMode) saveMode(m);
     else void update("reader.mode", m);
   };
+  const setDirection = (d: ReadingDirection) => {
+    setChosenDirection(d);
+    if (saveDirection) saveDirection(d);
+    else void update("reader.direction", d);
+  };
+  /** O que está na tela passa a valer para todas as leituras. As escolhas de cada obra continuam. */
+  const makeDefault = () => {
+    void update("reader.mode", mode);
+    void update("reader.direction", direction);
+  };
   const togglePanel = (name: "settings" | "index") => setPanel((p) => (p === name ? null : name));
 
   // ---- Controles: ocultar automaticamente, com forma clara de reaparecer ----
@@ -447,6 +520,66 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     });
   };
 
+  // ---- Clique nas laterais e arrasto com zoom ----
+  const zones = settings["reader.clickZones"] === "sides";
+  /** O centro da página: esconde os controles que estão na tela, ou traz de volta os que sumiram sozinhos. */
+  const flipControls = () => {
+    if (visible) return toggleControls();
+    holding.current.focus = false;
+    setPinnedHidden(false);
+    setControlsVisible(true);
+    armHide();
+  };
+  const onZone = (action: ZoneAction, viewport: HTMLElement) => {
+    switch (action) {
+      case "next":
+        return next();
+      case "prev":
+        return prev();
+      case "toggleControls":
+        return flipControls();
+      case "scrollUp":
+      case "scrollDown": {
+        // Uma tela, como PageDown, com um pedaço da anterior ainda à vista para não perder a linha.
+        const delta = (action === "scrollUp" ? -1 : 1) * viewport.clientHeight * 0.9;
+        if (typeof viewport.scrollBy === "function") viewport.scrollBy({ top: delta, behavior: "smooth" });
+        else viewport.scrollTop += delta;
+        return;
+      }
+    }
+  };
+  /** Duplo clique no centro: aproxima no ponto clicado, ou volta ao ajuste. */
+  const zoomAt = (point: { x: number; y: number }, viewport: HTMLElement) => {
+    const rx = (viewport.scrollLeft + point.x) / Math.max(1, viewport.scrollWidth);
+    const ry = (viewport.scrollTop + point.y) / Math.max(1, viewport.scrollHeight);
+    setZoom((z) => (Math.abs(z - 1) > 1e-6 ? 1 : DOUBLE_CLICK_ZOOM));
+    // Depois de redesenhar, o ponto clicado volta a ficar sob o cursor.
+    requestAnimationFrame(() => {
+      viewport.scrollLeft = rx * viewport.scrollWidth - point.x;
+      viewport.scrollTop = ry * viewport.scrollHeight - point.y;
+    });
+  };
+  const pointer = usePagePointer({
+    enabled: !guided && panel === null && !help,
+    zones,
+    direction,
+    continuous,
+    onAction: onZone,
+    // Na rolagem contínua o zoom muda a altura de todas as páginas: o centro responde na hora.
+    onDoubleClick: continuous ? undefined : zoomAt,
+  });
+  // Ao ligar a opção com o leitor aberto, as três zonas aparecem desenhadas por um instante.
+  const [zonesHint, setZonesHint] = useState(false);
+  const zonesBefore = useRef(zones);
+  useEffect(() => {
+    if (zones === zonesBefore.current) return;
+    zonesBefore.current = zones;
+    setZonesHint(zones);
+    if (!zones) return;
+    const timer = window.setTimeout(() => setZonesHint(false), ZONES_HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [zones]);
+
   // ---- Teclado ----
   const run = useCallback(
     (action: ShortcutAction) => {
@@ -474,7 +607,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
         case "cycleMode":
           return setMode(nextMode(mode));
         case "toggleDirection":
-          return void update("reader.direction", rtl ? "ltr" : "rtl");
+          return setDirection(rtl ? "ltr" : "rtl");
         case "fullscreen":
           return void toggleFullscreen();
         case "toggleControls":
@@ -489,6 +622,8 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           return setHelp(true);
         case "back":
           return back();
+        case "bookmark":
+          return toggleBookmark();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -645,8 +780,16 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   );
 
   return (
-    // No toque, o celular também gera movimentos de mouse: as barras só respondem aos toques (ver `touch`).
-    <div ref={root} role="region" className="relative flex h-full flex-col overflow-hidden bg-reader text-fg" onMouseMove={phone ? undefined : showControls} aria-label={`Leitor: ${content.title}`}>
+    <div
+      ref={root}
+      role="region"
+      className={cn("relative flex h-full flex-col overflow-hidden text-fg", READER_BACKGROUND[settings["reader.background"]])}
+      // Os ajustes de imagem chegam às páginas por esta variável; capas, miniaturas e a Leitura Guiada não a usam.
+      style={{ "--page-filter": pageFilter({ dim: settings["reader.dim"], grayscale: settings["reader.grayscale"], invert: settings["reader.invert"] }) } as React.CSSProperties}
+      // No toque, o celular também gera movimentos de mouse: as barras só respondem aos toques (ver `touch`).
+      onMouseMove={phone ? undefined : showControls}
+      aria-label={`Leitor: ${content.title}`}
+    >
       {/* Barra superior */}
       <header
         inert={barsInert}
@@ -702,6 +845,16 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           </Button>
         )}
         <IconButton icon={ModeIcon} label={`Alternar modo de exibição (atual: ${MODE_LABELS[mode]})`} shortcut={k("cycleMode")} onClick={() => setMode(nextMode(mode))} size="sm" />
+        {bookmarks.enabled && (
+          <IconButton
+            icon={pageMarked ? BookmarkCheck : Bookmark}
+            label={pageMarked ? "Remover o marcador desta página" : "Marcar esta página"}
+            shortcut={k("bookmark")}
+            pressed={pageMarked}
+            onClick={toggleBookmark}
+            size="sm"
+          />
+        )}
         <IconButton icon={ListOrdered} label="Índice de páginas" shortcut={k("pageIndex")} pressed={panel === "index"} onClick={() => togglePanel("index")} size="sm" />
         <IconButton icon={Settings2} label="Configurações de leitura" pressed={panel === "settings"} onClick={() => togglePanel("settings")} size="sm" />
         {/* No Android a leitura já é em tela cheia. */}
@@ -711,7 +864,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
       </header>
 
       {/* Área de leitura (com controles fixos, reserva espaço para não cobrir a página) */}
-      <div inert={guided} className={cn("relative flex-1 overflow-hidden", (!continuous || settings["reader.controls"] === "always") && "pt-[45px] pb-[49px]")}>
+      <div inert={guided} className={cn("relative flex-1 overflow-hidden", (!continuous || settings["reader.controls"] === "always") && "pt-[45px] pb-[49px]")} {...pointer}>
         {continuous ? (
           <VerticalView
             ref={verticalRef}
@@ -735,7 +888,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
         )}
         {!continuous && firstShown === chapter.first && chapterIndex > 0 && (
           <p role="status" className="p-enter pointer-events-none absolute top-[53px] left-1/2 z-10 max-w-[80%] -translate-x-1/2 truncate rounded-full border border-border bg-elevated/90 px-3 py-1 text-xs text-muted shadow-overlay">
-            A partir daqui: {chapter.title}
+            A partir daqui: {chapterStartLabel(chapter)}
           </p>
         )}
         {/* Sobre a página, o aviso ganha fundo próprio: texto solto em cima da arte não se lê. */}
@@ -745,10 +898,15 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           </div>
         )}
         {sideButtons}
+        {zonesHint && !guided && <ClickZonesHint continuous={continuous} rtl={rtl} />}
         {panel === "settings" && (
           <ReaderSettingsPanel
             mode={mode}
             onMode={setMode}
+            direction={direction}
+            onDirection={setDirection}
+            scope={content.scope}
+            onMakeDefault={mode !== settings["reader.mode"] || direction !== settings["reader.direction"] ? makeDefault : undefined}
             onFit={setFit}
             onClose={() => setPanel(null)}
             onResetProgress={resetProgress}
@@ -769,6 +927,7 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
             count={chapter.count}
             current={(continuous ? [page] : spread).map((p) => p - chapter.first)}
             isPdf={!!pdf}
+            marked={bookmarks.pages}
             onSelect={(p) => {
               // Escolheu a página: o foco vai para a leitura, para as setas e o Espaço seguirem dali.
               focusReading();

@@ -26,7 +26,7 @@ describe("pesquisa das configurações", () => {
   it("acha pelas palavras-chave, não só pelo título que aparece na tela", () => {
     expect(ids("modo escuro")).toEqual(["tema"]);
     expect(ids("dark")).toEqual(["tema"]);
-    expect(ids("liberar espaço").sort()).toEqual(["limpar-miniaturas", "limpar-paginas"]);
+    expect(ids("liberar espaço").sort()).toEqual(["limpar-miniaturas", "limpar-online", "limpar-paginas"]);
   });
 
   it("exige todas as palavras, cada uma no começo de uma palavra da opção", () => {

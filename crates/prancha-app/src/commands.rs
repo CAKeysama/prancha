@@ -19,9 +19,11 @@ use tauri_plugin_opener::OpenerExt;
 #[cfg(desktop)]
 use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
 
+use crate::backup;
 use crate::core::Core;
 use crate::covers::{self, COVER_PARAMS_VERSION};
 use crate::error::{AppError, AppResult};
+use crate::extensions::doh::{self, Provider};
 use crate::extensions::downloads::{self, DownloadView};
 use crate::extensions::install::{self, InstalledExtension};
 use crate::extensions::net::Cancel;
@@ -31,6 +33,7 @@ use crate::extensions::repository::{self, CatalogItem, CatalogQuery, RepositoryI
 use crate::extensions::sources::{self, BrowsePage, ChapterSession, ComicOrigin, SeriesCard, SeriesView, SourceSummary};
 #[cfg(not(target_os = "android"))]
 use crate::extensions::suwayomi;
+use crate::extensions::updates::{self as extension_updates, PendingUpdate, UpdateAllReport};
 use crate::formats;
 #[cfg(not(target_os = "android"))]
 use crate::formats::COMIC_EXTENSIONS;
@@ -94,6 +97,46 @@ pub async fn get_app_info(app: AppHandle) -> AppResult<AppInfo> {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Diagnóstico (registro local, nada sai do computador)
+// ---------------------------------------------------------------------------
+
+/// Erros da interface entram no mesmo arquivo de registro, com limite por minuto e filtro de privacidade.
+#[tauri::command]
+pub fn diagnostics_log(level: String, scope: String, message: String, detail: Option<String>) {
+    crate::diagnostics::log_from_ui(&level, &scope, &message, detail.as_deref());
+}
+
+#[tauri::command]
+pub async fn diagnostics_status(state: S<'_>) -> AppResult<crate::diagnostics::Status> {
+    blocking(&state, |c| crate::diagnostics::status(&c.db())).await
+}
+
+/// Texto para a pessoa copiar e colar num relato de problema. Só é gerado quando ela pede.
+#[tauri::command]
+pub async fn diagnostics_report(app: AppHandle, state: S<'_>) -> AppResult<String> {
+    let meta = crate::diagnostics::ReportMeta {
+        version: app.package_info().version.to_string(),
+        tauri: tauri::VERSION.to_string(),
+        webview: tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        os: String::new(),
+    };
+    blocking(&state, move |c| {
+        let meta = crate::diagnostics::ReportMeta { os: crate::diagnostics::os_description(), ..meta };
+        Ok(crate::diagnostics::report(&c.db(), &c.paths.data_dir, &meta, c.telemetry.enabled(), crate::diagnostics::previous_run_crashed()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn diagnostics_open_logs(app: AppHandle, state: S<'_>) -> AppResult<()> {
+    let dir = crate::diagnostics::log_dir(&state.paths.data_dir);
+    std::fs::create_dir_all(&dir)?;
+    app.opener()
+        .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| AppError::user("opener", format!("Não foi possível abrir a pasta ({e}).")))
+}
+
 #[tauri::command]
 pub async fn get_settings(state: S<'_>) -> AppResult<HashMap<String, Value>> {
     blocking(&state, |c| library::get_settings(&c.db())).await
@@ -105,7 +148,19 @@ pub async fn set_setting(state: S<'_>, key: String, value: Value) -> AppResult<(
     if crate::telemetry::is_reserved(&key) {
         return Err(AppError::user("invalid", "Esta configuração só muda pela tela de Privacidade."));
     }
-    blocking(&state, move |c| library::set_setting(&c.db(), &key, &value)).await
+    blocking(&state, move |c| {
+        library::set_setting(&c.db(), &key, &value)?;
+        if key == doh::SETTING {
+            let provider = Provider::from_setting(value.as_str());
+            if c.net.doh().provider() != provider {
+                c.net.doh().set_provider(provider);
+                // O servidor das fontes do Mihon só lê o túnel ao iniciar: o próximo uso o inicia com a escolha nova.
+                suwayomi::stop(c);
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +262,13 @@ pub async fn remove_comic(state: S<'_>, id: i64, delete_original: bool) -> AppRe
     .await
 }
 
+/// A mesma ação para várias HQs e obras (M26). Tudo ou nada; marcar como lido não vai ao MyAnimeList.
+#[tauri::command]
+pub async fn library_batch(state: S<'_>, selection: crate::batch::Selection, action: crate::batch::BatchAction) -> AppResult<crate::batch::BatchOutcome> {
+    let core = state.inner().clone();
+    changing(&state, move |_| crate::batch::apply(&core, &selection, &action)).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelocateResult {
@@ -283,6 +345,96 @@ pub async fn open_data_dir(app: AppHandle, state: S<'_>) -> AppResult<()> {
     app.opener()
         .open_path(state.paths.data_dir.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| AppError::user("opener", format!("Não foi possível abrir a pasta ({e}).")))
+}
+
+// ---------------------------------------------------------------------------
+// Cópias de segurança
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn backup_list(state: S<'_>) -> AppResult<Vec<backup::AutoCopy>> {
+    blocking(&state, |c| Ok(backup::list(&c.paths.data_dir))).await
+}
+
+/// Pede o destino e exporta. `None` quando a pessoa cancela o diálogo.
+#[tauri::command]
+pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<String>> {
+    let dest = match e2e_pick() {
+        Some(picked) => picked.and_then(|paths| paths.into_iter().next()),
+        None => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                app.dialog()
+                    .file()
+                    .set_title("Exportar backup do Prancha")
+                    .set_file_name(backup::suggested_name())
+                    .add_filter("Backup do Prancha", &[backup::EXTENSION])
+                    .blocking_save_file()
+                    .and_then(|f| f.into_path().ok())
+            })
+            .await
+            .map_err(|e| AppError::user("internal", e.to_string()))?
+        }
+    };
+    let Some(dest) = dest else { return Ok(None) };
+    let dest = backup::with_extension(dest);
+    let version = app.package_info().version.to_string();
+    blocking(&state, move |c| {
+        backup::export(&c.paths.db, &c.paths.data_dir, &dest, &version)?;
+        log::info!("backup exportado");
+        Ok(Some(dest.to_string_lossy().to_string()))
+    })
+    .await
+}
+
+/// Escolhe um `.prancha-backup` para restaurar. `None` quando a pessoa cancela.
+#[tauri::command]
+pub async fn backup_pick(app: AppHandle) -> AppResult<Option<String>> {
+    let picked = match e2e_pick() {
+        Some(picked) => picked.and_then(|paths| paths.into_iter().next()),
+        None => tauri::async_runtime::spawn_blocking(move || {
+            app.dialog()
+                .file()
+                .set_title("Restaurar backup do Prancha")
+                .add_filter("Backup do Prancha", &[backup::EXTENSION])
+                .blocking_pick_file()
+                .and_then(|f| f.into_path().ok())
+        })
+        .await
+        .map_err(|e| AppError::user("internal", e.to_string()))?,
+    };
+    Ok(picked.map(|p| p.to_string_lossy().to_string()))
+}
+
+/// Valida e mostra o que o backup traz. Não muda nada nos dados atuais.
+#[tauri::command]
+pub async fn backup_inspect(state: S<'_>, source: backup::Source) -> AppResult<backup::Preview> {
+    blocking(&state, move |c| backup::inspect(&c.paths.data_dir, &source)).await
+}
+
+/// Deixa o backup pronto para a troca e reinicia o app, que troca os dados antes de abrir o banco.
+#[tauri::command]
+pub async fn backup_restore(app: AppHandle, state: S<'_>, source: backup::Source) -> AppResult<()> {
+    blocking(&state, move |c| backup::prepare_restore(&c.paths.data_dir, &source)).await?;
+    log::info!("restauração preparada; reiniciando");
+    // Um instante para a resposta chegar à interface, que mostra "Reiniciando…".
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        // Nos testes E2E o app só fecha: quem reabre é o teste, que não acompanharia um processo novo.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PRANCHA_E2E_PICK_FILE").is_some() {
+            app.exit(0);
+            return;
+        }
+        app.restart();
+    });
+    Ok(())
+}
+
+/// Resultado da restauração feita nesta abertura, uma vez.
+#[tauri::command]
+pub fn backup_status() -> Option<backup::RestoreOutcome> {
+    backup::take_outcome()
 }
 
 // ---------------------------------------------------------------------------
@@ -443,6 +595,8 @@ pub struct ReaderSession {
     path: String,
     page_count: i64,
     start: Progress,
+    #[serde(flatten)]
+    reader: library::ReaderPrefs,
 }
 
 #[tauri::command]
@@ -475,9 +629,10 @@ pub async fn open_comic(state: S<'_>, id: i64) -> AppResult<ReaderSession> {
         }
         let start = library::mark_opened(&db, id, count.max(1))?;
         let comic = library::summary(&db, id)?;
+        let reader = library::reader_prefs(&db, id)?;
         drop(db);
         library_changed(c);
-        Ok(ReaderSession { comic, path: info.path, page_count: count, start })
+        Ok(ReaderSession { comic, path: info.path, page_count: count, start, reader })
     })
     .await
 }
@@ -658,6 +813,7 @@ pub struct StorageInfo {
     database_bytes: u64,
     covers_bytes: u64,
     pages_bytes: u64,
+    online_bytes: u64,
 }
 
 #[tauri::command]
@@ -673,6 +829,7 @@ pub async fn storage_info(state: S<'_>) -> AppResult<StorageInfo> {
             database_bytes: db_bytes,
             covers_bytes: dir_size(&c.paths.covers),
             pages_bytes: c.pages.cache_size(),
+            online_bytes: c.page_cache.size(),
         })
     })
     .await
@@ -700,6 +857,12 @@ pub async fn clear_page_cache(state: S<'_>) -> AppResult<u64> {
     blocking(&state, |c| Ok(c.pages.clear_cache())).await
 }
 
+/// Apaga as páginas lidas online guardadas no disco. Capítulos baixados não são tocados.
+#[tauri::command]
+pub async fn clear_online_cache(state: S<'_>) -> AppResult<u64> {
+    blocking(&state, |c| Ok(c.page_cache.clear())).await
+}
+
 /// Refaz todas as capas (útil após trocar arquivos de lugar ou atualizar o app).
 #[tauri::command]
 pub async fn regenerate_covers(state: S<'_>) -> AppResult<()> {
@@ -725,6 +888,43 @@ pub async fn verify_library(state: S<'_>) -> AppResult<VerifyResult> {
         Ok(VerifyResult { missing, restored })
     })
     .await
+}
+
+// ---------------------------------------------------------------------------
+// Pastas monitoradas
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn library_folders_list(state: S<'_>) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, |c| c.folders.view(&c.db())).await
+}
+
+/// A pasta vem do seletor de pastas da interface (`pick_import_paths`).
+#[tauri::command]
+pub async fn library_folder_add(state: S<'_>, path: String) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, move |c| {
+        crate::folders::add(&c.db(), Path::new(&path), &c.paths.data_dir)?;
+        c.folders.reload();
+        c.folders.view(&c.db())
+    })
+    .await
+}
+
+/// Para de observar a pasta. As HQs dela continuam na biblioteca.
+#[tauri::command]
+pub async fn library_folder_remove(state: S<'_>, id: i64) -> AppResult<Vec<crate::folders::FolderView>> {
+    blocking(&state, move |c| {
+        crate::folders::remove(&c.db(), id)?;
+        c.folders.reload();
+        c.folders.view(&c.db())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_folder_rescan(state: S<'_>, id: i64) -> AppResult<()> {
+    state.folders.rescan(id);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1172,22 +1372,42 @@ pub async fn repository_accept_key(state: S<'_>, id: String, fingerprint: String
 
 #[tauri::command]
 pub async fn repository_remove(state: S<'_>, id: String) -> AppResult<()> {
-    blocking(&state, move |c| repository::remove(&c.db(), &id)).await
+    blocking(&state, move |c| {
+        repository::remove(&c.db(), &id)?;
+        extension_updates::announce(c);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repository_set_enabled(state: S<'_>, id: String, enabled: bool) -> AppResult<RepositoryInfo> {
-    blocking(&state, move |c| repository::set_enabled(&c.db(), &id, enabled)).await
+    blocking(&state, move |c| {
+        let info = repository::set_enabled(&c.db(), &id, enabled)?;
+        extension_updates::announce(c);
+        Ok(info)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repository_sync(state: S<'_>, id: String) -> AppResult<RepositoryInfo> {
-    blocking(&state, move |c| repository::sync(c, &id)).await
+    blocking(&state, move |c| {
+        let outcome = repository::sync(c, &id);
+        extension_updates::notify(c);
+        outcome
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repositories_sync_all(state: S<'_>) -> AppResult<Vec<RepositoryInfo>> {
-    blocking(&state, |c| repository::sync_all(c)).await
+    blocking(&state, |c| {
+        let outcome = repository::sync_all(c);
+        extension_updates::notify(c);
+        outcome
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -1211,17 +1431,42 @@ pub async fn extensions_list(state: S<'_>) -> AppResult<Vec<InstalledExtension>>
 
 #[tauri::command]
 pub async fn extension_install(state: S<'_>, repository_id: String, extension_id: String) -> AppResult<InstalledExtension> {
-    blocking(&state, move |c| install::install(c, &repository_id, &extension_id)).await
+    blocking(&state, move |c| {
+        let installed = install::install(c, &repository_id, &extension_id)?;
+        extension_updates::announce(c);
+        Ok(installed)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn extension_update(state: S<'_>, id: String) -> AppResult<InstalledExtension> {
-    blocking(&state, move |c| install::update(c, &id)).await
+    blocking(&state, move |c| {
+        let updated = install::update(c, &id)?;
+        extension_updates::announce(c);
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn extension_updates(state: S<'_>) -> AppResult<Vec<PendingUpdate>> {
+    blocking(&state, |c| extension_updates::pending(&c.db(), env!("CARGO_PKG_VERSION"))).await
+}
+
+#[tauri::command]
+pub async fn extensions_update_all(state: S<'_>) -> AppResult<UpdateAllReport> {
+    blocking(&state, extension_updates::update_all).await
 }
 
 #[tauri::command]
 pub async fn extension_remove(state: S<'_>, id: String) -> AppResult<()> {
-    blocking(&state, move |c| install::remove(c, &id)).await
+    blocking(&state, move |c| {
+        install::remove(c, &id)?;
+        extension_updates::announce(c);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1325,6 +1570,17 @@ pub async fn series_set_following(state: S<'_>, id: i64, following: bool) -> App
     changing(&state, move |c| sources::set_following(&c.db(), id, following)).await
 }
 
+/// Com o DNS sobre HTTPS ligado, a janela de verificação também passa pelo túnel (dns_proxy.rs): um site que o DNS
+/// da operadora bloqueia não abriria nela, e a liberação nunca chegaria. O navegador do sistema só aceita outro proxy
+/// num perfil próprio, então essas janelas usam uma pasta de dados separada da janela principal.
+#[cfg(not(target_os = "android"))]
+fn through_dns_tunnel<'a>(app: &AppHandle, core: &Core, builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let Some(port) = suwayomi::dns_tunnel_port(core) else { return builder };
+    let Ok(dir) = app.path().app_local_data_dir() else { return builder };
+    let Ok(proxy) = format!("http://127.0.0.1:{port}").parse::<tauri::Url>() else { return builder };
+    builder.proxy_url(proxy).data_directory(dir.join("verificacao-dns"))
+}
+
 const VERIFICATION_WINDOW: &str = "verificacao";
 const MAIN_WINDOW: &str = "main";
 
@@ -1339,7 +1595,7 @@ fn verify_site(app: &AppHandle, core: &Core, address: &str) -> AppResult<bool> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(refused("O endereço deste site não é válido.".into()));
     }
-    let window = WebviewWindowBuilder::new(app, VERIFICATION_WINDOW, WebviewUrl::External(url.clone()))
+    let window = through_dns_tunnel(app, core, WebviewWindowBuilder::new(app, VERIFICATION_WINDOW, WebviewUrl::External(url.clone())))
         .title("Confirme no site e feche esta janela")
         .inner_size(560.0, 760.0)
         .user_agent(suwayomi::USER_AGENT)
@@ -1357,13 +1613,12 @@ fn verify_site(app: &AppHandle, core: &Core, address: &str) -> AppResult<bool> {
             return Ok(false);
         }
         // A cada volta, porque depois de fechada a janela não responde mais.
-        let pages = [Some(url.clone()), window.url().ok()];
-        let found: Vec<_> = pages.into_iter().flatten().filter_map(|page| Some((page.host_str()?.to_string(), window.cookies_for_url(page).ok()?))).collect();
+        let found = cookies_of(&window, &url);
         if !found.is_empty() {
             cookies = found;
         }
         // A marca de que o site liberou. Sem ela, a janela fica até a pessoa fechar.
-        cleared = cookies.iter().any(|(_, list)| list.iter().any(|cookie| cookie.name() == "cf_clearance"));
+        cleared = has_clearance(&cookies);
         if cleared {
             let _ = window.destroy();
             break;
@@ -1393,6 +1648,91 @@ fn verify_site(_app: &AppHandle, _core: &Core, address: &str) -> AppResult<bool>
         return Err(AppError::user("verification_failed", "O endereço deste site não é válido."));
     }
     crate::extensions::mihon::verify(url.as_str())
+}
+
+#[cfg(not(target_os = "android"))]
+type SiteCookies = Vec<(String, Vec<tauri::webview::Cookie<'static>>)>;
+
+/// Os cookies do endereço pedido e da página em que a janela está agora, por host.
+#[cfg(not(target_os = "android"))]
+fn cookies_of(window: &tauri::WebviewWindow, url: &tauri::Url) -> SiteCookies {
+    let pages = [Some(url.clone()), window.url().ok()];
+    pages.into_iter().flatten().filter_map(|page| Some((page.host_str()?.to_string(), window.cookies_for_url(page).ok()?))).collect()
+}
+
+#[cfg(not(target_os = "android"))]
+fn has_clearance(cookies: &SiteCookies) -> bool {
+    cookies.iter().any(|(_, list)| list.iter().any(|cookie| crate::extensions::solver::is_clearance(cookie.name())))
+}
+
+#[cfg(not(target_os = "android"))]
+const AUTO_VERIFICATION_WINDOW: &str = "verificacao-automatica";
+#[cfg(not(target_os = "android"))]
+const AUTO_VERIFICATION_STEP: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Passagem automática da verificação (solver.rs): o site abre no navegador do sistema, numa janela fora da tela,
+/// sem foco e fora da barra de tarefas, que fecha assim que o site libera. Quem resolve o desafio é o navegador;
+/// se o site pedir um clique, o tempo esgota e a tela oferece "Verificar no site". A janela, como a manual, é
+/// anônima e não alcança nada do app.
+#[cfg(not(target_os = "android"))]
+pub fn solve_automatically(app: &AppHandle, core: &Core, url: &tauri::Url, timeout: std::time::Duration) -> Result<crate::extensions::solver::Solved, String> {
+    use crate::extensions::solver::{Solved, SolvedCookie};
+    let enabled = library::get_setting(&core.db(), "sources.autoVerify").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true);
+    if !enabled {
+        return Err("a passagem automática está desligada nas configurações".into());
+    }
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
+        return Err("o Prancha está fechando".into());
+    }
+    if app.get_webview_window(VERIFICATION_WINDOW).is_some() || app.get_webview_window(AUTO_VERIFICATION_WINDOW).is_some() {
+        return Err("outra verificação está aberta".into());
+    }
+    let window = through_dns_tunnel(app, core, WebviewWindowBuilder::new(app, AUTO_VERIFICATION_WINDOW, WebviewUrl::External(url.clone())))
+        .title("Prancha: verificação do site")
+        .inner_size(480.0, 640.0)
+        .position(-32000.0, -32000.0)
+        .focused(false)
+        .skip_taskbar(true)
+        .user_agent(suwayomi::USER_AGENT)
+        .incognito(true)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+        .build()
+        .map_err(|e| format!("a janela não abriu: {e}"))?;
+    let deadline = std::time::Instant::now() + timeout;
+    let outcome = loop {
+        if app.get_webview_window(MAIN_WINDOW).is_none() {
+            break Err("o Prancha está fechando".to_string());
+        }
+        let cookies = cookies_of(&window, url);
+        if has_clearance(&cookies) {
+            break Ok(cookies);
+        }
+        if std::time::Instant::now() >= deadline {
+            break Err("o site não liberou sozinho; ele pode pedir um clique".to_string());
+        }
+        std::thread::sleep(AUTO_VERIFICATION_STEP);
+    };
+    let _ = window.destroy();
+    let cookies = outcome?;
+    let mut seen = std::collections::HashSet::new();
+    let cookies = cookies
+        .iter()
+        .flat_map(|(host, list)| list.iter().map(move |cookie| (host, cookie)))
+        .filter(|(host, cookie)| seen.insert((cookie.domain().unwrap_or(host.as_str()).to_string(), cookie.name().to_string())))
+        .map(|(host, cookie)| SolvedCookie {
+            name: cookie.name().to_string(),
+            value: cookie.value().to_string(),
+            domain: cookie.domain().map_or_else(|| host.clone(), str::to_string),
+            path: cookie.path().unwrap_or("/").to_string(),
+            expires: cookie.expires_datetime().map_or(-1, |at| at.unix_timestamp()),
+            http_only: cookie.http_only().unwrap_or(false),
+            secure: cookie.secure().unwrap_or(false),
+            same_site: cookie.same_site().map(|s| s.to_string()),
+        })
+        .collect();
+    log::info!("verificação anti-robô passou sozinha em {}", url.host_str().unwrap_or_default());
+    Ok(Solved { url: url.to_string(), user_agent: suwayomi::USER_AGENT.to_string(), cookies })
 }
 
 /// Termina quando a janela do site fecha, para a tela que pediu tentar de novo, e diz se o site liberou.
@@ -1454,6 +1794,68 @@ pub async fn series_set_chapter_sort(state: S<'_>, id: i64, sort: String) -> App
     blocking(&state, move |c| sources::set_chapter_sort(&c.db(), id, &sort)).await
 }
 
+/// Novidades (M21): capítulos que chegaram nas obras da biblioteca, do mais recente ao mais antigo.
+#[tauri::command]
+pub async fn chapter_feed(state: S<'_>, query: crate::extensions::chapter_feed::FeedQuery) -> AppResult<crate::extensions::chapter_feed::FeedPage> {
+    blocking(&state, move |c| crate::extensions::chapter_feed::feed(&c.db(), &query)).await
+}
+
+/// Obras parecidas já guardadas (M24): outra fonte ou HQs locais da mesma série. Só informa.
+#[tauri::command]
+pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extensions::similar::SimilarReport> {
+    blocking(&state, move |c| crate::extensions::similar::similar_in_library(&c.db(), id)).await
+}
+
+/// Marcadores de uma HQ ou de um capítulo (M15), em ordem de página.
+#[tauri::command]
+pub async fn bookmarks_list(state: S<'_>, target: crate::bookmarks::Target) -> AppResult<Vec<crate::bookmarks::Bookmark>> {
+    blocking(&state, move |c| crate::bookmarks::list(&c.db(), target)).await
+}
+
+/// Marca ou desmarca uma página (M15). Devolve se a página ficou marcada.
+#[tauri::command]
+pub async fn bookmark_toggle(state: S<'_>, target: crate::bookmarks::Target, page_index: i64) -> AppResult<bool> {
+    blocking(&state, move |c| crate::bookmarks::toggle(&c.db(), target, page_index)).await
+}
+
+/// Apaga um marcador (M15).
+#[tauri::command]
+pub async fn bookmark_remove(state: S<'_>, id: i64) -> AppResult<()> {
+    blocking(&state, move |c| crate::bookmarks::remove(&c.db(), id)).await
+}
+
+/// Marcadores de todos os capítulos de uma obra (M15).
+#[tauri::command]
+pub async fn series_bookmarks(state: S<'_>, id: i64) -> AppResult<Vec<crate::bookmarks::SeriesBookmark>> {
+    blocking(&state, move |c| crate::bookmarks::of_series(&c.db(), id)).await
+}
+
+/// Esconde grupos de tradução na obra (M13). Devolve a obra como ficou, sem consultar a fonte.
+#[tauri::command]
+pub async fn series_set_hidden_groups(state: S<'_>, id: i64, hidden: Vec<String>) -> AppResult<sources::SeriesView> {
+    blocking(&state, move |c| {
+        let mut conn = c.db();
+        sources::set_hidden_groups(&mut conn, id, &hidden)?;
+        sources::stored_series(&conn, id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn comic_set_reader_mode(state: S<'_>, id: i64, mode: Option<String>) -> AppResult<()> {
+    blocking(&state, move |c| library::set_reader_mode(&c.db(), id, mode.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn comic_set_reader_direction(state: S<'_>, id: i64, direction: Option<String>) -> AppResult<()> {
+    blocking(&state, move |c| library::set_reader_direction(&c.db(), id, direction.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn series_set_reader_direction(state: S<'_>, id: i64, direction: String) -> AppResult<()> {
+    blocking(&state, move |c| sources::set_reader_direction(&c.db(), id, &direction)).await
+}
+
 #[tauri::command]
 pub async fn series_set_reader_mode(state: S<'_>, id: i64, mode: String) -> AppResult<()> {
     blocking(&state, move |c| sources::set_reader_mode(&c.db(), id, &mode)).await
@@ -1488,6 +1890,12 @@ pub async fn chapter_open(state: S<'_>, request_id: String, id: i64) -> AppResul
 #[tauri::command]
 pub async fn chapter_save_progress(state: S<'_>, id: i64, page_index: i64, page_count: i64, scroll_ratio: f64) -> AppResult<()> {
     changing(&state, move |c| sources::save_chapter_progress(&c.db(), id, page_index, page_count, scroll_ratio)).await
+}
+
+/// A página na tela de um capítulo online: ela passa na frente na fila da fonte. Não grava nada.
+#[tauri::command]
+pub fn chapter_focus(state: S<'_>, id: i64, index: usize) {
+    sources::focus_page(&state, id, index);
 }
 
 #[tauri::command]
@@ -1609,7 +2017,7 @@ pub async fn download_retry(state: S<'_>, id: i64) -> AppResult<()> {
 
 #[tauri::command]
 pub async fn downloads_clear_finished(state: S<'_>) -> AppResult<usize> {
-    blocking(&state, |c| downloads::clear_finished(&c.db())).await
+    blocking(&state, downloads::clear_finished).await
 }
 
 #[cfg(test)]

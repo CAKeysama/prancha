@@ -28,14 +28,14 @@ export const onlinePageUrl = (chapterId: number, index: number, token = 0) =>
 export type PageSrc = (index: number, token?: number) => string;
 export const comicPageSrc = (id: number): PageSrc => (index, token) => pageUrl(id, index, token);
 
-/** Lê a mensagem de erro do protocolo (o <img> não expõe o motivo da falha). */
-export async function fetchPageError(url: string): Promise<string> {
+/** Lê a mensagem e o código de erro do protocolo (o <img> não expõe o motivo da falha). */
+export async function fetchPageError(url: string): Promise<{ message: string; code: string }> {
   try {
     const res = await fetch(url);
-    if (res.ok) return "A página não pôde ser exibida (imagem em formato não suportado pelo visualizador).";
+    if (res.ok) return { message: "A página não pôde ser exibida (imagem em formato não suportado pelo visualizador).", code: "undecodable" };
     const text = await res.text();
-    return text || `Erro ${res.status} ao carregar a página.`;
+    return { message: text || `Erro ${res.status} ao carregar a página.`, code: res.headers.get("X-Prancha-Error") || `http_${res.status}` };
   } catch {
-    return "Não foi possível carregar a página.";
+    return { message: "Não foi possível carregar a página.", code: "unreachable" };
   }
 }

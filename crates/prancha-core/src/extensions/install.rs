@@ -321,19 +321,48 @@ struct Package {
     file_name: String,
     sha256: String,
     sources: Vec<SourceInfo>,
+    /// A versão que o componente das extensões de fato instalou, quando ele informa. Pode ser mais nova que a do catálogo.
+    version: Option<String>,
+}
+
+/// Antes de pedir ao componente das extensões, o repositório precisa estar com o endereço e o catálogo atuais. Um endereço
+/// antigo (`repo.json`) ou uma sincronização que falhou fariam o componente buscar um arquivo que não existe mais.
+fn refresh_for_bridge(core: &Core, row: CatalogRow, repository_id: &str) -> AppResult<CatalogRow> {
+    if row.entry.runtime != suwayomi::RUNTIME || (row.status == "ok" && !repository::is_legacy_mihon_address(&row.repository_url)) {
+        return Ok(row);
+    }
+    // Uma chave trocada espera a revisão da pessoa: nada de sincronizar por conta própria.
+    check_allowed(&row)?;
+    log::info!("extensões: sincronizando {repository_id} antes de instalar {} (situação {}, endereço {})", row.entry.id, row.status, row.repository_url);
+    repository::sync(core, repository_id)?;
+    catalog_row(&core.db(), repository_id, &row.entry.id)
+}
+
+/// Guarda a versão que o componente instalou. O catálogo pode estar atrás do repositório, e registrar a versão do catálogo
+/// faria o Prancha mostrar uma versão que não é a instalada.
+fn installed_entry(row: &CatalogRow, package: &Package) -> ExtensionEntry {
+    let mut entry = row.entry.clone();
+    if let Some(version) = package.version.as_deref().filter(|v| !v.trim().is_empty()) {
+        if version != entry.version {
+            log::info!("extensões: {} instalada na versão {version}; o catálogo dizia {}", entry.id, entry.version);
+            entry.version = version.to_string();
+        }
+    }
+    entry
 }
 
 /// O pacote pronto para registrar. Uma extensão do Suwayomi fica com ele: aqui ela não tem arquivo.
 fn fetch_package(core: &Core, row: &CatalogRow, repository_id: &str, updating: bool) -> AppResult<Package> {
     check_allowed(row)?;
     if row.entry.runtime == suwayomi::RUNTIME {
-        let mut sources = suwayomi::install_extension(core, &row.repository_url, &row.fingerprint, &row.entry.id, &row.entry.artifact_url, updating)?;
+        let installed = suwayomi::install_extension(core, &row.repository_url, &row.fingerprint, &row.entry.id, &row.entry.artifact_url, updating)?;
+        let mut sources = installed.sources;
         sources.retain(|source| repository::is_valid_id(&source.id) && source_is_presentable(source));
-        return Ok(Package { file_name: String::new(), sha256: String::new(), sources });
+        return Ok(Package { file_name: String::new(), sha256: String::new(), sources, version: installed.version });
     }
     let (wasm, sources) = fetch_verified(core, row, repository_id)?;
     let file_name = store_package(core, &wasm, &row.entry.sha256)?;
-    Ok(Package { file_name, sha256: row.entry.sha256.clone(), sources })
+    Ok(Package { file_name, sha256: row.entry.sha256.clone(), sources, version: None })
 }
 
 fn write_sources(conn: &Connection, extension_id: &str, sources: &[SourceInfo]) -> AppResult<()> {
@@ -375,16 +404,18 @@ pub fn install(core: &Core, repository_id: &str, extension_id: &str) -> AppResul
             refused("extension_provenance", "Esta extensão já está instalada a partir de outro repositório. Remova-a antes de instalar deste.")
         });
     }
+    let row = refresh_for_bridge(core, row, repository_id)?;
     let package = fetch_package(core, &row, repository_id, false)?;
+    let entry = installed_entry(&row, &package);
     let outcome = (|| -> AppResult<()> {
         let mut conn = core.db();
         let tx = conn.transaction()?;
         let now = now_ms();
-        let json = serde_json::to_string(&row.entry).map_err(|e| refused("extension_data", e.to_string()))?;
+        let json = serde_json::to_string(&entry).map_err(|e| refused("extension_data", e.to_string()))?;
         tx.execute(
             "INSERT INTO installed_extensions (id, repository_id, repository_name, public_key, key_fingerprint, name, version, entry, file_name, sha256, installed_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
-            params![row.entry.id, repository_id, row.repository_name, row.public_key, row.fingerprint, row.entry.name, row.entry.version, json, package.file_name, package.sha256, now],
+            params![entry.id, repository_id, row.repository_name, row.public_key, row.fingerprint, entry.name, entry.version, json, package.file_name, package.sha256, now],
         )?;
         write_sources(&tx, &row.entry.id, &package.sources)?;
         tx.commit()?;
@@ -409,6 +440,7 @@ pub fn update(core: &Core, extension_id: &str) -> AppResult<InstalledExtension> 
         return Err(refused("extension_not_found", "Essa extensão não está mais instalada."));
     };
     let row = catalog_row(&core.db(), &repository_id, extension_id)?;
+    let row = refresh_for_bridge(core, row, &repository_id)?;
     if row.public_key != public_key {
         return Err(refused("extension_provenance", "O repositório trocou de chave desde a instalação. Remova a extensão e instale-a de novo para aceitar a nova procedência."));
     }
@@ -416,14 +448,15 @@ pub fn update(core: &Core, extension_id: &str) -> AppResult<InstalledExtension> 
         return Err(refused("extension_current", "Esta já é a versão mais recente."));
     }
     let package = fetch_package(core, &row, &repository_id, true)?;
-    let file_name = package.file_name;
+    let entry = installed_entry(&row, &package);
+    let file_name = package.file_name.clone();
     let outcome = (|| -> AppResult<()> {
         let mut conn = core.db();
         let tx = conn.transaction()?;
-        let json = serde_json::to_string(&row.entry).map_err(|e| refused("extension_data", e.to_string()))?;
+        let json = serde_json::to_string(&entry).map_err(|e| refused("extension_data", e.to_string()))?;
         tx.execute(
             "UPDATE installed_extensions SET name = ?2, version = ?3, entry = ?4, file_name = ?5, sha256 = ?6, load_error = NULL, updated_at = ?7 WHERE id = ?1",
-            params![extension_id, row.entry.name, row.entry.version, json, file_name, package.sha256, now_ms()],
+            params![extension_id, entry.name, entry.version, json, file_name, package.sha256, now_ms()],
         )?;
         write_sources(&tx, extension_id, &package.sources)?;
         tx.commit()?;

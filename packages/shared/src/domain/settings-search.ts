@@ -50,12 +50,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "capa-sozinha", place: "leitura", title: "Capa sozinha na página dupla", description: "Mostra a primeira página isolada para alinhar os pares.", keywords: ["capa", "pares", "impresso", "leitor"] },
   { id: "roda", place: "leitura", title: "Roda do mouse", description: "Vira a página ou só rola.", keywords: ["mouse", "scroll", "rolagem", "virar página", "leitor"] },
   { id: "fim", place: "leitura", title: "Ao avançar depois da última página", description: "Permanece no leitor ou volta à biblioteca.", keywords: ["fim", "final", "terminar", "última página", "leitor"] },
+  { id: "zonas", place: "leitura", title: "Clique nas laterais", description: "Clicar na esquerda ou na direita da página vira a página; no centro, mostra ou esconde os controles.", keywords: ["clique", "clicar", "zonas", "toque", "lateral", "lado", "virar página", "mouse", "duplo clique", "leitor"] },
   { id: "controles", place: "leitura", title: "Controles do leitor", description: "Ocultar sozinhos ou sempre visíveis.", keywords: ["barra", "botões", "esconder", "ocultar", "interface"] },
   { id: "atalhos", place: "leitura", title: "Atalhos de teclado", description: "Teclas usadas dentro do leitor.", keywords: ["teclado", "tecla", "atalho", "shortcut", "leitor"] },
 
   { id: "duplicados", place: "biblioteca", title: "Arquivos duplicados", description: "Ignorar ou importar mesmo assim.", keywords: ["duplicata", "repetido", "cópia", "importar", "importação"] },
   { id: "ordenacao", place: "biblioteca", title: "Ordenação padrão da biblioteca", description: "Título, data de adição, último acesso ou progresso.", keywords: ["ordem", "ordenar", "classificar", "crescente", "decrescente"] },
   { id: "verificar", place: "biblioteca", title: "Verificar arquivos", description: "Procura HQs cujos arquivos foram movidos ou excluídos.", keywords: ["ausente", "faltando", "movido", "excluído", "perdido"] },
+  { id: "pastas", place: "biblioteca", title: "Pastas monitoradas", description: "Arquivos novos nas pastas escolhidas entram sozinhos na biblioteca.", keywords: ["pasta", "monitorar", "observar", "automático", "importar", "importação", "onedrive", "rede", "disco externo", "movido", "renomeado"] },
   { id: "capas", place: "biblioteca", title: "Atualizar capas", description: "Recria todas as miniaturas a partir dos arquivos.", keywords: ["capas", "miniaturas", "recriar", "regenerar", "thumbnail"] },
 
   { id: "notif-capitulos", place: "notificacoes", title: "Capítulos novos", description: "Avisa quando uma obra acompanhada recebe capítulos.", keywords: ["notificação", "aviso", "capítulo", "lançamento", "acompanhar", "novidade"] },
@@ -63,7 +65,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "notif-downloads", place: "notificacoes", title: "Downloads concluídos", description: "Capítulos baixados para a biblioteca.", keywords: ["notificação", "aviso", "baixar", "download"] },
   { id: "notif-falhas", place: "notificacoes", title: "Falhas de download", description: "Capítulos que não puderam ser baixados.", keywords: ["notificação", "erro", "falha", "download"] },
   { id: "notif-sincronizacao", place: "notificacoes", title: "Problemas de sincronização", description: "Obras acompanhadas que não puderam ser verificadas.", keywords: ["notificação", "sincronizar", "fonte", "erro", "sistema"] },
-  { id: "notif-biblioteca", place: "notificacoes", title: "Avisos da biblioteca", description: "Importações com problemas e arquivos que sumiram.", keywords: ["notificação", "importação", "arquivo ausente", "biblioteca"] },
+  { id: "notif-extensoes", place: "notificacoes", title: "Versões novas das extensões", description: "Um aviso só para as extensões instaladas que podem ser atualizadas.", keywords: ["notificação", "extensão", "atualizar", "versão nova", "plugin", "fonte"] },
+  { id: "notif-biblioteca", place: "notificacoes", title: "Avisos da biblioteca", description: "HQs novas das pastas monitoradas, importações com problemas e arquivos que sumiram.", keywords: ["notificação", "importação", "arquivo ausente", "biblioteca"] },
   { id: "notif-nativas", place: "notificacoes", title: "Notificações do sistema operacional", description: "Avisos fora da janela do Prancha.", keywords: ["notificação nativa", "windows", "desktop", "área de trabalho", "pop-up", "silenciar", "não perturbe"] },
 
   { id: "sons", place: "sons", title: "Sons da interface", description: "Sons curtos ao adicionar, concluir e receber avisos.", keywords: ["som", "áudio", "efeito sonoro", "silenciar", "mudo", "barulho", "aviso sonoro"] },
@@ -72,7 +75,10 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "pasta", place: "armazenamento", title: "Pasta de dados do aplicativo", description: "Onde ficam o catálogo, as capas e o cache.", keywords: ["pasta", "diretório", "dados", "backup", "local"] },
   { id: "uso", place: "armazenamento", title: "Espaço usado", description: "Tamanho do catálogo, das miniaturas e do cache de páginas.", keywords: ["espaço", "disco", "tamanho", "uso"] },
   { id: "limpar-miniaturas", place: "armazenamento", title: "Limpar miniaturas em cache", description: "Remove as capas geradas; elas são recriadas.", keywords: ["cache", "limpar", "liberar espaço", "capas"] },
+  { id: "limpar-online", place: "armazenamento", title: "Limpar páginas lidas online", description: "Remove as páginas de capítulos lidos online guardadas no disco.", keywords: ["cache", "limpar", "liberar espaço", "online", "fontes", "capítulos"] },
   { id: "limpar-paginas", place: "armazenamento", title: "Limpar cache de páginas", description: "Remove as páginas extraídas de arquivos CBR e CB7.", keywords: ["cache", "limpar", "liberar espaço", "cbr", "cb7"] },
+  { id: "backup-exportar", place: "armazenamento", title: "Exportar ou restaurar backup", description: "Um arquivo com a biblioteca, o progresso e as coleções, para guardar ou levar a outro computador.", keywords: ["backup", "cópia de segurança", "exportar", "importar", "restaurar", "salvar", "migrar", "outro computador", "recuperar"] },
+  { id: "backup-automaticas", place: "armazenamento", title: "Cópias automáticas", description: "Cópias diárias e antes de atualizações, para voltar a um ponto anterior.", keywords: ["backup", "cópia", "automática", "restaurar", "voltar", "recuperar", "desfazer"] },
 
   { id: "versao", place: "atualizacoes", title: "Versão instalada", description: "A versão do Prancha neste computador.", keywords: ["versão", "número"] },
   { id: "procurar", place: "atualizacoes", title: "Procurar nova versão", description: "Verifica se há atualização e instala.", keywords: ["atualizar", "atualização", "update", "nova versão", "instalar"] },
@@ -89,6 +95,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "configuracao-inicial", place: "geral", title: "Configuração inicial", description: "Refaz o passo a passo de aparência, fonte, sons e leitura.", keywords: ["tutorial", "boas-vindas", "onboarding", "ajuda", "passo a passo", "guia", "introdução", "começar"] },
   { id: "sugerir", place: "geral", title: "Sugerir uma melhoria", description: "Escreva sua ideia e envie pelo GitHub.", keywords: ["sugestão", "ideia", "feedback", "pedido", "issue", "bug", "problema"] },
   { id: "visao-geral", place: "geral", title: "Visão geral do projeto", description: "Versões, downloads e verificações do Prancha no GitHub.", keywords: ["overview", "métricas", "estatísticas", "downloads", "releases", "ci", "github", "projeto"] },
+  { id: "diagnostico-relatorio", place: "geral", title: "Copiar relatório de diagnóstico", description: "Versão, contagens e as últimas linhas do registro, sem títulos nem caminhos. Nada é enviado.", keywords: ["log", "registro", "erro", "falha", "diagnóstico", "relatório", "suporte", "bug", "problema", "travou"] },
+  { id: "diagnostico-pasta", place: "geral", title: "Abrir pasta de registros", description: "Os arquivos de registro do Prancha, no seu computador.", keywords: ["log", "logs", "registro", "pasta", "erro", "falha", "diagnóstico", "suporte", "bug"] },
+  { id: "diagnostico-detalhado", place: "geral", title: "Registro detalhado", description: "Grava mais detalhes técnicos a partir da próxima abertura.", keywords: ["log", "debug", "verbose", "registro", "erro", "falha", "diagnóstico", "suporte", "bug"] },
   { id: "licencas", place: "geral", title: "Licenças de terceiros", description: "Componentes de código aberto usados pelo Prancha.", keywords: ["licença", "código aberto", "open source", "créditos"] },
   { id: "sobre", place: "geral", title: "Sobre o Prancha", description: "Versão, formatos aceitos e componentes.", keywords: ["sobre", "formatos", "versão", "informações"] },
 

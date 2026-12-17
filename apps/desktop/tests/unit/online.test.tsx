@@ -1,11 +1,11 @@
 // Telas de repositórios, extensões, Explorar, obra e downloads, com o backend simulado.
 // O caminho de verdade, com extensão real e servidor local, é coberto por tests/e2e/extensions.spec.ts.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { App } from "../../src/app/App";
-import { chapterFinished, chapterStream, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "@prancha/shared/domain/online";
+import { chapterFinished, chapterStream, missingBetween, missingChapters, missingLabel, extensionsNavLabel, updateAllSummary, groupByTitle, nextHistory, runLimited, sortedChapters, titleKey, type CatalogItem, type ChapterView, type DownloadView, type RecommendedList, type RepositoryInfo, type SeriesCard, type SourceSummary } from "@prancha/shared/domain/online";
 
 const MIHON_MESSAGE = "Este repositório distribui extensões para Mihon e não possui pacotes compatíveis com o Prancha.";
 const FINGERPRINT = "6660b9881c97baa88baa6554bd13968143242814febe85825bc8a69b736ff054";
@@ -99,7 +99,7 @@ function card(id: number, title: string, overrides: Partial<SeriesCard> = {}): S
 }
 
 function chapter(id: number, title: string, overrides: Partial<ChapterView> = {}): ChapterView {
-  return { id, remoteId: String(id), title, number: String(id), publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, ...overrides };
+  return { id, remoteId: String(id), title, number: String(id), publishedAt: null, order: id, state: "available", comicId: null, progress: null, download: null, readState: "unread", isNew: false, firstSeenAt: null, completedAt: null, group: null, hidden: false, ...overrides };
 }
 
 let handlers: Record<string, (args: Record<string, unknown>) => unknown>;
@@ -138,6 +138,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 async function open(section: string) {
@@ -155,6 +156,23 @@ describe("Plugins", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Instalar" }));
     expect(await screen.findByRole("button", { name: "Explorar" })).toBeTruthy();
     expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "plugins.online")?.args.value).toBe(true);
+  });
+
+  it("a passagem automática da verificação anti-robô vem ligada e pode ser desligada", async () => {
+    await open("Plugins");
+    const toggle = await screen.findByRole("switch", { name: /Passar sozinho pela verificação anti-robô/ });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.autoVerify")?.args.value).toBe(false));
+  });
+
+  it("o DNS dos sites das fontes começa no do sistema e pode passar a um provedor por HTTPS", async () => {
+    await open("Plugins");
+    const dns = await screen.findByRole("combobox", { name: "DNS dos sites das fontes" });
+    expect(dns).toHaveValue("system");
+    expect(within(dns).getAllByRole("option").map((o) => o.textContent)).toEqual(["DNS do sistema", "AdGuard (dns.adguard-dns.com)", "Cloudflare (1.1.1.1)", "Google (8.8.8.8)"]);
+    await userEvent.selectOptions(dns, "adguard");
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.dns")?.args.value).toBe("adguard"));
   });
 
   it("remover pergunta antes, tira do menu e para o que estava rodando", async () => {
@@ -414,6 +432,70 @@ describe("Extensões", () => {
     await waitFor(() => expect(calls.find((c) => c.cmd === "extension_update")?.args).toEqual({ id: "ext" }));
   });
 
+  describe("versões novas das extensões", () => {
+    const pendingUpdate = (id: string, name: string, newPermissions: string[] = []) => ({ id, name, version: "1.0.0", availableVersion: "1.1.0", newPermissions });
+    const installed = (id: string, name: string) => ({
+      id,
+      name,
+      version: "1.0.0",
+      description: null,
+      authors: [],
+      icon: null,
+      enabled: true,
+      repositoryId: "repo",
+      repositoryName: "Repositório de teste",
+      fingerprint: FINGERPRINT,
+      capabilities: { network: false, storage: false, authentication: false, allowedHosts: [] },
+      sources: [],
+      loadError: null,
+      availableVersion: "1.1.0",
+      installedAt: 1,
+      updatedAt: 1,
+    });
+
+    it("o contador da navegação diz quantas e some sem nenhuma", async () => {
+      expect(extensionsNavLabel(0)).toBe("Extensões");
+      expect(extensionsNavLabel(1)).toBe("Extensões, 1 atualização disponível");
+      expect(extensionsNavLabel(3)).toBe("Extensões, 3 atualizações disponíveis");
+      handlers.extension_updates = () => [pendingUpdate("a", "Alfa"), pendingUpdate("b", "Beta")];
+      render(<App />);
+      const item = await screen.findByRole("button", { name: "Extensões, 2 atualizações disponíveis" });
+      expect(within(item).getByTestId("extensions-badge")).toHaveTextContent("2");
+    });
+
+    it("Atualizar todas conta o que atualizou e deixa para revisão o que pede permissões novas", async () => {
+      handlers.extensions_list = () => [installed("a", "Alfa"), installed("b", "Beta")];
+      handlers.extension_updates = () => [pendingUpdate("a", "Alfa"), pendingUpdate("b", "Beta", ["novo.test"])];
+      handlers.extensions_update_all = () => ({ updated: [{ id: "a", name: "Alfa", version: "1.1.0" }], failed: [], needsReview: [pendingUpdate("b", "Beta", ["novo.test"])] });
+      await open("Extensões, 2 atualizações disponíveis");
+      expect(await screen.findByText("2 extensões têm versão nova.")).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Atualizar todas" }));
+      expect(await screen.findByText("Alfa foi atualizada")).toBeTruthy();
+      expect(await screen.findByText(/Beta pede permissões novas/)).toBeTruthy();
+      expect(calls.filter((c) => c.cmd === "extensions_update_all")).toHaveLength(1);
+      expect(calls.some((c) => c.cmd === "extension_update")).toBe(false);
+    });
+
+    it("o resumo de Atualizar todas separa sucesso, falha e revisão", () => {
+      const none = { updated: [], failed: [], needsReview: [] };
+      expect(updateAllSummary(none)).toEqual({ success: null, failure: null, review: null });
+      const many = updateAllSummary({
+        updated: [
+          { id: "a", name: "Alfa", version: "2" },
+          { id: "b", name: "Beta", version: "2" },
+        ],
+        failed: [
+          { id: "c", name: "Gama", message: "A assinatura do pacote não confere." },
+          { id: "d", name: "Delta", message: "x" },
+        ],
+        needsReview: [],
+      });
+      expect(many.success).toBe("2 extensões atualizadas");
+      expect(many.failure).toBe("2 extensões não puderam ser atualizadas: Gama, Delta. As versões atuais continuam funcionando.");
+      expect(updateAllSummary({ ...none, failed: [{ id: "c", name: "Gama", message: "A assinatura do pacote não confere." }] }).failure).toBe("Gama: A assinatura do pacote não confere.");
+    });
+  });
+
   it("o catálogo carrega aos poucos", async () => {
     handlers.repositories_list = () => [repository()];
     handlers.extension_catalog = (args) => {
@@ -623,6 +705,7 @@ describe("Obra e capítulos", () => {
     collections: [],
     sourceError: null,
     sourceProtected: false,
+    groups: [],
     ...overrides,
   });
 
@@ -652,6 +735,79 @@ describe("Obra e capítulos", () => {
     expect(screen.queryByText("Gêneros")).toBeNull();
   });
 
+  it("grupos de tradução: mostra o grupo, esconde o escolhido e aponta capítulos faltando", async () => {
+    const chapters = [
+      chapter(1, "Início", { number: "1", group: "Alfa" }),
+      chapter(2, "Início", { number: "1", group: "Beta" }),
+      chapter(3, "Meio", { number: "2", group: "Alfa" }),
+      chapter(4, "Depois", { number: "5", group: "Alfa" }),
+    ];
+    const groups = [
+      { name: "Alfa", chapters: 3, hidden: false },
+      { name: "Beta", chapters: 1, hidden: false },
+    ];
+    handlers.series_stored = () => view(chapters, { groups });
+    handlers.series_open = () => view(chapters, { groups });
+    handlers.series_set_hidden_groups = (args) =>
+      view(
+        chapters.map((c) => ({ ...c, hidden: (args.hidden as string[]).includes(c.group ?? "") })),
+        { groups: groups.map((g) => ({ ...g, hidden: (args.hidden as string[]).includes(g.name) })) },
+      );
+    await openSeries();
+    expect(await screen.findAllByTestId("chapter")).toHaveLength(4);
+    expect(screen.getByTestId("missing-chapters").textContent).toBe("Faltam 2 capítulos (3–4)");
+    const filter = screen.getByRole("group", { name: "Grupos de tradução" });
+    const beta = within(filter).getByRole("button", { name: /Beta/ });
+    expect(beta.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByTestId("chapter").filter((row) => row.textContent?.includes("Beta"))).toHaveLength(1);
+
+    await userEvent.click(beta);
+    await waitFor(() => expect(screen.getAllByTestId("chapter")).toHaveLength(3));
+    expect(calls.find((c) => c.cmd === "series_set_hidden_groups")?.args).toEqual({ id: 1, hidden: ["Beta"] });
+    expect(within(filter).getByRole("button", { name: /Beta/ }).getAttribute("aria-pressed")).toBe("false");
+    // O último grupo à vista não pode ser escondido.
+    expect(within(filter).getByRole("button", { name: /Alfa/ })).toBeDisabled();
+  });
+
+  it("obra parecida: avisa sem bloquear, abre a outra e some ao dispensar", async () => {
+    const chapters = [chapter(1, "Um")];
+    handlers.series_stored = () => view(chapters);
+    handlers.series_open = () => view(chapters);
+    handlers.series_similar = () => ({
+      inLibrary: false,
+      items: [
+        { kind: "series", id: 7, title: "Obra", sourceName: "Fonte B", chaptersRead: 3, chapterCount: 10, byMal: false },
+        { kind: "comics", series: "Obra", count: 2, firstId: 42 },
+      ],
+    });
+    handlers.comic_details = () => null;
+    await openSeries();
+    const notice = await screen.findByTestId("similar-notice");
+    expect(notice.textContent).toContain("Você já tem esta obra na biblioteca");
+    expect(within(notice).getByRole("button", { name: "Obra em Fonte B, 3 de 10 capítulos lidos" })).toBeTruthy();
+    expect(within(notice).getByRole("button", { name: "Obra, 2 arquivos locais" })).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "series_similar")?.args).toEqual({ id: 1 });
+    // O aviso não tira nada do lugar: favoritar e ler continuam ali.
+    expect(screen.getByTestId("series-favorite")).toBeTruthy();
+    expect(screen.getAllByTestId("chapter")).toHaveLength(1);
+
+    await userEvent.click(within(notice).getByRole("button", { name: "Dispensar aviso" }));
+    expect(screen.queryByTestId("similar-notice")).toBeNull();
+  });
+
+  it("obra parecida: abrir a da outra fonte navega até ela", async () => {
+    handlers.series_stored = (args) => (args.id === 7 ? { ...view([chapter(5, "Cinco")]), ...card(7, "Obra (outra)") } : view([chapter(1, "Um")]));
+    handlers.series_open = handlers.series_stored;
+    handlers.series_similar = (args) => (args.id === 1 ? { inLibrary: true, items: [{ kind: "series", id: 7, title: "Obra", sourceName: null, chaptersRead: 0, chapterCount: 0, byMal: true }] } : { inLibrary: true, items: [] });
+    await openSeries();
+    const notice = await screen.findByTestId("similar-notice");
+    expect(notice.textContent).toContain("também está na biblioteca");
+    expect(notice.textContent).toContain("mesma obra no MyAnimeList");
+    await userEvent.click(within(notice).getByRole("button", { name: "Obra em fonte não instalada" }));
+    expect(await screen.findByRole("heading", { name: "Obra (outra)" })).toBeTruthy();
+    expect(screen.queryByTestId("similar-notice")).toBeNull();
+  });
+
   it("com a fonte fora do ar, mostra o último conhecido e deixa ler o que é local", async () => {
     const chapters = [chapter(1, "Local", { state: "offline", comicId: 9 })];
     handlers.series_stored = () => view(chapters);
@@ -677,6 +833,32 @@ describe("Obra e capítulos", () => {
     await waitFor(() => expect(calls.find((c) => c.cmd === "chapter_open")?.args.id).toBe(2));
     expect(calls.some((c) => c.cmd === "downloads_enqueue")).toBe(false);
     expect(await screen.findByText("Fora do ar.")).toBeTruthy();
+  });
+
+  it("o leitor avisa a página na tela, para ela passar na frente na fila da fonte", async () => {
+    const chapters = [chapter(1, "Um", { order: 0 })];
+    handlers.series_stored = () => view(chapters);
+    handlers.series_open = () => view(chapters);
+    handlers.chapter_open = () => ({ id: 1, seriesId: 1, seriesTitle: "Obra", title: "Um", pageCount: 12, start: { pageIndex: 3, pageCount: 12, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, comicId: null, genres: [], readerMode: "single", readerDirection: "ltr" });
+    const preloaded: string[] = [];
+    class FakeImage {
+      decoding = "auto";
+      fetchPriority = "auto";
+      onload: (() => void) | null = null;
+      set src(url: string) {
+        if (url) preloaded.push(url);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    await openSeries();
+    await userEvent.click(await screen.findByRole("button", { name: "Ler" }));
+    await screen.findByRole("img", { name: "Página 4" });
+    // Num capítulo online, quatro páginas à frente e uma atrás.
+    await waitFor(() => expect(preloaded.map((url) => url.split("/online-page/1/")[1])).toEqual(["4", "5", "6", "7", "2"]));
+    const focus = () => calls.filter((c) => c.cmd === "chapter_focus").map((c) => c.args);
+    await waitFor(() => expect(focus().at(-1)).toEqual({ id: 1, index: 3 }));
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(focus().at(-1)).toEqual({ id: 1, index: 4 }));
   });
 
   it("baixa um capítulo, só os selecionados ou todos", async () => {
@@ -761,6 +943,8 @@ describe("Downloads", () => {
     expect(rows[0]!.textContent).toContain("2 de 5 páginas");
     expect(within(rows[0]!).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     expect(rows[2]!.textContent).toContain("o servidor respondeu 500");
+    expect(rows[2]!.textContent).toContain("2 de 5 páginas já salvas");
+    expect(rows[0]!.textContent).not.toContain("já salvas");
     expect(within(rows[3]!).getByRole("button", { name: "Ler" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Pausar Capítulo 1" }));
@@ -804,12 +988,29 @@ describe("regras puras", () => {
   });
 
   it("capítulos em sequência começam onde o anterior termina", () => {
-    const session = (id: number, pageCount: number, comicId: number | null = null) => ({ id, seriesId: 1, seriesTitle: "Obra", title: `Cap ${id}`, pageCount, start: { pageIndex: 0, pageCount, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, comicId, genres: [], readerMode: null });
+    const session = (id: number, pageCount: number, comicId: number | null = null) => ({ id, seriesId: 1, seriesTitle: "Obra", title: `Cap ${id}`, pageCount, start: { pageIndex: 0, pageCount, scrollRatio: 0, updatedAt: 0 }, previousId: null, nextId: null, number: String(id), nextNumber: null, comicId, genres: [], readerMode: null, readerDirection: null });
     expect(chapterStream([session(7, 6), session(8, 5, 3), session(9, 2)])).toEqual([
-      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null },
-      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3 },
-      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null },
+      { id: 7, title: "Cap 7", first: 0, count: 6, guidedComicId: null, gap: null, bookmark: { kind: "chapter", id: 7 } },
+      { id: 8, title: "Cap 8", first: 6, count: 5, guidedComicId: 3, gap: null, bookmark: { kind: "chapter", id: 8 } },
+      { id: 9, title: "Cap 9", first: 11, count: 2, guidedComicId: null, gap: null, bookmark: { kind: "chapter", id: 9 } },
     ]);
+    // Do 9 para o 12, faltam o 10 e o 11; o 12.5 não abre buraco.
+    const [, twelve, half] = chapterStream([session(9, 2), { ...session(12, 3), number: "12" }, { ...session(13, 1), number: "12.5" }]);
+    expect(twelve!.gap).toBe("Faltam 2 capítulos (10–11)");
+    expect(half!.gap).toBeNull();
+  });
+
+  it("capítulos faltando contam pela parte inteira e ignoram o que não é número", () => {
+    expect(missingChapters(["1", "2", "5", "5.5", "Extra", null, "7"])).toEqual({ count: 3, ranges: [{ from: 3, to: 4 }, { from: 6, to: 6 }] });
+    expect(missingChapters(["16", "16.5", "17"]).count).toBe(0);
+    expect(missingChapters(["5", "6"]).count).toBe(0);
+    expect(missingChapters(["1", "500"]).count).toBe(0);
+    expect(missingChapters([]).count).toBe(0);
+    expect(missingLabel(missingChapters(["1", "3"]))).toBe("Falta 1 capítulo (2)");
+    expect(missingLabel(missingChapters(["1", "4", "6"]))).toBe("Faltam 3 capítulos (2–3, 5)");
+    expect(missingBetween("4", "4.5")).toBeNull();
+    expect(missingBetween("Extra", "9")).toBeNull();
+    expect(missingBetween("3", "6")).toEqual({ from: 4, to: 5 });
   });
 
   it("um capítulo só termina quando está marcado como lido, não pela página guardada", () => {

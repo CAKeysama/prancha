@@ -10,18 +10,29 @@ export const isSeries = (item: LibraryItem): item is LibrarySeries => "chapterCo
 export const itemKey = (item: LibraryItem) => `${isSeries(item) ? "series" : "comic"}-${item.id}`;
 export const foldText = (text: string) => text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
 
-/** Os mesmos filtros das HQs. Uma obra não é um arquivo: filtrar por tipo de arquivo deixa só os quadrinhos. */
+/**
+ * Os mesmos filtros das HQs. Uma obra não é um arquivo: filtrar por tipo de arquivo deixa só os quadrinhos,
+ * e excluir um tipo não a esconde. Das pesquisas por campo, só `serie:` vale para ela (pelo título);
+ * autor, editora e tag ela não tem, então incluir esconde e excluir deixa passar, como nas HQs sem o campo.
+ */
 export function seriesMatches(series: LibrarySeries, query: LibraryQuery): boolean {
   if (query.formats?.length) return false;
   if (query.favoritesOnly && !series.favorite) return false;
+  if (query.excludeFavorites && series.favorite) return false;
   if (query.openedOnly && series.lastOpenedAt === null) return false;
   if (query.statuses?.length && !query.statuses.includes(series.readStatus)) return false;
+  if (query.excludeStatuses?.includes(series.readStatus)) return false;
   if (query.collectionId !== undefined && !series.collections.includes(query.collectionId)) return false;
   const haystack = foldText(`${series.title} ${series.sourceName ?? ""}`);
-  return foldText(query.text ?? "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => haystack.includes(word));
+  const has = (term: string) => haystack.includes(foldText(term).trim());
+  const words = [...foldText(query.text ?? "").split(/\s+/), ...(query.words ?? [])].filter((w) => w.trim());
+  if (!words.every(has)) return false;
+  if ((query.excludedWords ?? []).some((w) => w.trim() && has(w))) return false;
+  return (query.fields ?? []).every((term) => {
+    if (!term.value.trim()) return true;
+    const found = term.field === "series" && foldText(series.title).includes(foldText(term.value).trim());
+    return term.exclude ? !found : found;
+  });
 }
 
 /** Quantos itens, com o nome do que há na lista: HQs, obras ou, misturados, itens. */

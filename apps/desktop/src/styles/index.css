@@ -237,6 +237,11 @@
     opacity: 1;
   }
 }
+/* Ajustes de imagem do leitor (M11): só as páginas usam a variável, que o leitor define. */
+.p-page {
+  filter: var(--page-filter, none);
+}
+
 .p-skeleton {
   animation: p-pulse 1.6s ease-in-out infinite;
 }

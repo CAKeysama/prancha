@@ -40,6 +40,8 @@ import { clearLibraryFilters } from "../../src/features/library/LibraryScreen";
 import { clearNotificationsScreen } from "../../src/features/notifications/NotificationsScreen";
 import { resetTelemetryClient } from "@prancha/shared/services/telemetry";
 import { resetSound } from "@prancha/shared/services/sound";
+import { resetDiagnosticsClient } from "@prancha/shared/services/diagnostics";
+import { resetBackupClient } from "../../src/features/backup/Backup";
 // Os caches do app vivem enquanto ele está aberto. Cada caso começa do zero.
 afterEach(() => {
   cleanup();
@@ -51,4 +53,6 @@ afterEach(() => {
   clearNotificationsScreen();
   resetTelemetryClient();
   resetSound();
+  resetDiagnosticsClient();
+  resetBackupClient();
 });

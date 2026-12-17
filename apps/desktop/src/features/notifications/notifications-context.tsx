@@ -192,6 +192,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         case "library":
           navigate({ name: "library" });
           return;
+        case "extensions":
+          navigate({ name: "extensions" });
+          return;
         case "retrySync":
           // Repete a mesma verificação de Explorar. O resultado chega pelas notificações de sempre.
           toast.info("Verificando as obras acompanhadas", "O resultado chega nas notificações.");

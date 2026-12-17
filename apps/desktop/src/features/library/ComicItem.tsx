@@ -13,6 +13,7 @@ import { FORMAT_LABELS, type ComicSummary, type ReadStatus } from "@prancha/shar
 import { OnlineCover } from "../online/parts";
 import { useComicActions } from "./comic-actions";
 import { useCompact } from "../../app/platform";
+import { SelectBox, useItemSelection, type ItemSelect } from "./selection";
 
 interface StatusProps {
   status: ReadStatus;
@@ -51,9 +52,9 @@ function StatusLine({ status, label, ratio, title, compact, onResume }: StatusPr
   );
 }
 
-function Flags({ missing, favorite, newCount = 0 }: { missing: boolean; favorite: boolean; newCount?: number }) {
+function Flags({ missing, favorite, newCount = 0, shifted }: { missing: boolean; favorite: boolean; newCount?: number; shifted?: boolean }) {
   return (
-    <div className="pointer-events-none absolute top-1.5 right-1.5 left-1.5 flex items-start justify-between gap-1">
+    <div className={cn("pointer-events-none absolute top-1.5 right-1.5 flex items-start justify-between gap-1", shifted ? "left-9" : "left-1.5")}>
       {missing ? (
         <span className="inline-flex items-center gap-1 rounded bg-danger-emphasis px-1.5 py-0.5 text-[11px] font-semibold text-on-emphasis">
           <FileWarning size={12} aria-hidden /> Arquivo ausente
@@ -111,42 +112,59 @@ interface ItemFrame {
   newCount?: number;
   /** Clicar em onde parou abre o capítulo no ponto salvo. */
   onResume?: () => void;
+  /** Seleção múltipla, nas listas da biblioteca. */
+  select?: ItemSelect | null;
 }
 
-function CardFrame({ title, sub, ids, cover, status, favorite, missing, onOpen, onRead, menu, width, highlight, newCount, onResume, tapReads }: ItemFrame & { width: number; missing?: boolean; highlight?: boolean; tapReads?: boolean }) {
+/** Ctrl+clique e Shift+clique selecionam; o clique simples abre, como sempre. */
+const opening = (select: ItemSelect | null | undefined, onOpen: () => void) => (e: React.MouseEvent) => {
+  if (select && (e.ctrlKey || e.metaKey || e.shiftKey) && select.pointer(e)) {
+    e.preventDefault();
+    return;
+  }
+  onOpen();
+};
+
+function CardFrame({ title, sub, ids, cover, status, favorite, missing, onOpen, onRead, menu, width, highlight, newCount, onResume, tapReads, select }: ItemFrame & { width: number; missing?: boolean; highlight?: boolean; tapReads?: boolean }) {
   const titleId = useId();
   const coverHeight = width * 1.5;
+  const selected = select?.selected ?? false;
   // No celular (design aprovado): tocar na HQ abre a leitura e o toque longo abre as ações numa folha. Não há
   // passar o mouse para mostrar o botão Ler, e o botão de ações não cabe ao lado do título num cartão estreito.
+  // Onde há seleção, o toque longo seleciona, como no Mihon, e com algo selecionado o toque marca ou desmarca.
   const phone = useCompact();
   const menuButton = useRef<HTMLButtonElement | null>(null);
   const read = phone && tapReads && onRead;
+  const selecting = phone && select?.active;
   return (
     <article
       aria-labelledby={titleId}
       className="group relative"
       style={{ width }}
+      data-selected={selected || undefined}
       {...ids}
       onContextMenu={
         phone
           ? (e) => {
               e.preventDefault();
-              menuButton.current?.click();
+              if (select) select.toggle(false);
+              else menuButton.current?.click();
             }
           : undefined
       }
     >
       <button
         type="button"
-        onClick={read || onOpen}
-        className={cn("block w-full rounded-md text-left", highlight && "ring-2 ring-accent ring-offset-2 ring-offset-bg")}
-        aria-label={read ? `${readActionLabel(status)}: ${title}` : `Ver detalhes de ${title}`}
+        onClick={selecting ? () => select.toggle(false) : read || opening(select, onOpen)}
+        className={cn("block w-full rounded-md text-left", (highlight || selected) && "ring-2 ring-accent ring-offset-2 ring-offset-bg")}
+        aria-label={selecting ? `Selecionar ${title}` : read ? `${readActionLabel(status)}: ${title}` : `Ver detalhes de ${title}`}
       >
         <div className="relative">
           {cover}
-          <Flags missing={missing ?? false} favorite={favorite} newCount={newCount} />
+          <Flags missing={missing ?? false} favorite={favorite} newCount={newCount} shifted={Boolean(select && (select.active || selected))} />
         </div>
       </button>
+      {select && (!phone || select.active) && <SelectBox select={select} title={title} className="absolute top-1.5 left-1.5" />}
       {onRead && !phone && (
         <div className="absolute inset-x-0 flex justify-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100" style={{ top: coverHeight - 40 }}>
           <Button size="sm" variant="primary" icon={BookOpen} onClick={onRead} aria-label={`${readActionLabel(status)}: ${title}`}>
@@ -172,10 +190,12 @@ function CardFrame({ title, sub, ids, cover, status, favorite, missing, onOpen, 
   );
 }
 
-function RowFrame({ title, sub, ids, cover, status, favorite, onOpen, onRead, menu, note, kind, addedAt, newCount = 0 }: ItemFrame & { note?: ReactNode; kind: string; addedAt: number }) {
+function RowFrame({ title, sub, ids, cover, status, favorite, onOpen, onRead, menu, note, kind, addedAt, newCount = 0, select }: ItemFrame & { note?: ReactNode; kind: string; addedAt: number }) {
+  const selected = select?.selected ?? false;
   return (
-    <div className="group flex h-[88px] items-center gap-3 border-b border-border px-3" {...ids}>
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 text-left" aria-label={`Ver detalhes de ${title}`}>
+    <div className={cn("group flex h-[88px] items-center gap-3 border-b border-border px-3", selected && "bg-accent-subtle")} data-selected={selected || undefined} {...ids}>
+      {select && <SelectBox select={select} title={title} />}
+      <button type="button" onClick={opening(select, onOpen)} className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 text-left" aria-label={`Ver detalhes de ${title}`}>
         <div className="w-12 shrink-0">{cover}</div>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate font-semibold">
@@ -226,8 +246,10 @@ interface CardProps {
 /** Cartão da grade. Áreas distintas: abrir detalhes, ler e menu de ações. */
 export const ComicCard = memo(function ComicCard({ comic, width, collectionId, highlight }: CardProps) {
   const actions = useComicActions();
+  const select = useItemSelection(`comic-${comic.id}`);
   return (
     <CardFrame
+      select={select}
       title={comic.title}
       sub={subtitle(comic)}
       ids={{ "data-comic-id": comic.id }}
@@ -252,8 +274,10 @@ export function cardHeight(width: number): number {
 
 export const ComicRow = memo(function ComicRow({ comic, collectionId }: { comic: ComicSummary; collectionId?: number }) {
   const actions = useComicActions();
+  const select = useItemSelection(`comic-${comic.id}`);
   return (
     <RowFrame
+      select={select}
       title={comic.title}
       sub={subtitle(comic) ?? comic.fileName}
       ids={{ "data-comic-id": comic.id }}
@@ -278,8 +302,10 @@ export const ComicRow = memo(function ComicRow({ comic, collectionId }: { comic:
 
 export const SeriesItemCard = memo(function SeriesItemCard({ series, width, collectionId }: { series: LibrarySeries; width: number; collectionId?: number }) {
   const actions = useComicActions();
+  const select = useItemSelection(`series-${series.id}`);
   return (
     <CardFrame
+      select={select}
       title={series.title}
       sub={series.sourceName}
       ids={{ "data-series-id": series.id }}
@@ -298,8 +324,10 @@ export const SeriesItemCard = memo(function SeriesItemCard({ series, width, coll
 
 export const SeriesItemRow = memo(function SeriesItemRow({ series, collectionId }: { series: LibrarySeries; collectionId?: number }) {
   const actions = useComicActions();
+  const select = useItemSelection(`series-${series.id}`);
   return (
     <RowFrame
+      select={select}
       title={series.title}
       sub={series.sourceName}
       ids={{ "data-series-id": series.id }}

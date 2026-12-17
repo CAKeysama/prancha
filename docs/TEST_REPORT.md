@@ -295,7 +295,7 @@ Em uma execução do E2E, o leitor avançou páginas sozinho após as teclas (p�
 - **Caminho de dados com acentos:** o servidor Java não foi testado com uma pasta de dados fora de ASCII.
 - **Compilação de extensão:** não pode ser cancelada. É curta (37 ms no build de release, para 24 KB) e o pacote tem tamanho limitado, mas conta como espera fora do limite de tempo da chamada.
 - **Permissões novas em uma atualização:** a comparação é feita na tela, antes de confirmar, e o backend não a repete.
-- **Download com falha:** uma nova tentativa recomeça do zero. Só a pausa e o reinício aproveitam as páginas já baixadas.
+- **Download com falha:** as páginas salvas ficam e "Tentar de novo" continua da primeira que faltou. As novas tentativas automáticas foram provadas contra servidores locais (falha passageira, falha que segue, 429 com `Retry-After`, queda de conexão no E2E); o espaço em disco insuficiente só foi simulado.
 - **Reaproveitamento de conexões:** vem do cliente único, sem teste próprio.
 - **Telas online em temas e janela pequena:** conferidas no E2E, porque o ambiente do Vitest não calcula layout.
 - **Capturas versionadas:** `artifacts/screenshots` ainda mostra a barra lateral antiga, sem as novas seções.

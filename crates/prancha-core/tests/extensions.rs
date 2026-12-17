@@ -19,7 +19,7 @@ use http::{Reply, serve};
 use prancha_core::core::Core;
 use prancha_core::error::AppError;
 use prancha_core::extensions::reading::{self, ReadState};
-use prancha_core::extensions::{downloads, install, sources, suwayomi};
+use prancha_core::extensions::{downloads, install, sources, suwayomi, updates};
 use prancha_core::library;
 use prancha_core::notifications;
 use prancha_core::extensions::net::{Access, Limits, Net, NetError, Request};
@@ -670,16 +670,21 @@ fn mihon_extension(id: &str, warning: &str) -> Value {
     })
 }
 
+/// Publica a loja com esta chave nos três arquivos que o Keiyoushi mantinha até 16/12/2026: o `repo.json` legado (que aponta,
+/// em `index_v2`, para o `index.pb` da mesma pasta), o `index.pb` e o `index.json`. Aqui o `index.pb` é o JSON da loja em gzip,
+/// que o Mihon também aceita: ele decide o formato pelo primeiro byte depois de descomprimir.
 fn put_mihon_key(repo: &TestRepo, fingerprint: &str) {
-    repo.put("/repo.json", json!({ "index_v2": "https://exemplo.com/index.pb", "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": fingerprint } }).to_string());
+    repo.put("/repo.json", json!({ "index_v2": repo.server.url("/index.pb"), "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": fingerprint } }).to_string());
+    let extensions = [mihon_extension("segura", "CONTENT_WARNING_SAFE"), mihon_extension("mista", "CONTENT_WARNING_MIXED"), mihon_extension("adulta", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
+    let store = json!({ "name": "Keiyoushi", "signingKey": fingerprint, "contact": { "website": "https://keiyoushi.github.io" }, "extensionList": { "extensions": extensions } }).to_string();
+    repo.put("/index.pb", mihon_store::gzip(store.as_bytes()));
+    repo.put("/index.json", store);
 }
 
-/// No formato do Keiyoushi: `repo.json` e `index.json`, com uma extensão de cada classificação.
+/// No formato do Keiyoushi: a loja e o `repo.json` legado, com uma extensão de cada classificação.
 fn mihon_repo() -> TestRepo {
     let repo = TestRepo::new("mihon", 1);
     put_mihon_key(&repo, MIHON_KEY);
-    let extensions = [mihon_extension("segura", "CONTENT_WARNING_SAFE"), mihon_extension("mista", "CONTENT_WARNING_MIXED"), mihon_extension("adulta", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
-    repo.put("/index.json", json!({ "name": "Keiyoushi", "signingKey": MIHON_KEY, "extensionList": { "extensions": extensions } }).to_string());
     repo
 }
 
@@ -692,10 +697,10 @@ fn a_mihon_repository_lists_every_valid_extension() {
     assert_eq!((preview.name.as_str(), preview.fingerprint.as_str(), preview.extension_count), ("Keiyoushi", MIHON_KEY, 3));
     assert_eq!(preview.website.as_deref(), Some("https://keiyoushi.github.io"));
 
-    // Os endereços que aparecem por aí levam ao mesmo repositório.
+    // Os endereços que aparecem por aí levam à mesma loja, o `index.pb` (o `repo.json` legado aponta para ela).
     for path in ["/repo.json", "/index.pb", "/index.min.json", "/"] {
         let same = repository::preview(&core, &repo.server.url(path)).unwrap();
-        assert_eq!((same.url.as_str(), same.id.as_str()), (repo.server.url("/repo.json").as_str(), preview.id.as_str()), "{path}");
+        assert_eq!((same.url.as_str(), same.id.as_str()), (repo.server.url("/index.pb").as_str(), preview.id.as_str()), "{path}");
     }
 
     let added = repository::add(&core, &preview.url, MIHON_KEY).unwrap();
@@ -769,7 +774,8 @@ fn starting_the_component_does_not_depend_on_earlier_network_use() {
 #[test]
 fn mihon_repositories_get_the_exact_message() {
     let (_dir, core) = core();
-    let mihon_repo = json!({ "index_v2": "https://exemplo.com/index.pb", "meta": { "name": "Exemplo", "website": "https://exemplo.com", "signingKeyFingerprint": "abc" } });
+    // `repo.json` antigo, sem loja v2 (`index_v2`) e sem chave válida.
+    let mihon_repo = json!({ "meta": { "name": "Exemplo", "website": "https://exemplo.com", "signingKeyFingerprint": "abc" } });
     let mihon_index = json!([{ "name": "X", "pkg": "eu.kanade.tachiyomi.extension.all.x", "apk": "x.apk", "lang": "all", "code": 1, "version": "1.4.1", "nsfw": 0, "sources": [] }]);
 
     // Quem não tem o formato do Keiyoushi, com chave e `index.json`, continua sem suporte.
@@ -791,6 +797,14 @@ fn mihon_repositories_get_the_exact_message() {
     only_index.put("/outro.json", mihon_index.to_string());
     check(&only_index.server.url("/outro.json"));
     check(&only_index.server.base);
+
+    // Uma loja v2 sem chave válida também não serve.
+    let bad_store = TestRepo::new("mihon", 1);
+    bad_store.put("/index.pb", json!({ "name": "Exemplo", "signingKey": "abc", "extensionList": { "extensions": [] } }).to_string());
+    bad_store.put("/repo.json", json!({ "index_v2": bad_store.server.url("/index.pb"), "meta": { "name": "Exemplo", "signingKeyFingerprint": "abc" } }).to_string());
+    check(&bad_store.server.url("/index.pb"));
+    check(&bad_store.server.url("/repo.json"));
+    check(&bad_store.server.base);
 }
 
 #[test]
@@ -1200,6 +1214,110 @@ fn a_failed_update_keeps_the_working_version() {
     assert_eq!(core.engine().unwrap().search(&runnable, None, "livre", "oi", 1, &[]).unwrap().results[0].title, "oi 1");
 }
 
+const EXT2: &str = "com.exemplo.ext2";
+
+/// Duas extensões instaladas na 1.0.0, do mesmo repositório.
+fn two_installed(core: &Core) -> TestRepo {
+    let repo = TestRepo::new("com.exemplo.repo", 1);
+    let mut second = repo.entry(EXT2, "1.0.0", &wasm::component(FIXTURE));
+    second["sources"] = fixture_sources();
+    repo.publish(&[fixture_entry(&repo, "1.0.0"), second]);
+    repository::add(core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
+    install::install(core, &repo.id, EXT).unwrap();
+    install::install(core, &repo.id, EXT2).unwrap();
+    repo
+}
+
+/// Uma versão nova das duas, com outro SHA-256 e as mesmas fontes; `change` mexe na segunda.
+fn publish_newer(repo: &TestRepo, core: &Core, change: impl Fn(&mut Value)) {
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'a', b'b', b'c']);
+    let mut first = repo.entry(EXT, "1.1.0", &wasm);
+    first["sources"] = fixture_sources();
+    let mut second = repo.entry(EXT2, "1.1.0", &wasm);
+    second["sources"] = fixture_sources();
+    change(&mut second);
+    repo.publish(&[first, second]);
+    repository::sync(core, &repo.id).unwrap();
+}
+
+fn extension_notices(core: &Core) -> Vec<notifications::NotificationView> {
+    notifications::list(&core.db(), &Default::default()).unwrap().items.into_iter().filter(|n| n.kind == "extension_updates").collect()
+}
+
+#[test]
+fn new_extension_versions_become_one_notice_announced_once() {
+    let (_dir, core) = core();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    let repo = two_installed(&core);
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty(), "nada para avisar");
+
+    publish_newer(&repo, &core, |_| {});
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| (p.id.as_str(), p.available_version.as_str())).collect::<Vec<_>>(), [(EXT, "1.1.0"), (EXT2, "1.1.0")]);
+    updates::notify(&core);
+    updates::notify(&core);
+    let notices = extension_notices(&core);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!((notices[0].count, notices[0].title.as_str()), (2, "2 extensões com versão nova"));
+    assert_eq!(notices[0].body, format!("Extensão {EXT} 1.1.0, Extensão {EXT2} 1.1.0. Atualize em Extensões."));
+    assert_eq!(notices[0].actions, [notifications::Action::OpenExtensions]);
+    assert_eq!(notifications::resolve(&core.db(), notices[0].id, None).unwrap(), notifications::Target::Extensions);
+
+    // A mesma versão não volta a ser anunciada depois de lida.
+    notifications::set_read(&core.db(), &[notices[0].id], true, prancha_core::db::now_ms()).unwrap();
+    updates::notify(&core);
+    assert_eq!(extension_notices(&core).len(), 1);
+
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.len(), 2);
+    assert!(report.failed.is_empty() && report.needs_review.is_empty());
+    assert!(updates::pending(&core.db(), APP_VERSION).unwrap().is_empty());
+}
+
+#[test]
+fn incompatible_versions_and_disabled_notices_stay_quiet() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| entry["minAppVersion"] = json!("99.0.0"));
+    let pending = updates::pending(&core.db(), APP_VERSION).unwrap();
+    assert_eq!(pending.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), [EXT], "a versão que este app não roda não conta");
+
+    library::set_setting(&core.db(), "notifications.extensions", &json!(false)).unwrap();
+    updates::notify(&core);
+    assert!(extension_notices(&core).is_empty());
+}
+
+#[test]
+fn updating_all_skips_new_permissions_and_isolates_a_failure() {
+    let (_dir, core) = core();
+    let repo = two_installed(&core);
+    publish_newer(&repo, &core, |entry| {
+        entry["capabilities"] = json!({ "network": true, "storage": false, "authentication": false, "allowedHosts": ["exemplo.com"] });
+    });
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.updated.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.needs_review.len(), 1);
+    assert_eq!(report.needs_review[0].new_permissions, ["Acesso à internet", "exemplo.com"]);
+    assert_eq!(install::get(&core.db(), EXT2).unwrap().version, "1.0.0", "nada muda sem a revisão");
+
+    // Uma versão com o pacote errado falha sozinha; a outra atualiza.
+    let mut wasm = wasm::component(FIXTURE);
+    wasm.extend([0, 4, 3, b'x', b'y', b'z']);
+    let mut first = repo.entry(EXT, "1.2.0", &wasm);
+    first["sources"] = fixture_sources();
+    first["sha256"] = json!("0".repeat(64));
+    let mut second = repo.entry(EXT2, "1.2.0", &wasm);
+    second["sources"] = fixture_sources();
+    repo.publish(&[first, second]);
+    repository::sync(&core, &repo.id).unwrap();
+    let report = updates::update_all(&core).unwrap();
+    assert_eq!(report.failed.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [EXT]);
+    assert_eq!(report.updated.iter().map(|u| (u.id.as_str(), u.version.as_str())).collect::<Vec<_>>(), [(EXT2, "1.2.0")]);
+    assert_eq!(install::get(&core.db(), EXT).unwrap().version, "1.1.0", "a versão que funcionava continua");
+}
+
 #[test]
 fn provenance_does_not_change_in_silence() {
     let (_dir, core) = core();
@@ -1298,6 +1416,8 @@ fn core_with_fixture(hosts: &[&str]) -> (tempfile::TempDir, Arc<Core>, TestRepo)
     repo.publish(&[entry]);
     repository::add(&core, &repo.manifest_url(), &repo.fingerprint()).unwrap();
     install::install(&core, &repo.id, EXT).unwrap();
+    // As esperas entre tentativas de uma página (2, 4 e 8 s no app) ficam curtas nos testes.
+    downloads::simulate_retry_unit(&core, Duration::from_millis(5));
     (dir, Arc::new(core), repo)
 }
 
@@ -1438,6 +1558,25 @@ fn following_and_sorting_are_remembered() {
     assert_eq!(sources::set_chapter_sort(&core.db(), id, "asc").unwrap().chapter_sort, "asc");
     assert_eq!(code(sources::set_chapter_sort(&core.db(), id, "lado")), "bad_request");
     assert!(!sources::set_following(&core.db(), id, false).unwrap().following);
+}
+
+#[test]
+fn opening_the_app_checks_the_online_series_in_the_library() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let saved = found_series(&core, "guardada");
+    let followed = found_series(&core, "acompanhada");
+    let passing = found_series(&core, "de passagem");
+    sources::set_favorite(&core.db(), saved, true).unwrap();
+    sources::set_following(&core.db(), followed, true).unwrap();
+    let checked = |id| sources::card(&core.db(), id).unwrap().last_checked_at;
+
+    assert_eq!(sources::check_library(&core).unwrap(), 0, "com a leitura online desligada, nenhuma fonte é consultada");
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    assert_eq!(sources::check_library(&core).unwrap(), 2);
+    assert!(checked(saved).is_some() && checked(followed).is_some());
+    assert_eq!(sources::chapters_of(&core.db(), saved).unwrap().len(), 3);
+    assert_eq!(checked(passing), None, "o que só apareceu numa busca não é da biblioteca");
+    assert_eq!(sources::check_library(&core).unwrap(), 0, "o que foi consultado há pouco fica como está");
 }
 
 #[test]
@@ -2034,7 +2173,7 @@ fn a_chapter_becomes_a_valid_cbz_in_the_library() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_chapter_is_read_page_by_page_without_writing_anything() {
+fn a_chapter_is_read_page_by_page_without_downloading_anything() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = pages_server();
     let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
@@ -2107,6 +2246,49 @@ fn a_series_with_online_progress_is_not_forgotten() {
     assert_eq!(sources::prune_stale(&core, &core.db()).unwrap(), 0);
 }
 
+const AVIF: &[u8] = include_bytes!("fixtures/pagina.avif");
+
+#[test]
+fn avif_pages_are_read_online_downloaded_and_resumed() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = serve(|_| Reply::ok(AVIF.to_vec()).header("Content-Type", "image/avif"));
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap(), (AVIF.to_vec(), "image/avif"));
+
+    // Como se uma página já tivesse vindo antes de o app fechar.
+    let now = 1i64;
+    core.db().execute("INSERT INTO chapter_downloads (chapter_id, status, created_at, updated_at) VALUES (?1, 'running', ?2, ?2)", [chapter_id, now]).unwrap();
+    let id = core.db().last_insert_rowid();
+    let temp = core.paths.data_dir.join("downloads/tmp").join(id.to_string());
+    std::fs::create_dir_all(&temp).unwrap();
+    std::fs::write(temp.join("0001.avif"), AVIF).unwrap();
+    let before = server.seen().len();
+    downloads::on_startup(&core).unwrap();
+    let view = wait_until(&core, id, &["completed", "failed"]);
+    assert_eq!(view.status, "completed", "{view:?}");
+    assert_eq!(server.seen().len() - before, 2, "a página AVIF salva não foi pedida de novo");
+
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    let names = entry_names(&info.path);
+    assert!(["0001.avif", "0002.avif", "0003.avif"].iter().all(|name| names.contains(&name.to_string())), "{names:?}");
+    let (bytes, mime) = core.pages.read_page(&info, 2).unwrap();
+    assert_eq!((bytes, mime), (AVIF.to_vec(), "image/avif"));
+}
+
+#[test]
+fn a_broken_avif_page_is_refused_as_an_invalid_image() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let mut broken = AVIF.to_vec();
+    let ispe = broken.windows(4).position(|w| w == b"ispe").unwrap();
+    broken[ispe..ispe + 4].copy_from_slice(b"xxxx");
+    let server = serve(move |_| Reply::ok(broken.clone()).header("Content-Type", "image/avif"));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "failed");
+    assert!(view.error.as_deref().unwrap().contains("Página 1: imagem inválida"), "{view:?}");
+    assert_eq!(server.seen().len(), 1, "não é falha passageira");
+}
+
 #[test]
 fn online_pages_follow_the_same_rules_as_downloads() {
     let (_dir, core, _repo) = core_with_fixture(&["exemplo.com"]);
@@ -2143,6 +2325,154 @@ fn a_page_list_that_expired_is_asked_again_after_a_failure() {
     assert!(sources::chapter_page(&core, chapter_id, 0).is_ok());
 }
 
+/// Os arquivos do cache em disco das páginas online.
+fn cached_files(core: &Core) -> Vec<std::path::PathBuf> {
+    walkdir::WalkDir::new(core.paths.data_dir.join("cache/online")).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect()
+}
+
+/// Só as páginas.
+fn cached_pages(core: &Core) -> Vec<std::path::PathBuf> {
+    cached_files(core).into_iter().filter(|p| p.extension().is_some_and(|x| x == "png")).collect()
+}
+
+fn age_files(paths: &[std::path::PathBuf], by: Duration) {
+    for path in paths {
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - by).unwrap();
+    }
+}
+
+#[test]
+fn a_page_read_once_comes_from_the_disk_on_the_second_reading() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(cached_pages(&core).len(), 3);
+
+    let session = sources::open_chapter(&core, chapter_id, None).unwrap();
+    assert_eq!(session.page_count, 3);
+    for index in (0..3).rev() {
+        let (bytes, mime) = sources::chapter_page(&core, chapter_id, index).unwrap();
+        assert_eq!((bytes, mime), (common::png(40, 60, (index as u8).wrapping_mul(13)), "image/png"));
+    }
+    assert_eq!(server.seen().len(), 3, "a segunda leitura não pede nada à fonte");
+    assert!(!core.paths.data_dir.join("downloads").exists(), "o cache não é download");
+}
+
+#[test]
+fn downloading_a_chapter_read_online_copies_from_the_disk() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    for index in 0..3 {
+        sources::chapter_page(&core, chapter_id, index).unwrap();
+    }
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("completed", 3, 3), "{view:?}");
+    assert_eq!(server.seen().len(), 3, "baixar depois de ler não pede nada à fonte");
+    let info = library::file_info(&core.db(), view.comic_id.unwrap()).unwrap();
+    assert_eq!(core.pages.read_page(&info, 2).unwrap().0, common::png(40, 60, 26));
+}
+
+#[test]
+fn half_read_chapters_download_the_rest_from_the_source() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 3), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "a página lida veio do disco");
+    assert_eq!(requests_to(&server, "/1.png"), 1);
+    assert_eq!(requests_to(&server, "/2.png"), 1);
+}
+
+#[test]
+fn an_expired_page_is_asked_again_but_still_serves_when_the_source_fails() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failing = Arc::new(AtomicBool::new(false));
+    let flag = failing.clone();
+    let server = serve(move |_| if flag.load(Ordering::Relaxed) { Reply::status(503) } else { Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png") });
+    let chapter_id = chapter(&core, "obra", &format!("{}|0", server.base));
+    sources::open_chapter(&core, chapter_id, None).unwrap();
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    age_files(&cached_pages(&core), Duration::from_secs(25 * 60 * 60));
+    sources::chapter_page(&core, chapter_id, 0).unwrap();
+    assert_eq!(server.seen().len(), 2, "vencida depois de 24 h");
+
+    // Também a lista: o capítulo inteiro foi lido há mais de um dia.
+    age_files(&cached_files(&core), Duration::from_secs(25 * 60 * 60));
+    failing.store(true, Ordering::Relaxed);
+    assert_eq!(sources::chapter_page(&core, chapter_id, 0).unwrap().0, common::png(40, 60, 1), "sem a fonte, a cópia vencida serve");
+    assert_eq!(server.seen().len(), 3);
+    assert_eq!(core.page_cache.prune(), 1, "a limpeza tira o capítulo vencido");
+    assert!(cached_pages(&core).is_empty());
+}
+
+#[test]
+fn a_blocked_series_takes_its_cached_pages_along() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let kept = chapter(&core, "Comum", &format!("{}|0", server.base));
+    let blocked = chapter(&core, "Outra", &format!("{}|0", server.base));
+    for id in [kept, blocked] {
+        sources::open_chapter(&core, id, None).unwrap();
+        sources::chapter_page(&core, id, 0).unwrap();
+    }
+    assert_eq!(cached_pages(&core).len(), 2);
+    // A obra foi lida antes de os detalhes revelarem o que ela é.
+    core.db().execute("UPDATE online_series SET title = 'Obra Lolicon' WHERE remote_id = 'Outra'", []).unwrap();
+    assert_eq!(sources::forget_blocked(&core, &core.db()).unwrap(), 1);
+    assert_eq!(cached_pages(&core).len(), 1, "só a página da obra comum fica");
+    assert!(core.page_cache.size() > 0);
+    assert!(core.page_cache.clear() > 0);
+    assert!(cached_pages(&core).is_empty());
+}
+
+#[test]
+fn after_a_jump_the_new_page_goes_ahead_of_the_old_neighbors() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let slow = serve(|seen| {
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number)).header("Content-Type", "image/png").after(Duration::from_millis(250))
+    });
+    let list = (0..45).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    let chapter_id = chapter(&core, "obra", &format!("{}|{list}", slow.base));
+    sources::save_chapter_progress(&core.db(), chapter_id, 3, 45, 0.0).unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().start.page_index, 3);
+
+    // Lendo a 3: o leitor pede a página e as vizinhas, mais do que as 4 vagas.
+    let started = Instant::now();
+    let old: Vec<_> = (3..13)
+        .map(|index| {
+            let core = core.clone();
+            std::thread::spawn(move || sources::chapter_page(&core, chapter_id, index).map(|_| ()).map_err(|e| e.code()))
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(60));
+    // Salto para a 40.
+    sources::focus_page(&core, chapter_id, 40);
+    let jumped = Instant::now();
+    sources::chapter_page(&core, chapter_id, 40).unwrap();
+    let waited = jumped.elapsed();
+    let results: Vec<_> = old.into_iter().map(|t| t.join().unwrap()).collect();
+    let skipped = results.iter().filter(|r| r.as_ref().err() == Some(&"page_skipped")).count();
+    assert_eq!(skipped, 6, "as que ainda esperavam desistem: {results:?}");
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 4, "as que já estavam na fonte terminam: {results:?}");
+    // A 40 espera só uma das 4 em andamento terminar, e não as 6 da fila: só 5 pedidos chegam à fonte.
+    assert_eq!(slow.seen().len(), 5, "as distantes nem chegaram à fonte");
+    assert_eq!(slow.seen().last().unwrap().path, "/40.png");
+    assert!(waited < Duration::from_millis(1500), "a 40 esperou {waited:?}");
+    println!("salto atendido em {waited:?}, {:?} desde a abertura", started.elapsed());
+}
+
 #[test]
 fn a_downloaded_chapter_opens_from_the_file_and_keeps_the_online_progress() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
@@ -2172,6 +2502,11 @@ fn the_reading_mode_is_remembered_per_series() {
     sources::set_reader_mode(&core.db(), session.series_id, "webtoon").unwrap();
     assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_mode.as_deref(), Some("webtoon"));
     assert_eq!(code(sources::set_reader_mode(&core.db(), session.series_id, "lado")), "bad_request");
+
+    assert_eq!(session.reader_direction, None);
+    sources::set_reader_direction(&core.db(), session.series_id, "rtl").unwrap();
+    assert_eq!(sources::open_chapter(&core, chapter_id, None).unwrap().reader_direction.as_deref(), Some("rtl"));
+    assert_eq!(code(sources::set_reader_direction(&core.db(), session.series_id, "ttb")), "bad_request");
 }
 
 #[test]
@@ -2201,7 +2536,7 @@ fn repeated_or_missing_positions_fail_the_chapter() {
 }
 
 #[test]
-fn an_invalid_page_fails_and_cleans_only_its_own_files() {
+fn an_invalid_page_fails_and_keeps_only_its_own_saved_pages() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
     let server = serve(|seen| match seen.path.as_str() {
         "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
@@ -2217,8 +2552,168 @@ fn an_invalid_page_fails_and_cleans_only_its_own_files() {
     assert_eq!(view.status, "failed");
     assert!(view.error.as_deref().unwrap().contains("Página 2"), "{view:?}");
     assert!(view.comic_id.is_none());
-    assert!(!core.paths.data_dir.join("downloads/tmp").join(view.id.to_string()).exists());
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert!(temp.join("0001.png").exists(), "a página que veio fica para a próxima tentativa");
+    assert_eq!(server.seen().iter().filter(|s| s.path == "/1.png").count(), 1, "o que não é imagem não é pedido de novo");
     assert!(std::path::Path::new(&good_file).exists(), "o concluído continua lá");
+    assert!(!core.paths.data_dir.join("downloads/tmp").join(good.id.to_string()).exists(), "o temporário do concluído sai");
+}
+
+/// Servidor de páginas em que `/n.png` falha com `status` enquanto `failures` dela não acabarem.
+fn flaky_server(page: &'static str, status: u16, failures: Arc<std::sync::atomic::AtomicUsize>) -> http::Server {
+    serve(move |seen| {
+        if seen.path == page && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(status);
+        }
+        let number = seen.path.trim_start_matches('/').trim_end_matches(".png").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number.wrapping_mul(13))).header("Content-Type", "image/png")
+    })
+}
+
+fn requests_to(server: &http::Server, path: &str) -> usize {
+    server.seen().iter().filter(|s| s.path == path).count()
+}
+
+#[test]
+fn a_page_that_fails_twice_is_asked_again_and_the_chapter_completes() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = flaky_server("/6.png", 503, Arc::new(2.into()));
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base)));
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 3);
+    assert_eq!(requests_to(&server, "/0.png"), 1);
+}
+
+#[test]
+fn a_page_that_keeps_failing_keeps_the_saved_pages_through_a_restart_and_the_retry_continues() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+    let server = flaky_server("/6.png", 500, failures.clone());
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2,3,4,5,6,7", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!((view.status.as_str(), view.pages_done, view.pages_total), ("failed", 6, 8), "{view:?}");
+    assert!(view.error.as_deref().unwrap().contains("Página 7"), "{view:?}");
+    assert_eq!(requests_to(&server, "/6.png"), 4, "a primeira vez e mais 3 tentativas");
+    let temp = core.paths.data_dir.join("downloads/tmp").join(view.id.to_string());
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6);
+
+    downloads::on_startup(&core).unwrap();
+    assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 6, "reabrir o app não apaga as páginas de uma falha");
+
+    failures.store(0, Ordering::SeqCst);
+    downloads::retry(&core, view.id).unwrap();
+    let view = wait_until(&core, view.id, &["completed", "failed"]);
+    assert_eq!((view.status.as_str(), view.pages_done), ("completed", 8), "{view:?}");
+    assert_eq!(requests_to(&server, "/0.png"), 1, "as páginas salvas não são pedidas de novo");
+    assert_eq!(requests_to(&server, "/7.png"), 1);
+    assert!(!temp.exists());
+}
+
+#[test]
+fn not_found_and_non_images_fail_at_once_and_clearing_the_history_removes_their_pages() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|seen| match seen.path.as_str() {
+        "/0.png" => Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png"),
+        _ => Reply::status(404),
+    });
+    let text = serve(|_| Reply::ok("<html>não é imagem</html>").header("Content-Type", "image/png"));
+    let started = Instant::now();
+    let missing = downloaded(&core, chapter(&core, "falta", &format!("{}|0,1", server.base)));
+    let not_image = downloaded(&core, chapter(&core, "texto", &format!("{}|0", text.base)));
+    assert_eq!((missing.status.as_str(), not_image.status.as_str()), ("failed", "failed"));
+    assert!(started.elapsed() < Duration::from_secs(10), "sem esperar: {:?}", started.elapsed());
+    assert_eq!((requests_to(&server, "/1.png"), text.seen().len()), (1, 1));
+
+    let temp = core.paths.data_dir.join("downloads/tmp").join(missing.id.to_string());
+    assert!(temp.join("0001.png").exists());
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 2);
+    assert!(!temp.exists(), "limpar o histórico apaga as páginas que a falha deixou");
+}
+
+#[test]
+fn a_busy_server_is_asked_again_after_its_retry_after() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let busy = Arc::new(AtomicBool::new(true));
+    let server = serve(move |_| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if busy.swap(false, Ordering::SeqCst) {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 2);
+    assert!(times[1] - times[0] >= Duration::from_secs(1), "esperou o que o servidor pediu: {:?}", times[1] - times[0]);
+}
+
+#[test]
+fn retries_still_honor_the_source_interval() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    core.db().execute("UPDATE extension_sources SET min_interval_ms = 200", []).unwrap();
+    let times = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen_at = times.clone();
+    let failures = Arc::new(std::sync::atomic::AtomicUsize::new(2));
+    let server = serve(move |seen| {
+        seen_at.lock().unwrap().push(Instant::now());
+        if seen.path == "/0.png" && failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            return Reply::status(502);
+        }
+        Reply::ok(common::png(40, 60, 1)).header("Content-Type", "image/png")
+    });
+    let view = downloaded(&core, chapter(&core, "obra", &format!("{}|0,1", server.base)));
+    assert_eq!(view.status, "completed", "{view:?}");
+    let times = times.lock().unwrap();
+    assert_eq!(times.len(), 4);
+    for pair in times.windows(2) {
+        // Uma pequena folga para o relógio do servidor, que marca a chegada e não a saída do pedido.
+        assert!(pair[1] - pair[0] >= Duration::from_millis(190), "intervalo entre pedidos: {:?}", pair[1] - pair[0]);
+    }
+}
+
+#[test]
+fn cancelling_during_a_retry_wait_is_immediate() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_retry_unit(&core, Duration::from_secs(30));
+    let server = serve(|_| Reply::status(503));
+    let id = downloads::enqueue(&core, &[chapter(&core, "obra", &format!("{}|0", server.base))]).unwrap()[0];
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while server.seen().is_empty() {
+        assert!(Instant::now() < give_up);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let asked = Instant::now();
+    downloads::cancel(&core, id).unwrap();
+    wait_until(&core, id, &["cancelled"]);
+    assert!(asked.elapsed() < Duration::from_secs(1), "cancelou em {:?}", asked.elapsed());
+    assert_eq!(server.seen().len(), 1);
+}
+
+#[test]
+fn a_full_disk_fails_the_chapter_before_fetching_anything() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    downloads::simulate_free_space(&core, Some(100 * 1024 * 1024));
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1", server.base));
+    let view = downloaded(&core, chapter_id);
+    assert_eq!(view.status, "failed");
+    let message = view.error.clone().unwrap();
+    assert!(message.starts_with("Espaço em disco insuficiente"), "{message}");
+    assert!(!message.contains(&*core.paths.data_dir.to_string_lossy()), "sem o caminho: {message}");
+    assert!(server.seen().is_empty());
+    let cbz = walkdir::WalkDir::new(core.paths.data_dir.join("downloads")).into_iter().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "cbz" || x == "part")).count();
+    assert_eq!(cbz, 0, "nenhum CBZ, nem parcial");
+
+    downloads::simulate_free_space(&core, Some(10 * 1024 * 1024 * 1024));
+    downloads::retry(&core, view.id).unwrap();
+    assert_eq!(wait_until(&core, view.id, &["completed", "failed"]).status, "completed");
 }
 
 #[test]
@@ -2360,7 +2855,7 @@ fn a_download_can_be_cancelled_and_retried() {
     downloads::retry(&core, id).unwrap();
     let view = wait_until(&core, id, &["completed", "failed"]);
     assert_eq!((view.status.as_str(), view.pages_done), ("completed", 10), "{view:?}");
-    assert_eq!(downloads::clear_finished(&core.db()).unwrap(), 1);
+    assert_eq!(downloads::clear_finished(&core).unwrap(), 1);
     assert!(downloads::list(&core.db(), 10).unwrap().is_empty());
     assert!(view.comic_id.is_some_and(|comic| library::file_info(&core.db(), comic).is_ok()), "o histórico sai, o arquivo fica");
 }
@@ -2512,6 +3007,54 @@ fn removing_a_downloaded_comic_only_unlinks_the_chapter() {
     assert_eq!(chapters[0].state, "downloaded", "o arquivo ainda está em disco");
     assert!(sources::comic_origin(&core.db(), comic_id).unwrap().is_none());
     assert_eq!(downloads::enqueue(&core, &[view.chapter_id]).unwrap().len(), 1, "pode voltar para a biblioteca");
+}
+
+#[test]
+fn a_bookmark_follows_the_chapter_through_download_and_removal() {
+    use prancha_core::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let server = pages_server();
+    let chapter_id = chapter(&core, "obra", &format!("{}|0,1,2", server.base));
+    let online = Target::Chapter { id: chapter_id };
+    assert!(bookmarks::toggle(&core.db(), online, 1).unwrap(), "marcado lendo online");
+
+    // Baixou: pela HQ, o marcador é o do capítulo.
+    let view = downloaded(&core, chapter_id);
+    let comic_id = view.comic_id.unwrap();
+    let comic = Target::Comic { id: comic_id };
+    assert_eq!(bookmarks::resolve(&core.db(), comic).unwrap(), online);
+    assert_eq!(bookmarks::list(&core.db(), comic).unwrap().iter().map(|b| b.page_index).collect::<Vec<_>>(), [1]);
+    assert!(bookmarks::toggle(&core.db(), comic, 2).unwrap(), "marcado lendo o arquivo baixado");
+    let in_series = bookmarks::of_series(&core.db(), view.series_id).unwrap();
+    assert_eq!(in_series.iter().map(|b| (b.chapter_id, b.page_index)).collect::<Vec<_>>(), [(chapter_id, 1), (chapter_id, 2)]);
+    assert_eq!(in_series[0].chapter_title, "Capítulo 1");
+
+    // O arquivo baixado sai da biblioteca: os marcadores ficam no capítulo.
+    core.db().execute("DELETE FROM comics WHERE id = ?1", [comic_id]).unwrap();
+    assert_eq!(bookmarks::list(&core.db(), online).unwrap().len(), 2);
+
+    // Baixou de novo e a obra saiu da biblioteca, mas o arquivo ficou: os marcadores passam para a HQ.
+    let again = downloaded(&core, chapter_id).comic_id.unwrap();
+    core.db().execute("DELETE FROM online_series WHERE id = ?1", [view.series_id]).unwrap();
+    let kept = bookmarks::list(&core.db(), Target::Comic { id: again }).unwrap();
+    assert_eq!(kept.iter().map(|b| b.page_index).collect::<Vec<_>>(), [1, 2]);
+}
+
+#[test]
+fn series_bookmarks_skip_hidden_groups() {
+    use prancha_core::bookmarks::{self, Target};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c1b", "1", Some("Beta"))]);
+    let ids: Vec<i64> = sources::chapters_of(&core.db(), series).unwrap().iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    for id in &ids {
+        bookmarks::toggle(&core.db(), Target::Chapter { id: *id }, 0).unwrap();
+    }
+    assert_eq!(bookmarks::of_series(&core.db(), series).unwrap().len(), 2);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let shown = bookmarks::of_series(&core.db(), series).unwrap();
+    assert_eq!(shown.iter().map(|b| b.chapter_id).collect::<Vec<_>>(), [ids[0]]);
 }
 
 #[test]
@@ -2668,7 +3211,7 @@ fn remote(title: &str, order: u32) -> Chapter {
 
 /// Uma sincronização com a fonte: os capítulos na ordem em que a lista chegou, com a posição de leitura de cada um.
 fn sync(core: &Core, series: i64, chapters: &[(&str, u32)]) -> Vec<i64> {
-    let chapters: Vec<Chapter> = chapters.iter().map(|(title, order)| remote(title, *order)).collect();
+    let chapters: Vec<sources::SourceChapter> = chapters.iter().map(|(title, order)| remote(title, *order).into()).collect();
     sources::store_chapters(&mut core.db(), series, &chapters).unwrap()
 }
 
@@ -3036,4 +3579,1081 @@ fn marking_a_whole_series_unread_keeps_every_position() {
     sources::set_series_read(&mut core.db(), series, false).unwrap();
     assert!(sources::chapters_of(&core.db(), series).unwrap().iter().all(|c| c.read_state == ReadState::Unread && c.completed_at.is_none()));
     assert_eq!(position(&core, ids[0]), Some((3, 10)), "a posição fica");
+}
+
+// ---------------------------------------------------------------------------
+// Grupos de tradução (M13)
+// ---------------------------------------------------------------------------
+
+/// Capítulos com número e grupo, na ordem dada.
+fn sync_groups(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    let list: Vec<sources::SourceChapter> = chapters
+        .iter()
+        .enumerate()
+        .map(|(order, (id, number, group))| sources::SourceChapter {
+            chapter: Chapter { id: id.to_string(), title: format!("Capítulo {number}"), number: Some(number.to_string()), published_at: None, order: order as u32 },
+            group: group.map(str::to_string),
+        })
+        .collect();
+    sources::store_chapters(&mut core.db(), series, &list).unwrap()
+}
+
+#[test]
+fn hiding_a_translation_group_keeps_its_progress_and_skips_its_chapters() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    // Dois grupos intercalados, com os mesmos números, e um capítulo sem grupo.
+    let first = [("a1", "1", Some("Alfa")), ("b1", "1", Some("Beta")), ("a2", "2", Some("Alfa")), ("b2", "2", Some("Beta")), ("x3", "3", None)];
+    sync_groups(&core, series, &first);
+    let id = |remote: &str| chapter_id(&core, series, remote);
+    let (a1, a2, b1, b2, x3) = (id("a1"), id("a2"), id("b1"), id("b2"), id("x3"));
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.groups.iter().map(|g| (g.name.as_str(), g.chapters, g.hidden)).collect::<Vec<_>>(), vec![("Alfa", 2, false), ("Beta", 2, false), ("", 1, false)]);
+    assert_eq!(listed(&core, series, b1).group.as_deref(), Some("Beta"));
+    assert_eq!(view.reading.chapter_count, 5);
+
+    reading::set_read(&mut core.db(), &[b1], true).unwrap();
+    sources::save_chapter_progress(&core.db(), b2, 3, 10, 0.0).unwrap();
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert!(listed(&core, series, b1).hidden && listed(&core, series, b2).hidden);
+    assert!(!listed(&core, series, a1).hidden);
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (3, 0), "contagens só com os grupos à vista");
+    assert_eq!(view.reading.resume.as_ref().map(|r| r.chapter_id), Some(a1));
+    assert_eq!(view.groups.iter().find(|g| g.name == "Beta").map(|g| g.hidden), Some(true));
+    // Nada é apagado.
+    assert_eq!(state(&core, b1), ReadState::Read);
+    assert_eq!(position(&core, b2), Some((3, 10)));
+    // O próximo capítulo pula o grupo escondido, mesmo partindo de um capítulo dele.
+    assert_eq!(sources::neighbors(&core.db(), series, a1).unwrap(), (None, Some(a2)));
+    assert_eq!(sources::neighbors(&core.db(), series, a2).unwrap(), (Some(a1), Some(x3)));
+    assert_eq!(sources::neighbors(&core.db(), series, b1).unwrap(), (Some(a1), Some(a2)));
+
+    // Capítulo novo de grupo escondido não conta como novidade nem vira aviso.
+    sources::set_following(&core.db(), series, true).unwrap();
+    let mut more = first.to_vec();
+    more.extend([("a4", "4", Some("Alfa")), ("b4", "4", Some("Beta"))]);
+    let fresh = sync_groups(&core, series, &more);
+    assert_eq!(fresh.len(), 2);
+    assert_eq!(new_count(&core, series), 1);
+    let notice = prancha_core::notifications::chapters_discovered(&core.db(), series, &fresh).unwrap().unwrap();
+    let recorded = prancha_core::notifications::record(&core.db(), &notice, 1).unwrap().unwrap();
+    let body: String = core.db().query_row("SELECT body FROM notifications WHERE id = ?1", [recorded.id], |r| r.get(0)).unwrap();
+    assert_eq!(body, "Capítulo 4 está disponível.");
+
+    // Esconder todos não é aceito; mostrar de novo devolve tudo como estava.
+    let all = ["Alfa".to_string(), "Beta".to_string(), String::new()];
+    assert_eq!(sources::set_hidden_groups(&mut core.db(), series, &all).unwrap_err().code(), "invalid");
+    sources::set_hidden_groups(&mut core.db(), series, &[]).unwrap();
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!((view.reading.chapter_count, view.reading.chapters_read), (7, 1));
+    assert!(view.groups.iter().all(|g| !g.hidden));
+}
+
+#[test]
+fn a_series_with_one_group_shows_no_group_filter() {
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sync_groups(&core, series, &[("a1", "1", Some("Alfa")), ("a2", "2", Some("Alfa"))]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
+    sync_groups(&core, series, &[("a1", "1", None), ("a2", "2", None)]);
+    assert!(sources::stored_series(&core.db(), series).unwrap().groups.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Obra parecida na biblioteca (M24)
+// ---------------------------------------------------------------------------
+
+/// Outra obra da mesma extensão, com outro id remoto e o título dado.
+fn other_series(core: &Core, like: i64, remote: &str, title: &str) -> i64 {
+    let conn = core.db();
+    conn.execute(
+        "INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at)
+         SELECT extension_id, source_id, ?2, ?3, 1, 1 FROM online_series WHERE id = ?1",
+        rusqlite::params![like, remote, title],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+fn link_mal(core: &Core, series: i64, mal_id: i64) {
+    core.db()
+        .execute(
+            "INSERT INTO mal_links (extension_id, source_id, remote_id, mal_id, origin, linked_at) SELECT extension_id, source_id, remote_id, ?2, 'manual', 1 FROM online_series WHERE id = ?1",
+            rusqlite::params![series, mal_id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_series_already_kept_under_another_source_or_as_files_is_pointed_out() {
+    use prancha_core::extensions::similar::{Similar, similar_in_library};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = 'Torre dos Ventos' WHERE id = ?1", [opened]).unwrap();
+
+    // Mesmo título em outra caixa, sem acento e com pontuação, mas fora da biblioteca: não conta.
+    let kept = other_series(&core, opened, "outra", "TORRE DOS VENTOS!");
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(!report.in_library);
+    assert!(report.items.is_empty(), "obra que só passou por Explorar não é da biblioteca");
+
+    sources::set_favorite(&core.db(), kept, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(matches!(report.items.as_slice(), [Similar::Series { id, by_mal: false, .. }] if *id == kept));
+
+    // Mesmo id do MyAnimeList com outro título também casa.
+    let translated = other_series(&core, opened, "traduzida", "Tower of Winds");
+    sources::set_following(&core.db(), translated, true).unwrap();
+    assert_eq!(similar_in_library(&core.db(), opened).unwrap().items.len(), 1);
+    link_mal(&core, opened, 4242);
+    link_mal(&core, translated, 4242);
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Series { id, by_mal: true, .. } if *id == translated)));
+
+    // HQs locais com a mesma série.
+    let comics_dir = tempfile::tempdir().unwrap();
+    for n in 1..=2 {
+        let path = comics_dir.path().join(format!("v{n}.cbz"));
+        let pages = [("01.png", common::png(20, 30, n))];
+        common::make_cbz(&path, &pages);
+        let item = prancha_core::import::process_one(&core.db(), &core.paths.covers, &path, prancha_core::import::DuplicatePolicy::Allow);
+        core.db().execute("UPDATE comics SET series = 'Torre dos ventos' WHERE id = ?1", [item.comic_id.unwrap()]).unwrap();
+    }
+    let items = similar_in_library(&core.db(), opened).unwrap().items;
+    assert!(items.iter().any(|i| matches!(i, Similar::Comics { count: 2, .. })));
+
+    // Guardar a obra aberta muda só o "já está na biblioteca".
+    sources::set_favorite(&core.db(), opened, true).unwrap();
+    let report = similar_in_library(&core.db(), opened).unwrap();
+    assert!(report.in_library);
+    assert!(!report.items.iter().any(|i| matches!(i, Similar::Series { id, .. } if *id == opened)), "a própria obra não aparece");
+}
+
+#[test]
+fn a_title_with_nothing_left_after_cleanup_matches_nothing() {
+    use prancha_core::extensions::similar::similar_in_library;
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let opened = found_series(&core, "obra");
+    core.db().execute("UPDATE online_series SET title = '?!' WHERE id = ?1", [opened]).unwrap();
+    let other = other_series(&core, opened, "outra", "…");
+    sources::set_favorite(&core.db(), other, true).unwrap();
+    core.db().execute("INSERT INTO comics (path, file_name, format, fingerprint, title, series, added_at, updated_at) VALUES ('x', 'x', 'cbz', 'f', 'x', '!!', 1, 1)", []).unwrap();
+    assert!(similar_in_library(&core.db(), opened).unwrap().items.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// Ações em lote na biblioteca (M26)
+// ---------------------------------------------------------------------------
+
+/// Duas HQs importadas (arquivos de verdade) e uma obra guardada com três capítulos.
+fn batch_library(core: &Core) -> (tempfile::TempDir, Vec<i64>, Vec<std::path::PathBuf>, i64) {
+    let files = tempfile::tempdir().unwrap();
+    let mut comics = Vec::new();
+    let mut paths = Vec::new();
+    for n in 1..=2 {
+        let path = files.path().join(format!("hq{n}.cbz"));
+        common::make_cbz(&path, &[("01.png", common::png(20, 30, n))]);
+        let item = prancha_core::import::process_one(&core.db(), &core.paths.covers, &path, prancha_core::import::DuplicatePolicy::Allow);
+        comics.push(item.comic_id.unwrap());
+        paths.push(path);
+    }
+    let series = found_series(core, "obra");
+    sync_groups(core, series, &[("b1", "1", Some("Alfa")), ("b2", "2", Some("Beta")), ("b3", "3", Some("Alfa"))]);
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    (files, comics, paths, series)
+}
+
+#[test]
+fn a_batch_action_reaches_every_selected_comic_and_series() {
+    use prancha_core::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: comics.clone(), series: vec![series, series] };
+
+    let outcome = apply(&core, &selection, &BatchAction::Favorite { value: true }).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1), "repetidos contam uma vez");
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(favorites, 2);
+
+    let collection = prancha_core::library::create_collection(&core.db(), "Lote").unwrap();
+    apply(&core, &selection, &BatchAction::AddToCollection { collection_id: collection }).unwrap();
+    let (in_comics, in_series): (i64, i64) = core
+        .db()
+        .query_row(
+            "SELECT (SELECT count(*) FROM comic_collections WHERE collection_id = ?1), (SELECT count(*) FROM series_collections WHERE collection_id = ?1)",
+            [collection],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((in_comics, in_series), (2, 1));
+
+    apply(&core, &selection, &BatchAction::Read { value: true }).unwrap();
+    let completed: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'completed'", [], |r| r.get(0)).unwrap();
+    assert_eq!(completed, 2);
+    let view = sources::stored_series(&core.db(), series).unwrap();
+    assert_eq!(view.reading.chapters_read, 3);
+    // Marcação manual: nada entra na fila do MyAnimeList.
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+
+    apply(&core, &selection, &BatchAction::Read { value: false }).unwrap();
+    let unread: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE status = 'unread'", [], |r| r.get(0)).unwrap();
+    assert_eq!(unread, 2);
+    assert_eq!(sources::stored_series(&core.db(), series).unwrap().reading.chapters_read, 0);
+}
+
+#[test]
+fn a_batch_with_one_missing_item_changes_nothing() {
+    use prancha_core::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    let selection = Selection { comics: vec![comics[0], comics[1], 999_999], series: vec![series] };
+    assert!(apply(&core, &selection, &BatchAction::Favorite { value: true }).is_err());
+    assert!(apply(&core, &selection, &BatchAction::Remove).is_err());
+    let favorites: i64 = core.db().query_row("SELECT count(*) FROM comics WHERE favorite = 1", [], |r| r.get(0)).unwrap();
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!((favorites, left), (0, 2));
+
+    // Uma coleção apagada no meio do caminho também não deixa nada pela metade.
+    let collection = prancha_core::library::create_collection(&core.db(), "Some").unwrap();
+    prancha_core::library::delete_collection(&core.db(), collection).unwrap();
+    let valid = Selection { comics: comics.clone(), series: vec![series] };
+    assert!(apply(&core, &valid, &BatchAction::AddToCollection { collection_id: collection }).is_err());
+    let linked: i64 = core.db().query_row("SELECT count(*) FROM comic_collections", [], |r| r.get(0)).unwrap();
+    assert_eq!(linked, 0);
+}
+
+#[test]
+fn removing_in_batch_keeps_the_files_on_disk() {
+    use prancha_core::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, paths, series) = batch_library(&core);
+    let outcome = apply(&core, &Selection { comics: comics.clone(), series: vec![series] }, &BatchAction::Remove).unwrap();
+    assert_eq!((outcome.comics, outcome.series), (2, 1));
+    let left: i64 = core.db().query_row("SELECT count(*) FROM comics", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(paths.iter().all(|p| p.exists()), "os arquivos continuam no disco");
+    assert!(sources::library_series(&core.db()).unwrap().iter().all(|s| s.id != series), "a obra sai da biblioteca");
+}
+
+#[test]
+fn downloading_in_batch_queues_the_visible_chapters_of_each_series() {
+    use prancha_core::batch::{BatchAction, Selection, apply};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let (_files, comics, _paths, series) = batch_library(&core);
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    let outcome = apply(&core, &Selection { comics, series: vec![series] }, &BatchAction::Download).unwrap();
+    assert_eq!(outcome.downloads, 2, "o capítulo do grupo escondido fica fora");
+    let queued: i64 = core.db().query_row("SELECT count(DISTINCT chapter_id) FROM chapter_downloads", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Novidades em Notificações › Capítulos novos (M21)
+// ---------------------------------------------------------------------------
+
+/// Sincroniza de novo depois de um instante, para o `first_seen_at` dos capítulos novos ser maior.
+fn later_sync(core: &Core, series: i64, chapters: &[(&str, &str, Option<&str>)]) -> Vec<i64> {
+    std::thread::sleep(Duration::from_millis(3));
+    sync_groups(core, series, chapters)
+}
+
+#[test]
+fn the_feed_lists_what_arrived_after_the_first_sync_of_library_series() {
+    use prancha_core::extensions::chapter_feed::{FeedQuery, FeedState, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_following(&core.db(), series, true).unwrap();
+    sync_groups(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa"))]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.is_empty(), "o histórico da primeira sincronização não é novidade");
+
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta"))]);
+    later_sync(&core, series, &[("c1", "1", Some("Alfa")), ("c2", "2", Some("Alfa")), ("c3", "3", Some("Alfa")), ("c3b", "3", Some("Beta")), ("c4", "4", Some("Alfa"))]);
+    let page = feed(&core.db(), &FeedQuery::default()).unwrap();
+    let titles: Vec<&str> = page.items.iter().map(|i| i.chapter.title.as_str()).collect();
+    assert_eq!(titles, ["Capítulo 4", "Capítulo 3", "Capítulo 3"], "o mais recente primeiro");
+    assert!(page.items.iter().all(|i| i.series_id == series && i.seen_at > 0));
+    assert_eq!(page.next_cursor, None);
+
+    // Grupo escondido sai; obra fora da biblioteca também.
+    sources::set_hidden_groups(&mut core.db(), series, &["Beta".to_string()]).unwrap();
+    assert_eq!(feed(&core.db(), &FeedQuery::default()).unwrap().items.len(), 2);
+    let other = other_series(&core, series, "fora", "Outra obra");
+    sync_groups(&core, other, &[("o1", "1", None)]);
+    later_sync(&core, other, &[("o1", "1", None), ("o2", "2", None)]);
+    assert!(feed(&core.db(), &FeedQuery::default()).unwrap().items.iter().all(|i| i.series_id == series));
+
+    // Marcar como lido à mão tira do "só não lidos", põe em "lidos" e não vai ao MyAnimeList.
+    let four = page.items[0].chapter.id;
+    reading::set_read(&mut core.db(), &[four], true).unwrap();
+    let unread = feed(&core.db(), &FeedQuery { state: FeedState::Unread, ..Default::default() }).unwrap();
+    assert!(unread.items.iter().all(|i| i.chapter.id != four));
+    let read = feed(&core.db(), &FeedQuery { state: FeedState::Read, ..Default::default() }).unwrap();
+    assert_eq!(read.items.iter().map(|i| i.chapter.id).collect::<Vec<_>>(), [four]);
+    let queued: i64 = core.db().query_row("SELECT count(*) FROM mal_sync_queue", [], |r| r.get(0)).unwrap();
+    assert_eq!(queued, 0);
+}
+
+#[test]
+fn feed_pages_never_split_chapters_that_arrived_together() {
+    use prancha_core::extensions::chapter_feed::{FeedQuery, feed};
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let series = found_series(&core, "obra");
+    sources::set_favorite(&core.db(), series, true).unwrap();
+    let mut list: Vec<(String, String)> = vec![("p0".into(), "0".into())];
+    let as_refs = |list: &[(String, String)]| list.iter().map(|(id, n)| (id.clone(), n.clone())).collect::<Vec<_>>();
+    sync_groups(&core, series, &as_refs(&list).iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    for batch in 1..=3 {
+        list.push((format!("p{batch}a"), format!("{batch}")));
+        list.push((format!("p{batch}b"), format!("{batch}.5")));
+        let refs = as_refs(&list);
+        later_sync(&core, series, &refs.iter().map(|(a, b)| (a.as_str(), b.as_str(), None)).collect::<Vec<_>>());
+    }
+    let first = feed(&core.db(), &FeedQuery { limit: Some(3), ..Default::default() }).unwrap();
+    assert_eq!(first.items.len(), 4, "a página fecha o grupo do último capítulo");
+    let cursor = first.next_cursor.expect("há mais");
+    let second = feed(&core.db(), &FeedQuery { limit: Some(3), before: Some(cursor), ..Default::default() }).unwrap();
+    assert_eq!(second.items.len(), 2);
+    assert_eq!(second.next_cursor, None);
+    let mut all: Vec<i64> = first.items.iter().chain(&second.items).map(|i| i.chapter.id).collect();
+    all.dedup();
+    assert_eq!(all.len(), 6);
+}
+
+// ---------------------------------------------------------------------------
+// Repositórios do Mihon no formato atual: a loja `index.pb` (protobuf, em gzip) que substituiu o `repo.json`
+// ---------------------------------------------------------------------------
+
+mod mihon_store {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::{Value, json};
+
+    use super::MIHON_KEY;
+    use super::http::{Reply, Server, serve};
+
+    /// A página de erro do GitHub para um arquivo que não existe: HTML de uns 220 KB, maior que o limite de um manifesto.
+    pub fn github_not_found() -> Vec<u8> {
+        let mut page = b"<!DOCTYPE html><html><head><title>Page not found \xc2\xb7 GitHub</title></head><body>".to_vec();
+        page.resize(224_753 - 14, b' ');
+        page.extend_from_slice(b"</body></html>");
+        page
+    }
+
+    type Files = Arc<Mutex<HashMap<String, (u16, Vec<u8>, bool)>>>;
+
+    /// Um repositório servido do jeito do GitHub: o que não existe responde 404 com a página grande.
+    pub struct Site {
+        pub server: Server,
+        files: Files,
+    }
+
+    impl Site {
+        pub fn new() -> Self {
+            let files: Files = Default::default();
+            let served = files.clone();
+            let server = serve(move |seen| match served.lock().unwrap().get(&seen.path) {
+                Some((status, body, true)) => Reply::status(*status).body(body.clone()),
+                // O servidor promete mais bytes do que manda: o download fica pela metade.
+                Some((status, body, false)) => Reply::status(*status).body(body.clone()).without_length().header("Content-Length", &(body.len() * 2).to_string()),
+                None => Reply::status(404).body(github_not_found()).header("Content-Type", "text/html; charset=utf-8"),
+            });
+            Site { server, files }
+        }
+
+        pub fn url(&self, path: &str) -> String {
+            self.server.url(path)
+        }
+
+        pub fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (200, body.into(), true));
+        }
+
+        pub fn answer(&self, path: &str, status: u16, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (status, body.into(), true));
+        }
+
+        pub fn cut_short(&self, path: &str, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (200, body.into(), false));
+        }
+
+        pub fn remove(&self, path: &str) {
+            self.files.lock().unwrap().remove(path);
+        }
+
+        pub fn requested(&self, path: &str) -> usize {
+            self.server.seen().iter().filter(|s| s.path == path).count()
+        }
+    }
+
+    /// Uma extensão como o Keiyoushi publica hoje, com o pacote numa release do GitHub.
+    pub fn extension(slug: &str, version: &str, warning: &str) -> Value {
+        let release = format!("https://github.com/keiyoushi/extensions/releases/download/f8f1cfa-2/tachiyomi-pt.{slug}-v{version}");
+        json!({
+            "name": slug,
+            "packageName": format!("eu.kanade.tachiyomi.extension.pt.{slug}"),
+            "resources": {
+                "apkUrl": format!("{release}.apk"),
+                "iconUrl": format!("https://cdn.jsdelivr.net/gh/keiyoushi/extensions-source@main/src/pt/{slug}/res/mipmap-xhdpi/ic_launcher.png"),
+                "jarUrl": format!("{release}.jar"),
+            },
+            "extensionLib": "1.6",
+            "versionCode": "106003",
+            "versionName": version,
+            "contentWarning": warning,
+            "sources": [{ "id": "551908063793499841", "name": slug, "language": "pt-BR", "homeUrl": format!("https://{slug}.com") }],
+        })
+    }
+
+    pub fn store_json(extensions: &[Value]) -> Vec<u8> {
+        serde_json::to_vec_pretty(&json!({
+            "name": "Keiyoushi",
+            "badgeLabel": "KEI",
+            "signingKey": MIHON_KEY,
+            "contact": { "website": "https://keiyoushi.github.io", "discord": "https://discord.gg/x" },
+            "iconUrl": "https://keiyoushi.github.io/android-chrome-192x192.png",
+            "extensionList": { "extensions": extensions },
+        }))
+        .unwrap()
+    }
+
+    fn varint(mut value: u64, out: &mut Vec<u8>) {
+        while value >= 0x80 {
+            out.push((value as u8) | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+
+    fn bytes(field: u64, value: &[u8], out: &mut Vec<u8>) {
+        varint(field << 3 | 2, out);
+        varint(value.len() as u64, out);
+        out.extend_from_slice(value);
+    }
+
+    fn text(field: u64, value: &Value, out: &mut Vec<u8>) {
+        if let Some(value) = value.as_str() {
+            bytes(field, value.as_bytes(), out);
+        }
+    }
+
+    fn number(field: u64, value: u64, out: &mut Vec<u8>) {
+        varint(field << 3, out);
+        varint(value, out);
+    }
+
+    /// O mesmo conteúdo em protobuf, com os números de campo do Mihon e o `jarUrl` (501) do Suwayomi.
+    fn extension_pb(e: &Value) -> Vec<u8> {
+        let mut out = Vec::new();
+        text(1, &e["name"], &mut out);
+        text(2, &e["packageName"], &mut out);
+        let mut resources = Vec::new();
+        text(1, &e["resources"]["apkUrl"], &mut resources);
+        text(2, &e["resources"]["iconUrl"], &mut resources);
+        text(501, &e["resources"]["jarUrl"], &mut resources);
+        bytes(3, &resources, &mut out);
+        text(4, &e["extensionLib"], &mut out);
+        number(5, e["versionCode"].as_str().and_then(|v| v.parse().ok()).unwrap_or(1), &mut out);
+        text(6, &e["versionName"], &mut out);
+        let warning = match e["contentWarning"].as_str() {
+            Some("CONTENT_WARNING_SAFE") => 1,
+            Some("CONTENT_WARNING_MIXED") => 2,
+            Some("CONTENT_WARNING_NSFW") => 3,
+            _ => 0,
+        };
+        if warning != 0 {
+            number(7, warning, &mut out);
+        }
+        for source in e["sources"].as_array().into_iter().flatten() {
+            let mut s = Vec::new();
+            number(1, source["id"].as_str().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) as u64, &mut s);
+            text(2, &source["name"], &mut s);
+            text(3, &source["language"], &mut s);
+            text(4, &source["homeUrl"], &mut s);
+            // Campo que este Prancha não conhece: tem de ser ignorado.
+            bytes(5, b"https://espelho.exemplo.com", &mut s);
+            bytes(8, &s, &mut out);
+        }
+        out
+    }
+
+    pub fn store_pb_raw(extensions: &[Value], list_url: Option<&str>) -> Vec<u8> {
+        let mut out = Vec::new();
+        bytes(1, b"Keiyoushi", &mut out);
+        bytes(2, b"KEI", &mut out);
+        bytes(3, MIHON_KEY.as_bytes(), &mut out);
+        let mut contact = Vec::new();
+        bytes(1, b"https://keiyoushi.github.io", &mut contact);
+        bytes(2, b"https://discord.gg/x", &mut contact);
+        bytes(4, &contact, &mut out);
+        bytes(5, b"https://keiyoushi.github.io/android-chrome-192x192.png", &mut out);
+        match list_url {
+            Some(url) => bytes(102, url.as_bytes(), &mut out),
+            None => {
+                let mut list = Vec::new();
+                for e in extensions {
+                    bytes(1, &extension_pb(e), &mut list);
+                }
+                bytes(101, &list, &mut out);
+            }
+        }
+        out
+    }
+
+    pub fn list_pb(extensions: &[Value]) -> Vec<u8> {
+        let mut list = Vec::new();
+        for e in extensions {
+            bytes(1, &extension_pb(e), &mut list);
+        }
+        list
+    }
+
+    pub fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// `index.pb` como o Keiyoushi publica: protobuf comprimido em gzip.
+    pub fn store_pb(extensions: &[Value]) -> Vec<u8> {
+        gzip(&store_pb_raw(extensions, None))
+    }
+
+    /// O `repo.json` legado, como existiu até 16/12/2026.
+    pub fn legacy_repo(index_v2: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({ "index_v2": index_v2, "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": MIHON_KEY } })).unwrap()
+    }
+
+    /// Catálogo do tamanho do real: 1731 extensões, como o `index.json` de 17/12/2026.
+    pub fn keiyoushi_sized(count: usize) -> Vec<Value> {
+        let warnings = ["CONTENT_WARNING_SAFE", "CONTENT_WARNING_MIXED", "CONTENT_WARNING_NSFW"];
+        (0..count).map(|at| extension(&format!("fonte{at:04}"), "1.6.3", warnings[at % 3])).collect()
+    }
+}
+
+fn astratoons(version: &str) -> Value {
+    mihon_store::extension("astratoons", version, "CONTENT_WARNING_SAFE")
+}
+
+const ASTRATOONS: &str = "eu.kanade.tachiyomi.extension.pt.astratoons";
+
+/// O Keiyoushi de hoje: sem `repo.json`, com a loja em `index.pb` e a mesma loja em JSON no `index.json`.
+fn keiyoushi_today(extensions: &[Value]) -> mihon_store::Site {
+    let site = mihon_store::Site::new();
+    site.put("/index.pb", mihon_store::store_pb(extensions));
+    site.put("/index.json", mihon_store::store_json(extensions));
+    site
+}
+
+/// O estado que o Prancha 0.14.0 gravou para o Keiyoushi: o endereço do `repo.json` e o catálogo de 8/11/2026.
+fn stored_like_0_14(core: &Core, site: &mihon_store::Site, extensions: &[Value]) -> String {
+    stored_like_0_14_at(core, &site.url("/repo.json"), &site.url("/index.json"), extensions)
+}
+
+/// A linha que o Prancha 0.14.0 gravou para o Keiyoushi: o endereço do `repo.json` e o catálogo que ele leu do `index.json`.
+fn stored_like_0_14_at(core: &Core, repo_json: &str, index_json: &str, extensions: &[Value]) -> String {
+    let id = "mihon-antigo";
+    core.db()
+        .execute(
+            "INSERT INTO source_repositories (id, url, name, website, index_url, public_key, key_fingerprint, status, last_sync_at, last_success_at, extension_count, added_at)
+             VALUES (?1, ?2, 'Keiyoushi', 'https://keiyoushi.github.io', ?3, ?4, ?4, 'ok', 1, 1, ?5, 1)",
+            rusqlite::params![id, repo_json, index_json, MIHON_KEY, extensions.len() as i64],
+        )
+        .unwrap();
+    for e in extensions {
+        let entry = json!({
+            "id": e["packageName"], "name": e["name"], "version": e["versionName"], "languages": ["pt-BR"], "runtime": suwayomi::RUNTIME, "apiVersion": "1",
+            "minAppVersion": APP_VERSION, "artifactUrl": e["resources"]["jarUrl"], "size": 0, "sha256": "", "signatureUrl": "", "contentRating": "general",
+            "sources": [{ "id": "551908063793499841", "name": e["name"], "language": "pt-BR", "contentRating": "general" }],
+            "capabilities": { "network": true, "storage": false, "authentication": false, "allowedHosts": [] },
+        });
+        core.db()
+            .execute("INSERT INTO repository_extensions (repository_id, extension_id, name, version, entry) VALUES (?1, ?2, ?3, ?4, ?5)", rusqlite::params![id, e["packageName"].as_str(), e["name"].as_str(), e["versionName"].as_str(), entry.to_string()])
+            .unwrap();
+    }
+    id.to_string()
+}
+
+fn catalog_version(core: &Core, extension_id: &str) -> Option<String> {
+    repository::catalog(&core.db(), &CatalogQuery { limit: Some(5000), ..Default::default() }, APP_VERSION).unwrap().into_iter().find(|i| i.entry.id == extension_id).map(|i| i.entry.version)
+}
+
+#[test]
+fn an_error_page_over_the_limit_still_reports_its_status() {
+    let page = mihon_store::github_not_found();
+    assert!(page.len() as u64 > LIMITS.max_bytes);
+    let server = serve(move |seen| {
+        let reply = Reply::status(404).body(page.clone());
+        if seen.path == "/sem-tamanho" { reply.without_length() } else { reply }
+    });
+    for path in ["/declarado", "/sem-tamanho"] {
+        let response = fetch(&server.url(path), Access::Public).unwrap_or_else(|e| panic!("{path}: {e:?}"));
+        assert_eq!(response.status, 404, "{path}");
+        assert!(response.body.len() as u64 <= LIMITS.max_bytes, "o corpo de um erro também respeita o limite: {path}");
+    }
+}
+
+#[test]
+fn the_current_keiyoushi_layout_is_read_from_index_pb() {
+    let (_dir, core) = core();
+    let extensions = [astratoons("1.6.3"), mihon_store::extension("mista", "1.0.0", "CONTENT_WARNING_MIXED"), mihon_store::extension("adulta", "2.1.0", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
+    let site = keiyoushi_today(&extensions);
+    let store = site.url("/index.pb");
+
+    // O endereço que o Keiyoushi divulga, a pasta e o `repo.json` antigo levam à mesma loja.
+    for address in [store.clone(), site.server.base.clone(), site.url("/"), site.url("/repo.json")] {
+        let preview = repository::preview(&core, &address).unwrap_or_else(|e| panic!("{address}: {e}"));
+        assert_eq!((preview.url.as_str(), preview.name.as_str(), preview.fingerprint.as_str(), preview.extension_count), (store.as_str(), "Keiyoushi", MIHON_KEY, 3), "{address}");
+        assert!(preview.external);
+        assert_eq!(preview.website.as_deref(), Some("https://keiyoushi.github.io"));
+    }
+
+    let added = repository::add(&core, &store, MIHON_KEY).unwrap();
+    assert_eq!((added.url.as_str(), added.status.as_str(), added.extension_count), (store.as_str(), "ok", 3));
+    let items = repository::catalog(&core.db(), &CatalogQuery::default(), APP_VERSION).unwrap();
+    let astra = items.iter().find(|i| i.entry.id == ASTRATOONS).unwrap();
+    assert_eq!(astra.entry.version, "1.6.3");
+    assert_eq!(astra.entry.artifact_url, "https://github.com/keiyoushi/extensions/releases/download/f8f1cfa-2/tachiyomi-pt.astratoons-v1.6.3.jar");
+    assert_eq!(astra.entry.content_rating, "general");
+    assert!(items.iter().filter(|i| i.entry.id != ASTRATOONS).all(|i| i.entry.content_rating == "adult"));
+    assert_eq!(repository::sync(&core, &added.id).unwrap().status, "ok");
+    assert_eq!(site.requested("/index.json"), 0, "a loja é lida uma vez, pelo endereço que o repositório divulga");
+}
+
+#[test]
+fn a_legacy_repo_json_leads_to_the_store_it_names() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    site.remove("/index.json");
+    site.put("/legado/repo.json", mihon_store::legacy_repo(&site.url("/index.pb")));
+    let preview = repository::preview(&core, &site.url("/legado/repo.json")).unwrap();
+    assert_eq!((preview.url.as_str(), preview.extension_count), (site.url("/index.pb").as_str(), 1));
+}
+
+#[test]
+fn a_repository_saved_with_the_removed_repo_json_moves_to_the_store() {
+    let (_dir, core) = core();
+    let old = [astratoons("1.6.2"), mihon_store::extension("antiga", "1.0.0", "CONTENT_WARNING_SAFE")];
+    let site = keiyoushi_today(&[astratoons("1.6.3"), mihon_store::extension("nova", "1.0.0", "CONTENT_WARNING_SAFE")]);
+    let id = stored_like_0_14(&core, &site, &old);
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+
+    // O `repo.json` foi apagado: o GitHub responde a página de 404.
+    let info = repository::sync(&core, &id).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    assert_eq!((info.status.as_str(), info.url.as_str(), info.extension_count, info.last_error.as_deref()), ("ok", site.url("/index.pb").as_str(), 2, None));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.3"), "o catálogo mostrado é o que acabou de ser lido");
+    assert_eq!(catalog_ids(&core), ["eu.kanade.tachiyomi.extension.pt.astratoons", "eu.kanade.tachiyomi.extension.pt.nova"]);
+}
+
+#[test]
+fn a_moved_store_still_answers_to_the_pinned_key() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+    let other = mihon_store::store_pb_raw(&[astratoons("1.6.3")], None);
+    // Troca só os bytes da chave: o protobuf não é texto, e convertê-lo para String estragaria os comprimentos.
+    let at = other.windows(MIHON_KEY.len()).position(|w| w == MIHON_KEY.as_bytes()).expect("a chave está na loja");
+    let mut changed = other.clone();
+    changed[at..at + MIHON_KEY.len()].copy_from_slice("b".repeat(64).as_bytes());
+    site.put("/index.pb", mihon_store::gzip(&changed));
+    assert_eq!(code(repository::sync(&core, &id)), "repo_key_changed");
+    let info = repository::get(&core.db(), &id).unwrap();
+    assert_eq!((info.status.as_str(), info.url.as_str()), ("key_changed", site.url("/repo.json").as_str()), "nem o endereço muda sem a revisão");
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+}
+
+#[test]
+fn a_catalog_the_size_of_keiyoushi_is_read_whole_in_both_formats() {
+    let extensions = mihon_store::keiyoushi_sized(1731);
+    let json_bytes = mihon_store::store_json(&extensions);
+    let pb = mihon_store::store_pb(&extensions);
+    assert!(json_bytes.len() > 1_000_000, "{}", json_bytes.len());
+    for (path, body) in [("/index.pb", pb.clone()), ("/loja.json", json_bytes), ("/sem-gzip.pb", mihon_store::store_pb_raw(&extensions, None))] {
+        let (_dir, core) = core();
+        let site = mihon_store::Site::new();
+        site.put(path, body);
+        let added = repository::add(&core, &site.url(path), MIHON_KEY).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(added.extension_count, 1731, "{path}");
+        let items = repository::catalog(&core.db(), &CatalogQuery { limit: Some(5000), ..Default::default() }, APP_VERSION).unwrap();
+        assert_eq!(items.len(), 1731, "{path}");
+    }
+
+    // Lista em outro arquivo (`extensionListUrl`), também aceita pelo Mihon.
+    let (_dir, core) = core();
+    let site = mihon_store::Site::new();
+    site.put("/lista.pb", mihon_store::gzip(&mihon_store::list_pb(&extensions)));
+    site.put("/index.pb", mihon_store::gzip(&mihon_store::store_pb_raw(&[], Some(&site.url("/lista.pb")))));
+    assert_eq!(repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap().extension_count, 1731);
+}
+
+#[test]
+fn the_index_limit_counts_the_unpacked_bytes_and_refuses_only_above_it() {
+    const MAX_INDEX: usize = 8 * 1024 * 1024;
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    // Logo abaixo do limite: aceito, mesmo com mais de 8 mil extensões.
+    // O tamanho de cada extensão varia um pouco com o número no nome: mede a média em mil e fica a 3% do limite.
+    let sample = mihon_store::store_pb_raw(&mihon_store::keiyoushi_sized(1000), None).len();
+    let many = mihon_store::keiyoushi_sized(MAX_INDEX * 1000 / sample * 97 / 100);
+    let near = mihon_store::store_pb_raw(&many, None);
+    assert!(near.len() < MAX_INDEX && near.len() > MAX_INDEX * 9 / 10, "{}", near.len());
+    site.put("/index.pb", mihon_store::gzip(&near));
+    assert_eq!(repository::sync(&core, &added.id).unwrap().extension_count as usize, many.len());
+
+    // Um gzip pequeno que se expande além do limite é recusado sem trocar o catálogo.
+    let mut bomb = mihon_store::store_pb_raw(&[astratoons("1.6.3")], None);
+    bomb.resize(MAX_INDEX + 1024, 0);
+    let packed = mihon_store::gzip(&bomb);
+    assert!(packed.len() < 64 * 1024, "{}", packed.len());
+    site.put("/index.pb", packed);
+    let error = repository::sync(&core, &added.id).unwrap_err();
+    assert!(error.to_string().contains("limite"), "{error}");
+    assert_eq!(repository::get(&core.db(), &added.id).unwrap().extension_count as usize, many.len());
+}
+
+#[test]
+fn a_broken_store_keeps_the_last_catalog_and_the_next_good_one_recovers() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    let mut failures: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
+    failures.push(("protobuf quebrado", Box::new(|| site.put("/index.pb", mihon_store::gzip(&[0x0a, 0xff, 0xff, 0x01])))));
+    failures.push(("gzip cortado", Box::new(|| site.put("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")])[..40].to_vec()))));
+    failures.push(("JSON quebrado", Box::new(|| site.put("/index.pb", b"{\"name\": \"Keiyoushi\", ".to_vec()))));
+    failures.push(("download interrompido", Box::new(|| site.cut_short("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")])))));
+    failures.push(("HTTP 500", Box::new(|| site.answer("/index.pb", 500, "erro"))));
+    failures.push(("HTTP 404", Box::new(|| site.remove("/index.pb"))));
+    for (case, break_it) in &failures {
+        break_it();
+        let error = repository::sync(&core, &added.id).unwrap_err();
+        let info = repository::get(&core.db(), &added.id).unwrap();
+        assert_eq!((info.status.as_str(), info.extension_count), ("error", 1), "{case}");
+        assert_eq!(info.last_error.as_deref(), Some(error.to_string().as_str()), "{case}");
+        assert!(!error.to_string().contains("maior que o limite"), "{case}: {error}");
+        assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.3"), "{case}");
+    }
+    // A mensagem diz o que o servidor respondeu.
+    site.answer("/index.pb", 500, "erro");
+    assert!(repository::sync(&core, &added.id).unwrap_err().to_string().contains("500"));
+    site.remove("/index.pb");
+    assert!(repository::sync(&core, &added.id).unwrap_err().to_string().contains("404"));
+
+    site.put("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")]));
+    let info = repository::sync(&core, &added.id).unwrap();
+    assert_eq!((info.status.as_str(), info.last_error.as_deref()), ("ok", None));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.4"));
+}
+
+// Instalação pelo Suwayomi: um servidor de mentira que responde como o v2.4.2366 de verdade.
+
+#[derive(Clone)]
+enum InstallOutcome {
+    Installs(&'static str),
+    Fails(&'static str),
+    NotInstalled,
+}
+
+struct StoreSuwayomi {
+    server: http::Server,
+    outcome: Arc<std::sync::Mutex<InstallOutcome>>,
+}
+
+impl StoreSuwayomi {
+    fn new(outcome: InstallOutcome) -> Self {
+        let outcome = Arc::new(std::sync::Mutex::new(outcome));
+        let shared = outcome.clone();
+        let server = serve(move |seen| {
+            let call: Value = serde_json::from_slice(&seen.body).unwrap();
+            let query = call["query"].as_str().unwrap();
+            let data = |field: &str, value: Value| Reply::ok(json!({ "data": { field: value } }).to_string());
+            let error = |field: &str, message: &str| Reply::ok(json!({ "data": { field: null }, "errors": [{ "message": format!("Exception while fetching data (/{field}) : {message}\r\n\r\neu.kanade.tachiyomi.network.HttpException: {message}\n\tat suwayomi.tachidesk.manga.impl.extension.Extension.fetchExtensionFile(Extension.kt:1)") }] }).to_string());
+            if query.contains("addExtensionStore") {
+                // Como o servidor real: o `repo.json` apagado responde 404.
+                return if call["variables"]["u"].as_str().unwrap().ends_with("/repo.json") {
+                    error("addExtensionStore", "HTTP error 404")
+                } else {
+                    data("addExtensionStore", json!({ "extensionStore": { "signingKey": MIHON_KEY } }))
+                };
+            }
+            if query.contains("fetchExtensions") {
+                return data("fetchExtensions", json!({ "extensions": [{ "pkgName": ASTRATOONS }] }));
+            }
+            if query.contains("updateExtension") {
+                return match shared.lock().unwrap().clone() {
+                    InstallOutcome::Installs(version) => data(
+                        "updateExtension",
+                        json!({ "extension": { "isInstalled": true, "versionName": version, "source": { "nodes": [{ "id": "551908063793499841", "name": "Astratoons", "lang": "pt-BR", "contentWarning": "SAFE", "supportsLatest": true }] } } }),
+                    ),
+                    InstallOutcome::Fails(message) => error("updateExtension", message),
+                    InstallOutcome::NotInstalled => data("updateExtension", json!({ "extension": { "isInstalled": false, "versionName": "1.6.3", "source": { "nodes": [] } } })),
+                };
+            }
+            Reply::status(404)
+        });
+        StoreSuwayomi { server, outcome }
+    }
+
+    fn set(&self, outcome: InstallOutcome) {
+        *self.outcome.lock().unwrap() = outcome;
+    }
+
+    fn stores_added(&self) -> Vec<String> {
+        self.server.seen().iter().filter_map(|s| serde_json::from_slice::<Value>(&s.body).ok()).filter(|c| c["query"].as_str().is_some_and(|q| q.contains("addExtensionStore"))).map(|c| c["variables"]["u"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+/// O componente já baixado, como na máquina de quem usa: só os arquivos que `ensure_component` confere.
+fn core_with_store_bridge(fake: &StoreSuwayomi) -> (tempfile::TempDir, Core) {
+    let (dir, core) = core();
+    let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
+    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+        std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+        std::fs::write(component.join(file), b"falso").unwrap();
+    }
+    suwayomi::attach(&core, &fake.server.base).unwrap();
+    (dir, core)
+}
+
+#[test]
+fn installing_from_a_repository_saved_with_repo_json_uses_the_store_address() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+
+    // Antes de sincronizar: o que a pessoa tem no app depois de 16/12.
+    let installed = install::install(&core, &id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    assert_eq!(fake.stores_added().last().map(String::as_str), Some(site.url("/index.pb").as_str()), "o componente recebe a loja, e não o arquivo apagado");
+    assert_eq!(installed.version, "1.6.3", "vale a versão que o componente instalou, e não a do catálogo antigo");
+    assert_eq!(installed.sources.len(), 1);
+    assert_eq!(repository::get(&core.db(), &id).unwrap().url, site.url("/index.pb"));
+}
+
+#[test]
+fn a_mihon_install_that_fails_records_nothing_and_can_be_tried_again() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Fails("HTTP error 404"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    for (outcome, status) in [(InstallOutcome::Fails("HTTP error 404"), Some("404")), (InstallOutcome::Fails("HTTP error 403"), Some("403")), (InstallOutcome::Fails("HTTP error 500"), Some("500")), (InstallOutcome::NotInstalled, None)] {
+        fake.set(outcome);
+        let error = install::install(&core, &added.id, ASTRATOONS).unwrap_err();
+        assert!(install::list(&core.db()).unwrap().is_empty(), "{error}");
+        if let Some(status) = status {
+            assert_eq!(error.code(), "extension_download", "{error}");
+            assert!(error.to_string().contains(status) && error.to_string().contains("pacote"), "{error}");
+        } else {
+            assert_eq!(error.code(), "extension_install");
+        }
+    }
+
+    fake.set(InstallOutcome::Installs("1.6.3"));
+    assert_eq!(install::install(&core, &added.id, ASTRATOONS).unwrap().version, "1.6.3");
+    assert_eq!(code(install::install(&core, &added.id, ASTRATOONS)), "extension_installed");
+    assert_eq!(install::list(&core.db()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_store_the_component_cannot_read_is_reported_as_the_repository() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    site.put("/repo.json", mihon_store::legacy_repo(&site.url("/index.pb")));
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+    // Um repositório que só o Prancha consegue ler pelo `repo.json` e o componente não: o erro é do repositório, e não da fonte.
+    core.db().execute("UPDATE source_repositories SET url = ?2 WHERE id = ?1", rusqlite::params![id, site.url("/sumiu/repo.json")]).unwrap();
+    let error = install::install(&core, &id, ASTRATOONS).unwrap_err();
+    assert!(!error.to_string().starts_with("A fonte respondeu"), "{error}");
+    assert!(error.to_string().contains("404"), "{error}");
+    assert!(install::list(&core.db()).unwrap().is_empty());
+}
+
+// Com a internet e um Suwayomi v2.4.2366 de verdade já no ar (java -jar), apontado por PRANCHA_SUWAYOMI_URL.
+// Rode com `PRANCHA_SUWAYOMI_URL=http://127.0.0.1:4567 cargo test --test extensions real_store -- --ignored --nocapture`.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_store_keiyoushi_today_installs_astratoons_through_a_real_suwayomi() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let address = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let start = |dir: &std::path::Path| {
+        let core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
+        let component = dir.join("suwayomi").join(suwayomi::VERSION);
+        for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+            std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+            std::fs::write(component.join(file), b"falso").unwrap();
+        }
+        suwayomi::attach(&core, &base).unwrap();
+        core
+    };
+    let core = start(dir.path());
+
+    let started = Instant::now();
+    let preview = repository::preview(&core, &address).unwrap();
+    println!("prévia: {} extensões, chave {}, endereço {} ({:?})", preview.extension_count, preview.fingerprint, preview.url, started.elapsed());
+    assert_eq!((preview.name.as_str(), preview.fingerprint.as_str()), ("Keiyoushi", MIHON_KEY));
+    let added = repository::add(&core, &preview.url, &preview.fingerprint).unwrap();
+    assert_eq!(added.extension_count as usize, preview.extension_count);
+    let version = catalog_version(&core, ASTRATOONS).expect("a Astratoons está no catálogo");
+    println!("catálogo: {} extensões; Astratoons {version}", added.extension_count);
+
+    let installed = install::install(&core, &added.id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("instalada: {} {} com {} fonte(s)", installed.name, installed.version, installed.sources.len());
+    assert_eq!(installed.version, version);
+    assert!(!installed.sources.is_empty());
+    drop(core);
+
+    // Reabre a mesma pasta: o repositório e a extensão continuam lá.
+    let core = start(dir.path());
+    let again = install::list(&core.db()).unwrap();
+    assert_eq!(again.iter().map(|e| (e.id.as_str(), e.version.as_str())).collect::<Vec<_>>(), [(ASTRATOONS, version.as_str())]);
+    assert_eq!(repository::sync(&core, &added.id).unwrap().status, "ok");
+    install::remove(&core, ASTRATOONS).unwrap();
+}
+
+/// A Astratoons 1.6.2 como estava no catálogo da pessoa (índice de 08/11/2026): o pacote saiu da release `b035310-2`.
+fn astratoons_of_november() -> Value {
+    let mut extension = astratoons("1.6.2");
+    let release = "https://github.com/keiyoushi/extensions/releases/download/b035310-2/tachiyomi-pt.astratoons-v1.6.2";
+    extension["resources"]["jarUrl"] = json!(format!("{release}.jar"));
+    extension["resources"]["apkUrl"] = json!(format!("{release}.apk"));
+    extension
+}
+
+fn real_core(dir: &std::path::Path, base: &str) -> Core {
+    let mut core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
+    core.net = Arc::new(Net::new(true));
+    let component = dir.join("suwayomi").join(suwayomi::VERSION);
+    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+        std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+        std::fs::write(component.join(file), b"falso").unwrap();
+    }
+    suwayomi::attach(&core, base).unwrap();
+    core
+}
+
+// O estado de quem usava o 0.14.0: endereço do `repo.json` (apagado) e catálogo de novembro, com a Astratoons 1.6.2.
+// Rode com `PRANCHA_SUWAYOMI_URL=http://127.0.0.1:4567 cargo test --test extensions real_repository_saved -- --ignored --nocapture`.
+// PRANCHA_KEIYOUSHI_FOLDER troca a pasta (padrão: https://github.com/keiyoushi/extensions/raw/repo).
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_repository_saved_by_0_14_recovers_and_installs_through_a_real_suwayomi() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let folder = std::env::var("PRANCHA_KEIYOUSHI_FOLDER").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo".into());
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+    let id = stored_like_0_14_at(&core, &format!("{folder}/repo.json"), &format!("{folder}/index.json"), &[astratoons_of_november()]);
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+
+    // Direto em Instalar, como na captura de tela: sem sincronizar antes.
+    let installed = install::install(&core, &id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    let info = repository::get(&core.db(), &id).unwrap();
+    println!("instalada: {} {} com {} fonte(s); repositório agora em {} com {} extensões", installed.name, installed.version, installed.sources.len(), info.url, info.extension_count);
+    assert_eq!((info.status.as_str(), info.url.as_str()), ("ok", format!("{folder}/index.pb").as_str()));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some(installed.version.as_str()), "o catálogo e a instalação dizem a mesma versão");
+    assert_ne!(installed.version, "1.6.2");
+    assert!(!installed.sources.is_empty());
+    install::remove(&core, ASTRATOONS).unwrap();
+}
+
+// Os dois tipos de repositório lado a lado, com a rede de verdade: o de demonstração do Prancha (WASM assinado) e o Keiyoushi.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_native_and_mihon_repositories_work_side_by_side() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let keiyoushi = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+
+    let demo = repository::preview(&core, "https://raw.githubusercontent.com/CAKeysama/prancha/main/extensions/demo-repo/prancha-repo.json").unwrap();
+    let demo = repository::add(&core, &demo.url, &demo.fingerprint).unwrap();
+    let mihon = repository::preview(&core, &keiyoushi).unwrap();
+    let mihon = repository::add(&core, &mihon.url, &mihon.fingerprint).unwrap();
+    let all = repository::sync_all(&core).unwrap();
+    println!("{}", all.iter().map(|r| format!("{} {} {} extensões", r.name, r.status, r.extension_count)).collect::<Vec<_>>().join("; "));
+    assert!(all.iter().all(|r| r.status == "ok" && r.last_error.is_none()));
+
+    let acervo = install::install(&core, &demo.id, "prancha.demonstracao.acervo").unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    let popular = sources::popular(&core, &acervo.id, &acervo.sources[0].id, 1, None, None).unwrap();
+    println!("demonstração: {} {}, {} obra(s) na primeira página", acervo.name, acervo.version, popular.results.len());
+    assert!(!popular.results.is_empty());
+    let astratoons = install::install(&core, &mihon.id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("Keiyoushi: {} {}", astratoons.name, astratoons.version);
+    assert_eq!(install::list(&core.db()).unwrap().len(), 2);
+    install::remove(&core, ASTRATOONS).unwrap();
+    install::remove(&core, &acervo.id).unwrap();
+}
+
+// O pacote que sumiu da release continua dando 404, agora com a causa certa e sem registro falso.
+// Use um Suwayomi limpo (sem a loja do Keiyoushi), em PRANCHA_SUWAYOMI_URL.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi limpo no ar"]
+fn real_suwayomi_reports_a_removed_package_as_404() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+    let site = mihon_store::Site::new();
+    site.put("/index.pb", mihon_store::store_pb(&[astratoons_of_november()]));
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    for _ in 0..2 {
+        let error = install::install(&core, &added.id, ASTRATOONS).unwrap_err();
+        println!("{}: {error}", error.code());
+        assert_eq!(error.code(), "extension_download");
+        assert!(error.to_string().contains("404"), "{error}");
+        assert!(install::list(&core.db()).unwrap().is_empty(), "nada fica registrado");
+    }
+}
+
+// O Suwayomi traz só a casca de android.os.LocaleList (todo método lança "Stub!"). A ToonLivre 1.6.91 chama
+// LocaleList.getDefault() ao montar o cabeçalho de idioma de cada pedido, então falhava antes de falar com o site.
+// Aqui o próprio Prancha inicia um Suwayomi de verdade, como no Windows, e a fonte é chamada pelo caminho do app.
+// Rode no Linux com `PRANCHA_SUWAYOMI_JAR=<Suwayomi-Server-v2.4.2366.jar> PRANCHA_JAVA=$(which java)
+// cargo test --test extensions real_toonlivre -- --ignored --nocapture`. PRANCHA_KEIYOUSHI_URL troca o endereço do Keiyoushi.
+#[cfg(unix)]
+#[test]
+#[ignore = "depende da internet, do jar do Suwayomi e de um Java"]
+fn real_toonlivre_reaches_the_site_through_the_suwayomi_started_by_prancha() {
+    const TOONLIVRE: &str = "eu.kanade.tachiyomi.extension.pt.mangalivre";
+    let jar = std::env::var("PRANCHA_SUWAYOMI_JAR").expect("PRANCHA_SUWAYOMI_JAR");
+    let java = std::env::var("PRANCHA_JAVA").expect("PRANCHA_JAVA");
+    let keiyoushi = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
+    std::fs::create_dir_all(component.join("bin")).unwrap();
+    std::fs::create_dir_all(component.join("jre/bin")).unwrap();
+    std::os::unix::fs::symlink(&jar, component.join("bin/Suwayomi-Server.jar")).unwrap();
+    std::os::unix::fs::symlink(&java, component.join("jre/bin/javaw.exe")).unwrap();
+    let core = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
+
+    let preview = repository::preview(&core, &keiyoushi).unwrap();
+    let added = repository::add(&core, &preview.url, &preview.fingerprint).unwrap();
+    let extension = install::install(&core, &added.id, TOONLIVRE).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("instalada: {} {}", extension.name, extension.version);
+    let source = &extension.sources[0];
+
+    for (name, outcome) in [
+        ("populares", sources::popular(&core, &extension.id, &source.id, 1, None, None)),
+        ("busca", sources::search(&core, &extension.id, &source.id, "a", 1, None, None)),
+    ] {
+        match outcome {
+            Ok(page) => {
+                println!("{name}: {} obra(s)", page.results.len());
+                assert!(!page.results.is_empty(), "{name}");
+            }
+            Err(error) => {
+                println!("{name}: {}: {error}", error.code());
+                assert!(!error.to_string().contains("Stub!"), "{name}: {error}");
+            }
+        }
+    }
+    install::remove(&core, TOONLIVRE).unwrap();
 }

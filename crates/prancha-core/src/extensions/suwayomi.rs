@@ -21,9 +21,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::doh::Provider;
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use super::signing::sha256_hex;
+use super::sources::SourceChapter;
 use crate::core::Core;
 use crate::error::{AppError, AppResult};
 
@@ -36,6 +38,10 @@ const PACKAGE_SHA256: &str = "b955f374a8d94b8d1c2750ae28fa7eb2066b479957561b5ba9
 const PACKAGE_BYTES: u64 = 343_828_201;
 const JAR: &str = "bin/Suwayomi-Server.jar";
 const JAVA: &str = "jre/bin/javaw.exe";
+/// Classes do Android que o Suwayomi só traz como casca (todo método lança "Stub!"). Vem antes dele no classpath.
+/// Gerado por `node scripts/build-suwayomi-compat.mjs` a partir de `crates/prancha-core/suwayomi-compat/src`.
+const COMPAT_JAR: &str = "prancha-compat.jar";
+const COMPAT_BYTES: &[u8] = include_bytes!("../../suwayomi-compat/prancha-compat.jar");
 const USER: &str = "prancha";
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
@@ -52,6 +58,10 @@ const MAX_MESSAGE_CHARS: usize = 300;
 pub struct Suwayomi {
     installing: Mutex<()>,
     server: Mutex<Option<Server>>,
+    /// Endereço local que passa pela verificação anti-robô (ver solver.rs). Sem ele (testes), o servidor não pede.
+    pub solver_url: std::sync::OnceLock<String>,
+    /// Porta do túnel do DNS sobre HTTPS (dns_proxy.rs), aberto no primeiro início com a opção ligada.
+    dns_proxy: std::sync::OnceLock<Option<u16>>,
 }
 
 struct Server {
@@ -99,6 +109,44 @@ fn root(core: &Core) -> PathBuf {
 
 fn is_complete(dir: &Path) -> bool {
     dir.join(JAR).is_file() && dir.join(JAVA).is_file()
+}
+
+/// Grava o jar de compatibilidade na pasta do componente quando falta ou mudou (uma versão nova do Prancha).
+fn place_compat(dir: &Path) -> AppResult<()> {
+    let path = dir.join(COMPAT_JAR);
+    if std::fs::read(&path).is_ok_and(|current| current == COMPAT_BYTES) {
+        return Ok(());
+    }
+    let partial = dir.join(format!("{COMPAT_JAR}.part"));
+    let written = std::fs::write(&partial, COMPAT_BYTES).and_then(|()| std::fs::rename(&partial, &path));
+    match written {
+        Ok(()) => Ok(()),
+        // No Windows, um servidor ainda aberto prende o arquivo. O antigo continua servindo até o próximo início.
+        Err(error) if path.is_file() => {
+            log::warn!("suwayomi: não foi possível trocar {COMPAT_JAR}: {error}");
+            let _ = std::fs::remove_file(&partial);
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// O ponto de entrada que o manifesto do jar declara, o mesmo que `-jar` usaria.
+fn main_class(jar: &Path) -> AppResult<String> {
+    let file = std::fs::File::open(jar)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| failed("component_start", e.to_string()))?;
+    let mut manifest = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("META-INF/MANIFEST.MF").map_err(|e| failed("component_start", e.to_string()))?, &mut manifest)?;
+    manifest_main_class(&manifest).ok_or_else(|| failed("component_start", "O jar do componente não declara o ponto de entrada."))
+}
+
+fn manifest_main_class(manifest: &str) -> Option<String> {
+    manifest.lines().find_map(|line| line.strip_prefix("Main-Class:")).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
+}
+
+/// O jar do Prancha primeiro: a classe dele vale no lugar da casca que está dentro do Suwayomi.
+fn class_path() -> AppResult<std::ffi::OsString> {
+    std::env::join_paths([COMPAT_JAR, JAR]).map_err(|e| failed("component_start", e.to_string()))
 }
 
 fn report(core: &Core, stage: &str, percent: u64) {
@@ -240,6 +288,10 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
     getrandom::fill(&mut secret).map_err(|e| failed("component_start", e.to_string()))?;
     let password = sha256_hex(&secret);
 
+    place_compat(dir)?;
+    let class_path = class_path()?;
+    let main_class = main_class(&dir.join(JAR))?;
+
     let setting = |name: &str, value: &str| format!("-Dsuwayomi.tachidesk.config.server.{name}={value}");
     let mut command = Command::new(dir.join(JAVA));
     command
@@ -255,10 +307,16 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
         .arg(setting("webUIEnabled", "false"))
         .arg(setting("initialOpenInBrowserEnabled", "false"))
         .arg(setting("systemTrayEnabled", "false"))
-        // Sem navegador embutido nem serviço para passar por verificações anti-robô: fontes que dependem disso falham com um erro.
+        // Sem o navegador embutido do servidor. A verificação anti-robô passa pelo Prancha, que atende no protocolo do
+        // FlareSolverr e abre o site no navegador do sistema (solver.rs). Sem esse endereço, as fontes que dependem disso falham com um erro.
         .arg(setting("kcefEnabled", "false"))
-        .arg(setting("flareSolverrEnabled", "false"))
-        .args(["-jar", JAR])
+        .args(solver_settings(core.suwayomi.solver_url.get().map(String::as_str)).iter().map(|(name, value)| setting(name, value)))
+        // Com o DNS sobre HTTPS ligado, as conexões HTTPS do servidor passam pelo túnel local, que resolve os nomes (dns_proxy.rs).
+        .args(proxy_settings(dns_tunnel_port(core)))
+        // Em vez de `-jar`, que ignoraria o classpath: o mesmo ponto de entrada que o manifesto do jar declara.
+        .arg("-cp")
+        .arg(&class_path)
+        .arg(&main_class)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -283,6 +341,43 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
             return Err(failed("component_start", "O componente destas extensões não iniciou. Tente de novo."));
         }
         std::thread::sleep(START_STEP);
+    }
+}
+
+/// Configurações do servidor para pedir a passagem da verificação ao Prancha.
+fn solver_settings(url: Option<&str>) -> Vec<(&'static str, String)> {
+    match url {
+        Some(url) => vec![
+            ("flareSolverrEnabled", "true".into()),
+            ("flareSolverrUrl", url.to_string()),
+            ("flareSolverrTimeout", super::solver::SERVER_TIMEOUT_SECS.to_string()),
+            ("flareSolverrSessionName", "prancha".into()),
+            ("flareSolverrAsResponseFallback", "false".into()),
+        ],
+        None => vec![("flareSolverrEnabled", "false".into())],
+    }
+}
+
+/// A porta do túnel, se o DNS sobre HTTPS estiver ligado. Se o túnel não abrir, segue o DNS do sistema.
+/// Serve ao servidor das fontes e às janelas de verificação do site.
+pub fn dns_tunnel_port(core: &Core) -> Option<u16> {
+    if core.net.doh().provider() == Provider::System {
+        return None;
+    }
+    *core.suwayomi.dns_proxy.get_or_init(|| match super::dns_proxy::serve(core.net.doh().clone()) {
+        Ok(port) => Some(port),
+        Err(e) => {
+            log::warn!("túnel do DNS sobre HTTPS não abriu: {e}");
+            None
+        }
+    })
+}
+
+/// Propriedades do Java que mandam as conexões HTTPS ao túnel. As locais (o próprio Prancha) ficam fora por padrão.
+fn proxy_settings(port: Option<u16>) -> Vec<String> {
+    match port {
+        Some(port) => vec!["-Dhttps.proxyHost=127.0.0.1".into(), format!("-Dhttps.proxyPort={port}")],
+        None => Vec::new(),
     }
 }
 
@@ -335,10 +430,15 @@ fn call_error(error: NetError) -> AppError {
 
 impl Client {
     fn graphql<T: DeserializeOwned>(&self, field: &str, query: &str, variables: Value, cancel: Option<&Cancel>) -> AppResult<T> {
+        self.graphql_with(field, query, variables, cancel, source_error)
+    }
+
+    /// Como `graphql`, com o erro devolvido pelo servidor descrito por quem chama.
+    fn graphql_with<T: DeserializeOwned>(&self, field: &str, query: &str, variables: Value, cancel: Option<&Cancel>, on_error: impl FnOnce(&str) -> AppError) -> AppResult<T> {
         let body = serde_json::to_vec(&json!({ "query": query, "variables": variables })).map_err(|e| failed("source_data", e.to_string()))?;
         let request = self.http.post(format!("{}/api/graphql", self.base)).basic_auth(USER, Some(&self.password)).header(CONTENT_TYPE, "application/json").body(body);
         let response = net::send_local(request, Limits { max_bytes: MAX_REPLY_BYTES, timeout: CALL_TIMEOUT }, cancel).map_err(call_error)?;
-        read_reply(&response.body, field)
+        read_reply_with(&response.body, field, on_error)
     }
 
     fn image(&self, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
@@ -349,24 +449,54 @@ impl Client {
     }
 }
 
+#[cfg(test)]
 fn read_reply<T: DeserializeOwned>(body: &[u8], field: &str) -> AppResult<T> {
+    read_reply_with(body, field, source_error)
+}
+
+fn read_reply_with<T: DeserializeOwned>(body: &[u8], field: &str, on_error: impl FnOnce(&str) -> AppError) -> AppResult<T> {
     let mut reply: Value = serde_json::from_slice(body).map_err(|e| failed("source_data", format!("Resposta inválida do componente: {e}.")))?;
     if let Some(message) = reply["errors"][0]["message"].as_str() {
-        return Err(source_error(message));
+        log::warn!("suwayomi: {field}: {}", message.lines().next().unwrap_or(message));
+        return Err(on_error(message));
     }
     serde_json::from_value(reply["data"][field].take()).map_err(|e| failed("source_data", format!("Resposta inesperada do componente: {e}.")))
 }
 
 /// O erro vem do site da fonte, passando pelo servidor, com a pilha do Java junto. Para a pessoa, só a frase interessa.
 fn source_error(message: &str) -> AppError {
-    // O servidor só fala nisso quando o site pediu a verificação, e o resolvedor automático dele fica desligado de propósito.
-    if message.to_lowercase().contains("cloudflare") {
-        return failed("source_protected", "Este site pede uma verificação anti-robô, que só você pode passar.".to_string());
+    if is_anti_robot_check(message) {
+        return failed("source_protected", "Este site pede uma verificação anti-robô que não passou sozinha. Faça a verificação no site.".to_string());
     }
+    let sentence = error_sentence(message);
+    // A casca do android.jar: a extensão chamou uma função do Android que o Suwayomi não tem no computador.
+    if sentence == "Stub!" {
+        let function = message
+            .lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix("at android.").and_then(|rest| rest.split_once('(')).map(|(name, _)| format!(" (android.{name})")))
+            .unwrap_or_default();
+        return failed(
+            "source_unsupported",
+            format!("Esta extensão usa uma função do Android que o componente das extensões não tem no computador{function}. O erro do componente foi: Stub!"),
+        );
+    }
+    failed("source_error", format!("A fonte respondeu com erro: {sentence}"))
+}
+
+/// O site pediu a verificação e ela não passou sozinha (solver.rs). Todo pedido passa pelo CloudflareInterceptor, então
+/// a pilha sempre o cita: valem a frase do erro ou o caminho que só a verificação percorre.
+fn is_anti_robot_check(message: &str) -> bool {
+    message.lines().next().unwrap_or(message).to_lowercase().contains("cloudflare")
+        || message.lines().map(str::trim).any(|line| line.starts_with("at ") && (line.contains("CloudflareInterceptor.resolveCloudflare") || line.contains("CFClearance")))
+}
+
+/// Só a frase do erro, sem a pilha do Java nem o prefixo do GraphQL.
+fn error_sentence(message: &str) -> String {
     let line = message.lines().next().unwrap_or(message);
     let line = line.split_once(" java.").map_or(line, |(sentence, _)| sentence);
     let sentence = line.strip_prefix("Exception while fetching data").and_then(|rest| rest.split_once(") : ")).map_or(line, |(_, sentence)| sentence);
-    failed("source_error", format!("A fonte respondeu com erro: {}", sentence.trim().chars().take(MAX_MESSAGE_CHARS).collect::<String>()))
+    sentence.trim().chars().take(MAX_MESSAGE_CHARS).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -394,7 +524,16 @@ struct ExtensionReply {
 #[serde(rename_all = "camelCase")]
 struct ExtensionRow {
     is_installed: bool,
+    #[serde(default)]
+    version_name: Option<String>,
     source: SourceNodes,
+}
+
+/// O que o componente instalou de fato.
+pub struct BridgeInstall {
+    pub sources: Vec<SourceInfo>,
+    /// A versão que o Suwayomi baixou da loja dele, que pode ser mais nova que a do catálogo do Prancha.
+    pub version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -428,24 +567,48 @@ fn to_source(row: SourceRow) -> SourceInfo {
     }
 }
 
+/// O componente não conseguiu ler o repositório. A requisição é dele, e não da fonte.
+fn repository_error(repository_url: &str) -> impl FnOnce(&str) -> AppError + '_ {
+    move |message| failed("extension_repository", format!("O componente das extensões não conseguiu ler o repositório em {repository_url}: {}.", error_sentence(message)))
+}
+
+/// A loja foi lida, mas o pacote não veio ou não pôde ser carregado.
+fn package_error(message: &str) -> AppError {
+    let sentence = error_sentence(message);
+    if sentence.contains("HTTP error") {
+        failed("extension_download", format!("O pacote da extensão não pôde ser baixado do repositório ({sentence}). Atualize o repositório e tente de novo."))
+    } else {
+        failed("extension_install", format!("O componente não conseguiu instalar esta extensão: {sentence}."))
+    }
+}
+
 /// Instala ou atualiza, confere se o repositório lido pelo servidor é o que a pessoa aprovou e devolve as fontes.
 /// O endereço do pacote fica para o Android (`mihon.rs`): aqui quem baixa é o servidor.
-pub fn install_extension(core: &Core, repository_url: &str, fingerprint: &str, extension_id: &str, _package_url: &str, updating: bool) -> AppResult<Vec<SourceInfo>> {
+pub fn install_extension(core: &Core, repository_url: &str, fingerprint: &str, extension_id: &str, _package_url: &str, updating: bool) -> AppResult<BridgeInstall> {
     ensure_component(core)?;
     let client = client(core)?;
-    let store: StoreReply = client.graphql("addExtensionStore", "mutation($u:String!){addExtensionStore(input:{indexUrl:$u}){extensionStore{signingKey}}}", json!({ "u": repository_url }), None)?;
+    log::info!("suwayomi: instalando {extension_id} pela loja {repository_url}");
+    let store: StoreReply = client.graphql_with(
+        "addExtensionStore",
+        "mutation($u:String!){addExtensionStore(input:{indexUrl:$u}){extensionStore{signingKey}}}",
+        json!({ "u": repository_url }),
+        None,
+        repository_error(repository_url),
+    )?;
     if store.extension_store.signing_key.as_deref() != Some(fingerprint) {
         return Err(failed("extension_provenance", "A chave deste repositório mudou. Atualize o repositório e revise a chave nova antes de instalar."));
     }
-    client.graphql::<Value>("fetchExtensions", "mutation{fetchExtensions(input:{}){extensions{pkgName}}}", json!({}), None)?;
-    let reply: ExtensionReply = client.graphql(
+    client.graphql_with::<Value>("fetchExtensions", "mutation{fetchExtensions(input:{}){extensions{pkgName}}}", json!({}), None, repository_error(repository_url))?;
+    let reply: ExtensionReply = client.graphql_with(
         "updateExtension",
-        "mutation($p:String!,$i:Boolean,$u:Boolean){updateExtension(input:{id:$p,patch:{install:$i,update:$u}}){extension{isInstalled source{nodes{id name lang contentWarning supportsLatest}}}}}",
+        "mutation($p:String!,$i:Boolean,$u:Boolean){updateExtension(input:{id:$p,patch:{install:$i,update:$u}}){extension{isInstalled versionName source{nodes{id name lang contentWarning supportsLatest}}}}}",
         json!({ "p": extension_id, "i": !updating, "u": updating }),
         None,
+        package_error,
     )?;
     let extension = reply.extension.filter(|e| e.is_installed).ok_or_else(|| failed("extension_install", "O componente não conseguiu instalar esta extensão."))?;
-    Ok(extension.source.nodes.into_iter().map(to_source).collect())
+    log::info!("suwayomi: {extension_id} instalada, versão {}", extension.version_name.as_deref().unwrap_or("?"));
+    Ok(BridgeInstall { sources: extension.source.nodes.into_iter().map(to_source).collect(), version: extension.version_name })
 }
 
 /// Tira o Java da memória. Os arquivos ficam, e o próximo uso inicia de novo.
@@ -570,6 +733,8 @@ struct ChapterRow {
     chapter_number: f64,
     source_order: i64,
     upload_date: String,
+    #[serde(default)]
+    scanlator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -599,15 +764,17 @@ fn to_details(manga: MangaDetails) -> ComicDetails {
     ComicDetails { rating: None, id: manga.id.to_string(), title: manga.title, synopsis: manga.description, cover_url: manga.thumbnail_url, authors, genres: manga.genre, status, language: None }
 }
 
-fn to_chapter(chapter: ChapterRow) -> Chapter {
-    Chapter {
+fn to_chapter(chapter: ChapterRow) -> SourceChapter {
+    let group = chapter.scanlator.filter(|name| !name.trim().is_empty());
+    let chapter = Chapter {
         id: chapter.id.to_string(),
         title: chapter.name,
         // O servidor usa -1 quando a fonte não numera, e 0 quando não informa a data.
         number: (chapter.chapter_number >= 0.0).then(|| chapter.chapter_number.to_string()),
         published_at: chapter.upload_date.parse::<i64>().ok().filter(|date| *date > 0),
         order: chapter.source_order.max(0) as u32,
-    }
+    };
+    SourceChapter { chapter, group }
 }
 
 fn to_pages(paths: Vec<String>) -> Vec<Page> {
@@ -646,8 +813,8 @@ pub fn details(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResu
     Ok(to_details(reply.manga))
 }
 
-pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Chapter>> {
-    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate}}}", json!({ "i": number(remote_id)? }), cancel)?;
+pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<SourceChapter>> {
+    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate scanlator}}}", json!({ "i": number(remote_id)? }), cancel)?;
     Ok(reply.chapters.into_iter().map(to_chapter).collect())
 }
 
@@ -695,6 +862,36 @@ pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_compat_jar_comes_before_the_server_and_carries_locale_list() {
+        let parts: Vec<_> = std::env::split_paths(&class_path().unwrap()).collect();
+        assert_eq!(parts, [Path::new(COMPAT_JAR), Path::new(JAR)]);
+        let mut jar = zip::ZipArchive::new(std::io::Cursor::new(COMPAT_BYTES)).unwrap();
+        let names: Vec<String> = (0..jar.len()).map(|i| jar.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        assert!(names.contains(&"android/os/LocaleList.class".to_string()), "{names:?}");
+        // Só classes do Android: nada que substitua o próprio Suwayomi ou as extensões.
+        assert!(names.iter().all(|n| n.starts_with("android/")), "{names:?}");
+        assert!(jar.by_name("android/os/LocaleList.class").unwrap().size() > 0);
+    }
+
+    #[test]
+    fn the_entry_point_comes_from_the_jar_manifest() {
+        let manifest = "Manifest-Version: 1.0\r\nMain-Class: suwayomi.tachidesk.MainKt\r\nImplementation-Version: r2366\r\n";
+        assert_eq!(manifest_main_class(manifest).as_deref(), Some("suwayomi.tachidesk.MainKt"));
+        assert_eq!(manifest_main_class("Manifest-Version: 1.0\n"), None);
+    }
+
+    #[test]
+    fn the_compat_jar_is_written_once_and_replaced_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        place_compat(dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join(COMPAT_JAR)).unwrap(), COMPAT_BYTES);
+        std::fs::write(dir.path().join(COMPAT_JAR), b"antigo").unwrap();
+        place_compat(dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join(COMPAT_JAR)).unwrap(), COMPAT_BYTES);
+        assert!(!dir.path().join(format!("{COMPAT_JAR}.part")).exists());
+    }
+
     // Respostas copiadas do Suwayomi v2.4.2366 rodando a extensão do Webtoons.com.
     #[test]
     fn real_replies_become_prancha_types() {
@@ -703,8 +900,11 @@ mod tests {
         assert!(page.has_more);
         assert_eq!((page.results[0].id.as_str(), page.results[0].cover_url.as_deref()), ("1", Some("/api/v1/manga/1/thumbnail")));
 
-        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0"},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1"}]}}}"#, "fetchChapters").unwrap();
-        let chapters: Vec<Chapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000","scanlator":"Grupo A"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0","scanlator":" "},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1","scanlator":null}]}}}"#, "fetchChapters").unwrap();
+        let chapters: Vec<SourceChapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        // O grupo vem da fonte; em branco ou ausente é "sem grupo".
+        assert_eq!(chapters.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), vec![Some("Grupo A"), None, None]);
+        let chapters: Vec<Chapter> = chapters.into_iter().map(|c| c.chapter).collect();
         assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at, chapters[0].order), ("7", Some("1"), Some(1_620_684_028_000), 1));
         assert_eq!((chapters[1].number.as_deref(), chapters[1].published_at), (None, None));
         assert_eq!(chapters[2].number.as_deref(), Some("2.5"));
@@ -761,11 +961,51 @@ mod tests {
     }
 
     #[test]
+    fn the_server_asks_prancha_to_pass_the_check_only_when_it_listens() {
+        assert_eq!(solver_settings(None), vec![("flareSolverrEnabled", "false".to_string())]);
+        let on = solver_settings(Some("http://127.0.0.1:5000/abc"));
+        assert!(on.contains(&("flareSolverrEnabled", "true".into())));
+        assert!(on.contains(&("flareSolverrUrl", "http://127.0.0.1:5000/abc".into())));
+    }
+
+    #[test]
+    fn https_goes_through_the_dns_tunnel_only_when_it_is_open() {
+        assert!(proxy_settings(None).is_empty());
+        assert_eq!(proxy_settings(Some(5300)), vec!["-Dhttps.proxyHost=127.0.0.1".to_string(), "-Dhttps.proxyPort=5300".to_string()]);
+    }
+
+    #[test]
     fn a_site_behind_an_anti_robot_check_says_so_in_plain_words() {
         let error = source_error("Exception while fetching data (/fetchSourceManga) : Cloudflare bypass currently disabled\njava.io.IOException: Cloudflare bypass currently disabled\n\tat keiyoushi.a.t.a(Unknown Source)");
         assert_eq!(error.code(), "source_protected");
         assert!(error.to_string().contains("verificação anti-robô"), "{error}");
         assert!(!error.to_string().contains("java"), "{error}");
+    }
+
+    // Pilhas reais do Suwayomi v2.4.2366 com a ToonLivre 1.6.91 (2026-12-17), encurtadas.
+    const STUB_TRACE: &str = "Exception while fetching data (/fetchSourceManga) : Stub!\r\n\r\njava.lang.RuntimeException: Stub!\n\tat android.os.LocaleList.getDefault(LocaleList.java:58)\n\tat eu.kanade.tachiyomi.a.a.a.p.a(Unknown Source)\n\tat keiyoushi.source.a.headersBuilder(Unknown Source)\n\tat eu.kanade.tachiyomi.source.online.HttpSource.getHeaders(HttpSource.kt:73)";
+    const NETWORK_TRACE: &str = "Exception while fetching data (/fetchSourceManga) : Unexpected response code for CONNECT: 403\n\njava.io.IOException: Unexpected response code for CONNECT: 403\n\tat keiyoushi.a.v.a(Unknown Source)\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.intercept(CloudflareInterceptor.kt:47)\n\tat keiyoushi.source.a.getPopularManga(Unknown Source)";
+
+    #[test]
+    fn an_android_function_missing_on_the_computer_is_named_as_such() {
+        let error = source_error(STUB_TRACE);
+        assert_eq!(error.code(), "source_unsupported");
+        assert!(error.to_string().contains("Stub!"), "a mensagem original continua visível: {error}");
+        assert!(error.to_string().contains("Android"), "{error}");
+        assert!(!error.to_string().contains("java."), "{error}");
+    }
+
+    #[test]
+    fn a_network_failure_is_not_taken_for_an_anti_robot_check() {
+        // Todo pedido passa pelo CloudflareInterceptor, então a pilha sempre o cita. Só a frase do erro ou o caminho da
+        // verificação (resolveCloudflare) dizem que o site pediu a verificação.
+        let error = source_error(NETWORK_TRACE);
+        assert_eq!(error.code(), "source_error");
+        assert!(error.to_string().contains("CONNECT: 403"), "{error}");
+        let challenge = "Exception while fetching data (/fetchSourceManga) : java.net.SocketTimeoutException: timeout\njava.io.IOException: java.net.SocketTimeoutException: timeout\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.resolveCloudflare(CloudflareInterceptor.kt:110)\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.intercept(CloudflareInterceptor.kt:66)";
+        assert_eq!(source_error(challenge).code(), "source_protected");
+        let failed_bypass = "Exception while fetching data (/fetchSourceManga) : java.io.IOException: eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor$CloudflareBypassException";
+        assert_eq!(source_error(failed_bypass).code(), "source_protected");
     }
 
     #[test]

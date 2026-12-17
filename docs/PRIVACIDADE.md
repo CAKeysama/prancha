@@ -5,10 +5,30 @@ O Prancha funciona no seu computador sem conta. Suas HQs, o progresso, os favori
 ## Quando o Prancha usa a internet
 
 - **Atualizações:** para saber se há uma versão nova, o Prancha consulta as releases do projeto no GitHub.
-- **Fontes de leitura (plugin opcional):** quando você usa repositórios e extensões, o Prancha fala com os sites dessas fontes para buscar obras, capas e páginas.
+- **Fontes de leitura (plugin opcional):** quando você usa repositórios e extensões, o Prancha fala com os sites dessas fontes para buscar obras, capas e páginas. Se você escolher um DNS sobre HTTPS (Plugins › Acesso aos sites), os nomes desses sites são consultados no provedor escolhido (AdGuard, Cloudflare ou Google), que passa a vê-los no lugar da sua operadora; o padrão é o DNS do sistema.
 - **Telemetria (opcional, desligada até você aceitar):** estatísticas de uso enviadas ao servidor do projeto. Detalhes abaixo.
 - **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador (no Android, por uma chave do próprio celular, no Android Keystore). Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
 - **Conta do Prancha (opcional, só se você entrar):** com o Google ou o Discord, para continuar a leitura online em outro aparelho. Ficam na nuvem do projeto (Supabase), ligados à sua conta, o seu e-mail e nome como o provedor informa, os aparelhos (nome, sistema e versão do app), e o que a sincronização precisa: repositórios e extensões instalados, as obras das fontes que estão na biblioteca (título, endereço da capa, favorita, acompanhando, ordem e modo de leitura), o estado e a posição de cada capítulo, as pastas e as associações feitas à mão com o MyAnimeList. HQs do seu computador ou celular, capítulos baixados, imagens, logins de sites e os tokens do MyAnimeList nunca sobem. A conta não é ligada à telemetria. Em Configurações › Conta, você baixa tudo o que a conta guarda e apaga a conta com os dados. Detalhes em [SINCRONIZACAO.md](SINCRONIZACAO.md).
+
+## Cópias de segurança
+
+O Prancha faz cópias do banco de dados **só no seu computador**, em `backups/auto/` na pasta de dados: uma por dia (as quatro mais novas ficam), uma antes de cada atualização que muda o banco (ficam duas) e uma antes de cada restauração (ficam duas). Elas são cópias completas, como o próprio banco.
+
+O **backup em arquivo** (Configurações › Armazenamento › Cópias de segurança › Exportar backup) é um arquivo `.prancha-backup` que você guarda onde quiser. Ele leva a biblioteca, o progresso, os estados de leitura, as coleções, a Leitura Guiada, as obras online, os repositórios e a lista de extensões. Ficam de fora: o acesso ao MyAnimeList, o identificador e o consentimento da telemetria, o registro de diagnóstico, os dados que as extensões guardam (que podem incluir cookies das fontes) e o histórico de importações. O que é tirado não fica nem nas páginas livres do arquivo. Arquivos de HQ, capítulos baixados e caches também não entram.
+
+O arquivo de backup tem os títulos e os caminhos das suas HQs: trate-o como trataria a pasta de dados. Restaure só backups feitos por você: restaurar substitui os dados atuais (com uma cópia deles antes) e confia nos repositórios e extensões que vêm no arquivo.
+
+## Registro de diagnóstico (local)
+
+Para ajudar a encontrar a causa de um problema, o Prancha grava um registro técnico de falhas **só no seu computador**, na pasta de dados (`logs/prancha.log`). Ele nunca é enviado: nem com a telemetria ligada.
+
+- **O que entra:** avisos e erros do aplicativo (por exemplo, uma fonte que não respondeu ou uma página que não carregou, só com o código da falha), falhas da interface e a abertura e o fechamento do app.
+- **O que é tirado antes de gravar:** caminhos da sua pasta pessoal e da pasta de dados (viram `~` e `<dados>`), a parte de endereços depois do `?` ou `#`, tokens, senhas e cabeçalhos de autorização (viram `***`) e e-mails (ficam só com a primeira letra). Linhas longas são cortadas.
+- **Tamanho:** até cinco arquivos de 2 MB. Os mais antigos são apagados sozinhos.
+- **Registro detalhado:** desligado por padrão. Em **Configurações › Geral › Diagnóstico**, grava mais detalhes técnicos a partir da próxima abertura, com os mesmos filtros.
+- **Relatório de diagnóstico:** em **Configurações › Geral › Diagnóstico** ou no aviso de que o Prancha fechou de forma inesperada, o botão "Copiar relatório" põe na área de transferência a versão do app, do sistema e do WebView2, contagens (quantas HQs, obras e downloads), as extensões instaladas e as últimas linhas do registro, já filtradas. Não leva títulos, nomes de arquivos, coleções nem o identificador da telemetria. Você lê o texto e decide se cola num relato de problema; o Prancha não envia nada.
+
+Mensagens de erro de terceiros (o WebView2, uma extensão) podem trazer algo que o filtro não reconhece. Por isso, revise o relatório antes de colar em um lugar público.
 
 ## Telemetria
 

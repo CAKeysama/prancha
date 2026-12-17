@@ -5,6 +5,7 @@ import { Button } from "../../components/Button";
 import { ErrorState, Spinner } from "../../components/Feedback";
 import { chapterStream, type ChapterSession } from "@prancha/shared/domain/online";
 import { chapterAt, webtoonHint } from "@prancha/shared/domain/reader";
+import { clampBookmarkPage } from "@prancha/shared/domain/bookmarks";
 import { ReadingLifecycle, serialQueue } from "@prancha/shared/domain/reading-lifecycle";
 import { ApiError, api, errorMessage } from "@prancha/shared/services/api";
 import { cancellable } from "@prancha/shared/services/events";
@@ -20,6 +21,8 @@ let requestCounter = 0;
 
 /** Quantas páginas antes do fim o próximo capítulo já é pedido, para a passagem não ter espera. */
 const NEAR_THE_END = 5;
+/** Visões pré-carregadas à frente num capítulo online: a fila do backend atende a página na tela primeiro. */
+const ONLINE_PRELOAD_AHEAD = 4;
 
 /** O leitor avisa que continua aberto: sem isso, a sessão deixa de valer como "Lendo" (reading.rs, SESSION_STALE_MS). */
 const HEARTBEAT_MS = 60_000;
@@ -71,7 +74,7 @@ function useReadingLifecycle(): ReadingLifecycle {
 const isCancelled = (e: unknown) => e instanceof ApiError && e.code === "extension_cancelled";
 
 /** Lê um capítulo de uma fonte sem baixar. Voltar leva à página da obra. */
-export function ChapterReaderScreen({ id }: { id: number }) {
+export function ChapterReaderScreen({ id, page }: { id: number; page?: number }) {
   const nav = useNav();
   const [chapterId, setChapterId] = useState(id);
   const [attempt, setAttempt] = useState(0);
@@ -85,7 +88,8 @@ export function ChapterReaderScreen({ id }: { id: number }) {
     const requestId = `chapter-${++requestCounter}`;
     api
       .chapterOpen(requestId, chapterId)
-      .then((session) => alive && setResult({ key, session }))
+      // Aberto por um marcador: o primeiro capítulo começa na página marcada (M15).
+      .then((session) => alive && setResult({ key, session: page !== undefined && chapterId === id ? { ...session, start: { ...session.start, pageIndex: clampBookmarkPage(page, session.pageCount), scrollRatio: 0 } } : session }))
       .catch((e: unknown) => {
         if (alive && !isCancelled(e)) setResult({ key, error: errorMessage(e), protected: e instanceof ApiError && e.code === "source_protected" });
       });
@@ -93,7 +97,7 @@ export function ChapterReaderScreen({ id }: { id: number }) {
       alive = false;
       void api.sourceCancel(requestId).catch(() => undefined);
     };
-  }, [chapterId, key]);
+  }, [chapterId, key, id, page]);
 
   const current = result?.key === key ? result : null;
   // Da tela inicial ou da biblioteca, voltar não leva à página da obra.
@@ -175,9 +179,12 @@ function ChapterStream({ first, zoomState, onOpen, fromChapters }: { first: Chap
 
   const onPage = useCallback(
     (page: number) => {
+      // A página na tela e as seguintes passam na frente das que ficaram para trás (M08).
+      const chapter = chapterAt(chapters, page);
+      void api.chapterFocus(chapter.id, page - chapter.first).catch(() => undefined);
       if (failure === null && page >= total - NEAR_THE_END) loadNext();
     },
-    [total, failure, loadNext],
+    [chapters, total, failure, loadNext],
   );
 
   const content = useMemo<ReaderContent>(() => {
@@ -201,7 +208,11 @@ function ChapterStream({ first, zoomState, onOpen, fromChapters }: { first: Chap
       chosenMode: first.readerMode,
       webtoonHint: webtoonHint(first.genres, first.pageCount),
       saveMode: (mode) => void api.seriesSetReaderMode(first.seriesId, mode).catch(() => undefined),
+      chosenDirection: first.readerDirection,
+      saveDirection: (direction) => void api.seriesSetReaderDirection(first.seriesId, direction).catch(() => undefined),
+      scope: "Só nesta obra",
       onPage,
+      preloadAhead: ONLINE_PRELOAD_AHEAD,
       waitingForNext: nextId !== null,
       ending: (
         <div className="flex flex-col items-center gap-2 text-center text-sm text-muted">

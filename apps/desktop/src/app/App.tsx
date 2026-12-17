@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { BookOpen, History, Library, Star } from "lucide-react";
 import { ToastProvider } from "../components/Toast";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ErrorState, Spinner } from "../components/Feedback";
 import { CollectionDetailScreen, CollectionsScreen } from "../features/library/CollectionsScreen";
 import { DetailsScreen } from "../features/library/DetailsScreen";
@@ -28,6 +29,9 @@ import { UpdateDialogs } from "../features/updates/UpdateDialogs";
 import { UpdatesProvider } from "../features/updates/updates-context";
 import { TelemetryProvider } from "../features/telemetry/telemetry-context";
 import { TelemetryInvite } from "../features/telemetry/TelemetryInvite";
+import { DiagnosticsNotice, FaultProbe, ReaderFailure, ScreenFailure } from "../features/diagnostics/Diagnostics";
+import { clearFault } from "@prancha/shared/services/diagnostics";
+import { BackupNotice, BackupRestoreHost } from "../features/backup/Backup";
 import { LibraryEventsProvider } from "./library-events";
 import { NavigationProvider, sectionOf, useNav, type Route } from "./navigation";
 import { SettingsProvider, useSettings } from "./settings-context";
@@ -55,6 +59,7 @@ function Screen({ route }: { route: Route }) {
           key="library"
           preset={{
             title: compact ? "Biblioteca" : "Minha biblioteca",
+            filterKey: "library",
             base: {},
             persistSort: true,
             emptyIcon: Library,
@@ -70,6 +75,7 @@ function Screen({ route }: { route: Route }) {
           key="continue"
           preset={{
             title: "Continuar lendo",
+            filterKey: "continue",
             base: { statuses: ["reading"] },
             defaultSort: "recentProgress",
             defaultDesc: true,
@@ -86,6 +92,7 @@ function Screen({ route }: { route: Route }) {
           key="recent"
           preset={{
             title: "Recentes",
+            filterKey: "recent",
             base: { openedOnly: true },
             defaultSort: "opened",
             defaultDesc: true,
@@ -101,6 +108,7 @@ function Screen({ route }: { route: Route }) {
           key="favorites"
           preset={{
             title: "Favoritos",
+            filterKey: "favorites",
             base: { favoritesOnly: true },
             emptyIcon: Star,
             emptyTitle: "Nenhum favorito",
@@ -131,9 +139,9 @@ function Screen({ route }: { route: Route }) {
     case "settings":
       return <SettingsScreen key={route.section ?? ""} section={route.section} focus={route.focus} />;
     case "reader":
-      return <ReaderScreen key={route.id} id={route.id} />;
+      return <ReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
     case "chapter":
-      return <ChapterReaderScreen key={route.id} id={route.id} />;
+      return <ChapterReaderScreen key={`${route.id}:${route.page ?? ""}`} id={route.id} page={route.page} />;
     case "more":
       return <MoreScreen />;
   }
@@ -142,8 +150,30 @@ function Screen({ route }: { route: Route }) {
 /** Telas principais do celular: o sino fica no canto do cabeçalho, já que não há barra lateral. */
 const BELL_ROUTES = new Set<Route["name"]>(["home", "library", "continue", "recent", "favorites", "collections", "explore", "more"]);
 
+/**
+ * A tela atual dentro de um limite de erro: a barra lateral fica de fora e continua funcionando.
+ * Mudar de rota esquece a falha. No leitor, a falha tem tela própria (fundo do leitor, sem barra lateral).
+ */
+function GuardedScreen({ route, reading, back }: { route: Route; reading: boolean; back: () => void }) {
+  const scope = reading ? "reader" : "screen";
+  return (
+    <ErrorBoundary
+      key={scope}
+      scope={scope}
+      resetKeys={[route]}
+      onReset={clearFault}
+      fallback={({ error, reset }) =>
+        reading ? <ReaderFailure error={error} reset={reset} back={back} /> : <ScreenFailure error={error} reset={reset} back={back} />
+      }
+    >
+      <FaultProbe scope={scope} />
+      <Screen route={route} />
+    </ErrorBoundary>
+  );
+}
+
 function Shell() {
-  const { route, stack, navigate } = useNav();
+  const { route, stack, navigate, back } = useNav();
   const compact = useCompact();
   useAndroidBack();
   // Só no Android há o que abrir: uma HQ aberta pelo gerenciador de arquivos vai direto para o leitor. A busca
@@ -178,7 +208,7 @@ function Shell() {
   if (reading) {
     return (
       <main className="h-full">
-        <Screen route={route} />
+        <GuardedScreen route={route} reading back={back} />
       </main>
     );
   }
@@ -187,7 +217,7 @@ function Shell() {
       <div className="flex h-full flex-col">
         <main className="min-h-0 flex-1">
           <HeaderAccessory.Provider value={BELL_ROUTES.has(route.name) ? <NotificationBell current={false} /> : null}>
-            <Screen route={route} />
+            <GuardedScreen route={route} reading={false} back={back} />
           </HeaderAccessory.Provider>
         </main>
         {showsBottomNav(route) && <BottomNav />}
@@ -198,7 +228,7 @@ function Shell() {
     <div className="flex h-full">
       <Sidebar current={sectionOf(stack)} />
       <main className="h-full min-w-0 flex-1">
-        <Screen route={route} />
+        <GuardedScreen route={route} reading={false} back={back} />
       </main>
     </div>
   );
@@ -224,6 +254,9 @@ export function App() {
                         <PdfCoverWorker />
                         <UpdateDialogs />
                         <TelemetryInvite />
+                        <DiagnosticsNotice />
+                        <BackupNotice />
+                        <BackupRestoreHost />
                       </TelemetryProvider>
                     </NotificationsProvider>
                   </UpdatesProvider>

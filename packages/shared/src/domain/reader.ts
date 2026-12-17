@@ -1,6 +1,7 @@
 // Regras puras do leitor (testadas em packages/shared/tests/reader.test.ts).
 
-import type { FitMode, ReaderMode } from "./settings";
+import type { FitMode, ReaderMode, ReadingDirection } from "./settings";
+import type { BookmarkTarget } from "./bookmarks";
 
 export interface Size {
   width: number;
@@ -80,7 +81,14 @@ export interface ReaderChapter {
   count: number;
   /** A Leitura Guiada precisa do arquivo na biblioteca. */
   guidedComicId: number | null;
+  /** Capítulos que faltam entre o anterior e este, como "Faltam 2 capítulos (13–14)". */
+  gap?: string | null;
+  /** Onde ficam os marcadores deste trecho (M15). Sem isto, a tecla de marcar não faz nada. */
+  bookmark?: BookmarkTarget | null;
 }
+
+/** O que aparece no começo de um capítulo, depois do anterior. */
+export const chapterStartLabel = (chapter: ReaderChapter) => `${chapter.title ?? ""}${chapter.gap ? ` · ${chapter.gap}` : ""}`;
 
 export function chapterAt<T extends ReaderChapter>(chapters: T[], page: number): T {
   return chapters.findLast((chapter) => chapter.first <= page) ?? chapters[0]!;
@@ -135,6 +143,14 @@ export const MODE_LABELS: Record<ReaderMode, string> = {
   webtoon: "Webtoon",
 };
 
+/** "da direita para a esquerda, página dupla": o que foi escolhido para uma obra. Sem escolha, `null`. */
+export function readerChoiceLabel(mode: ReaderMode | null, direction: ReadingDirection | null): string | null {
+  const parts = [direction && (direction === "rtl" ? "da direita para a esquerda" : "da esquerda para a direita"), mode && MODE_LABELS[mode].toLowerCase()].filter(Boolean);
+  if (parts.length === 0) return null;
+  const text = parts.join(", ");
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
 export const FIT_LABELS: Record<FitMode, string> = {
   page: "Ajustar à página",
   width: "Ajustar à largura",
@@ -147,3 +163,51 @@ export function pageIndicator(spread: number[], count: number): string {
   const pages = [...spread].sort((a, b) => a - b).map((p) => p + 1);
   return pages.length === 2 ? `Páginas ${pages[0]}–${pages[1]} de ${count}` : `Página ${pages[0]} de ${count}`;
 }
+
+/** O que um clique na página faz quando o clique nas laterais está ligado. */
+export type ZoneAction = "next" | "prev" | "scrollUp" | "scrollDown" | "toggleControls";
+
+/** Largura de cada lateral, em fração da área de leitura. O centro fica com o resto (40%). */
+export const SIDE_ZONE = 0.3;
+
+/** Até aqui o ponteiro pode andar entre descer e subir e ainda ser clique. Mais que isso é arrasto. */
+export const DRAG_THRESHOLD_PX = 6;
+
+/** Zoom do duplo clique, a partir do ajuste. Outro duplo clique volta ao ajuste. */
+export const DOUBLE_CLICK_ZOOM = 2;
+
+/**
+ * Ação do clique na posição `x` de uma área de largura `width`. Nas páginas, a lateral do lado da leitura avança
+ * (direita em `ltr`, esquerda em `rtl`); na rolagem contínua, as laterais rolam uma tela, para cima ou para baixo.
+ */
+export function clickZoneAction(x: number, width: number, direction: ReadingDirection, continuous: boolean): ZoneAction {
+  const at = width > 0 ? x / width : 0.5;
+  if (at >= SIDE_ZONE && at <= 1 - SIDE_ZONE) return "toggleControls";
+  const left = at < SIDE_ZONE;
+  if (continuous) return left ? "scrollUp" : "scrollDown";
+  return left === (direction === "rtl") ? "next" : "prev";
+}
+
+/** O ponteiro andou o bastante para ser arrasto, e não clique. */
+export function isDrag(dx: number, dy: number): boolean {
+  return Math.hypot(dx, dy) > DRAG_THRESHOLD_PX;
+}
+
+/** Ajustes de imagem das páginas (M11). */
+export interface PageLook {
+  dim: number;
+  grayscale: boolean;
+  invert: boolean;
+}
+
+/** O `filter` CSS das páginas, ou `none`. Só muda a exibição: o arquivo e as capas ficam como estão. */
+export function pageFilter({ dim, grayscale, invert }: PageLook): string {
+  const parts: string[] = [];
+  if (grayscale) parts.push("grayscale(1)");
+  if (invert) parts.push("invert(1)");
+  const level = Math.min(80, Math.max(0, Math.round(dim)));
+  if (level > 0) parts.push(`brightness(${(100 - level) / 100})`);
+  return parts.length ? parts.join(" ") : "none";
+}
+
+export const BACKGROUND_LABELS = { theme: "Do tema", black: "Preto", white: "Branco" } as const;

@@ -3,59 +3,107 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.14.0] - 2026-11-29
+## [0.14.2] - 2026-12-17
 
-No Android, os menus e os filtros ocupam bem menos espaço da tela. O app do Windows não muda.
-
-### Melhorias
-
-- **Menus e filtros compactos no Android**, como no design aprovado: as ações do topo de Explorar, Repositórios, Notificações e Biblioteca viram ícones (o que não cabe vai para o **⋮**), e os filtros ficam numa linha só de chips que rola de lado, no lugar das caixas de seleção e dos botões empilhados. Um chip com seta abre as opções numa folha que sobe da borda. Na Biblioteca, a pesquisa abre pela lupa e a ordem, a exibição e os filtros ficam juntos na folha **Ordenar e filtrar**. Configurações vira uma lista de categorias, cada uma na própria tela, com a pesquisa no topo. No Windows nada muda.
+Correção para extensões do Mihon que usam funções do Android que o componente das extensões não tem no computador, como a ToonLivre.
 
 ### Correções
 
-- **Verificação anti-robô no Android**: a tela do site abre o endereço que o Cloudflare barrou, e não a página inicial, com o mesmo navegador do pedido. Antes, o site abria sem pedir verificação nenhuma, e tocar em **Pronto** não mudava nada no app.
-## [0.14.0] - 2026-11-17
+- **ToonLivre e o erro "Stub!"**: a extensão ToonLivre (Keiyoushi) falhava em populares, recentes e busca com "A fonte respondeu com erro: Stub!". Ela usa uma função do Android para escolher o idioma dos pedidos, e o componente das extensões só tinha uma casca vazia dessa função. O Prancha agora traz essa função, e a extensão volta a falar com o site.
+- **Erro de rede confundido com verificação anti-robô**: falhas de conexão com o site de uma fonte apareciam como "Este site pede uma verificação anti-robô". Agora a mensagem só aparece quando o site de fato pediu a verificação; nos outros casos, o erro real é mostrado.
+- **Mensagem para funções do Android que faltam**: quando uma extensão usar outra função do Android que o componente não tem, a mensagem diz isso e qual função foi, em vez de só "Stub!".
 
-Conta do Prancha e sincronização da leitura online entre o PC e o celular. A conta é opcional: sem ela, nada muda e nada sai do aparelho.
+## [0.14.1] - 2026-12-17
+
+Correção para o repositório Keiyoushi, que mudou de formato em 16/12/2026: o catálogo volta a atualizar e as extensões voltam a instalar.
+
+### Correções
+
+- **Catálogo do Keiyoushi**: o Keiyoushi apagou o `repo.json`, e o Prancha mostrava "O arquivo é maior que o limite permitido." com o catálogo parado na última atualização. O Prancha agora lê a loja de extensões do Mihon (`index.pb`, também em JSON), e quem tinha o endereço antigo passa para o novo sozinho na próxima atualização, desde que a chave do repositório seja a mesma.
+- **Instalar extensões do Mihon**: a instalação falhava com "A fonte respondeu com erro: HTTP error 404" porque o componente das extensões recebia o endereço apagado. Agora o repositório é atualizado antes, quando precisa, e o Prancha registra a versão que foi de fato instalada.
+- **Mensagens de erro**: um 404 do repositório aparece como 404, com o endereço, em vez de "arquivo maior que o limite". Na instalação, a mensagem diz se o problema foi ler o repositório ou baixar o pacote da extensão.
+
+## [0.14.0] - 2026-12-16
+
+A maior atualização do Prancha até aqui: cópias de segurança, pastas monitoradas, marcadores, seleção múltipla, filtros e pesquisa por campo, ajustes de leitura, leitura online mais rápida e resistente, e passagem automática pela verificação anti-robô das fontes, com DNS sobre HTTPS.
 
 ### Novidades
 
-- **Conta do Prancha**: em Configurações › Conta, entre com o Google ou o Discord. O login acontece no site do provedor, o Prancha não vê a senha, e o acesso fica cifrado pelo cofre do sistema (DPAPI no Windows, Keystore no Android), como o do MyAnimeList.
-- **Sincronização entre aparelhos**: com a conta, o que você lê online no PC continua no celular e o contrário. Sobem as obras das fontes do Prancha que estão na biblioteca (favorita, acompanhando, ordem dos capítulos, modo de leitura), o estado de cada capítulo (iniciado, lido ou não lido, novidade vista), a página em que você parou, as pastas, as associações feitas à mão com o MyAnimeList, e os repositórios e extensões instalados. No outro aparelho, os repositórios são adicionados e as extensões do Prancha instaladas sozinhos, e o estado de cada capítulo entra assim que a lista de capítulos chega da fonte.
-- Cada mudança tem a própria data: mexer no favorito no celular e na ordem dos capítulos no PC não se apagam, e entre duas mudanças no mesmo campo a mais nova vence. Tirar uma obra da biblioteca num aparelho tira dos outros.
-- A tela Conta mostra a última sincronização e o que está esperando para subir, sincroniza na hora, lista os aparelhos da conta (e remove um), baixa tudo o que a conta guarda num arquivo JSON (no computador) e apaga a conta com os dados da nuvem.
+- **Tela de falha**: se uma tela do app tiver um problema, só ela é trocada por um aviso com "Tentar de novo", "Voltar" e "Copiar relatório"; a barra lateral continua funcionando. No leitor, a falha tem tela própria e a posição de leitura até ali fica salva. Se o problema for no app inteiro, aparece a opção de recarregar.
+- **Relatório de diagnóstico**: em Configurações › Geral › Diagnóstico, "Copiar relatório" põe na área de transferência a versão do app e do sistema, contagens da biblioteca, as extensões instaladas e as últimas linhas do registro. Sem títulos, nomes de arquivos, caminhos, coleções nem e-mails. Você lê e decide onde colar.
+- **Aviso de fechamento inesperado**: se o Prancha fechou sem querer da última vez, um aviso discreto aparece na abertura seguinte, com o atalho para copiar o relatório.
+- **Backup em arquivo**: em Configurações › Armazenamento › Cópias de segurança, "Exportar backup…" gera um arquivo `.prancha-backup` com a biblioteca, o progresso, os estados de leitura, as coleções, a Leitura Guiada, as obras online, os repositórios e a lista de extensões. Arquivos de HQ e capítulos baixados não entram: guarde essas pastas à parte.
+- **Restaurar**: "Restaurar de arquivo…" (ou soltar o `.prancha-backup` na janela) confere o backup sem mexer em nada e mostra o que ele traz, inclusive as extensões que vão precisar ser instaladas de novo. Confirmado, o Prancha reinicia com os dados do backup, e os dados de antes ficam numa cópia automática. Backup de uma versão mais nova ou arquivo estragado é recusado sem alterar nada.
+- **Cópias automáticas**: uma por dia (ficam as quatro mais novas), uma antes de cada atualização que muda o banco de dados (ficam duas) e uma antes de cada restauração. Todas aparecem na mesma tela, com "Restaurar".
+- **Novas tentativas automáticas**: quando uma página falha por rede instável, demora ou erro passageiro do site (como 429 e 5xx), o Prancha pede de novo até três vezes, esperando 2, 4 e 8 segundos (ou o tempo que o site pedir, até um minuto). O intervalo entre pedidos de cada fonte continua valendo. Página inexistente ou arquivo que não é imagem falham na hora, sem espera.
+- **Páginas guardadas na falha**: se o capítulo falhar mesmo assim, as páginas já baixadas ficam guardadas, também depois de fechar e abrir o app, e "Tentar de novo" continua da primeira que faltou. A tela Downloads mostra quantas páginas já estão salvas. "Limpar histórico" apaga essas páginas.
+- **Espaço em disco**: antes de começar um capítulo e antes de montar o arquivo, o Prancha confere se há espaço livre na unidade dos downloads e, se não houver, avisa em vez de deixar um arquivo pela metade.
+- **Páginas AVIF**: capítulos online com páginas em AVIF abrem no leitor e, baixados, viram um CBZ na biblioteca que abre sem internet. Antes, essas páginas eram recusadas como "não é uma imagem".
+- **Modo e direção por HQ**: trocar o modo de página ou a direção de leitura no leitor (inclusive pelo atalho D) agora vale só para a HQ aberta, e ela abre assim da próxima vez. Nas obras das fontes, a direção passa a ser guardada por obra, como o modo já era. As outras HQs continuam com o padrão das configurações.
+- **Usar como padrão**: no painel de configurações do leitor, ao lado de "Só nesta HQ", leva o modo e a direção que estão na tela para todas as leituras, sem mexer no que cada HQ já tem.
+- **Mangá pelo ComicInfo**: um CBZ cujo `ComicInfo.xml` diz `Manga=YesAndRightToLeft` já abre da direita para a esquerda ao ser adicionado. Uma escolha sua vale mais.
+- **Detalhes da HQ**: quando a HQ tem modo ou direção próprios, os detalhes mostram, por exemplo, "Leitura: Da direita para a esquerda, página dupla", com "Voltar ao padrão".
+- **Clique nas laterais**: em Configurações › Leitura ou no painel do leitor, a opção "Clique nas laterais" faz o clique na esquerda ou na direita da página virar a página, no sentido da direção de leitura (na rolagem contínua, rola uma tela). O centro mostra ou esconde os controles. Ao ligar, as três áreas aparecem desenhadas por um instante. Vem desligada, para nada mudar para quem já lê pelo teclado ou pelos botões.
+- **Duplo clique para aproximar**: com a opção ligada, em página única ou dupla, o duplo clique no centro aproxima a 200% no ponto clicado; outro duplo clique volta ao ajuste.
+- **Arrastar com zoom**: quando a página passa do tamanho da janela, arrastar com o botão esquerdo do mouse move a página, com a mão aberta no cursor. Vale mesmo com a opção desligada, e soltar depois de arrastar nunca vira a página.
+- **Aviso de versões novas**: quando extensões instaladas ganham versão nova no repositório de onde vieram, a central de notificações mostra um aviso só, com os nomes ("3 extensões com versão nova"), que abre Extensões. Cada versão é anunciada uma vez. Dá para desligar em Configurações › Notificações › Versões novas das extensões.
+- **Contador em Extensões**: o item Extensões da barra lateral mostra quantas podem ser atualizadas.
+- **Atualizar todas**: na aba Instaladas, um botão atualiza de uma vez as extensões com versão nova. Cada uma passa pelas mesmas conferências de sempre (assinatura e SHA-256), e uma que falhar não atrapalha as outras nem perde a versão que funcionava.
+- **Filtros de três estados**: em Filtrar, cada estado de leitura e tipo de arquivo alterna entre ignorar, mostrar só esses (✓) e esconder (⊘). Dá para pedir "tudo menos os concluídos" ou "sem PDF". Favoritos ganham "Só favoritos" e "Sem favoritos". Os filtros que escondem aparecem como "Exceto …" abaixo da pesquisa.
+- **Pesquisa por campo**: `autor:kenji`, `serie:`, `editora:`, `tag:"slice of life"` e `estado:lendo` procuram só naquele campo; `-palavra` ou `-tag:terror` escondem. Frases entre aspas são procuradas inteiras. Um campo que não existe vira texto comum (`re:zero` continua achando Re:Zero).
+- **Páginas lidas online ficam no disco por 24 horas**: reabrir um capítulo ou voltar páginas não busca nada de novo na fonte, e baixar um capítulo que você acabou de ler copia as páginas que já estão no computador. Se a fonte sair do ar, uma página lida há mais tempo ainda abre.
+- **Páginas lidas online em Armazenamento**: Configurações › Armazenamento mostra quanto o cache ocupa (até 1 GB; os capítulos mais antigos saem primeiro) e tem "Limpar páginas online". Capítulos baixados e o progresso não mudam.
+- **Pastas monitoradas**: em Configurações › Biblioteca, adicione as pastas onde ficam suas HQs. O Prancha procura nelas ao abrir e, com o app aberto, os arquivos que chegam entram sozinhos, só depois de terminarem de ser copiados. Um aviso na central junta as HQs novas.
+- **HQ movida continua com o progresso**: mover ou renomear um arquivo dentro das pastas monitoradas mantém a página, os favoritos e as coleções. Um arquivo apagado fica como ausente.
+- **Pasta de rede ou disco externo desconectado**: as HQs dessa pasta não são marcadas como ausentes; quando a pasta volta, ela é procurada de novo.
+- **OneDrive**: arquivos que estão só na nuvem não são baixados à força. A pasta mostra quantos são, e eles entram quando ficam no computador.
+- **Grupos de tradução**: nas obras do Mihon em que o mesmo capítulo vem de vários grupos, cada capítulo mostra o grupo, e a linha "Grupos" na página da obra esconde os que você não quer. Os capítulos escondidos saem da lista, das contagens, do "Continuar", das novidades e do próximo capítulo no leitor. Nada é apagado: o progresso volta junto quando você mostra o grupo de novo.
+- **Capítulos faltando**: a página da obra avisa "Faltam 2 capítulos (13–14)" quando a numeração pula, e o leitor diz o mesmo no começo do capítulo seguinte. Capítulos como o 16.5 não contam como falta.
+- **Obra parecida**: ao abrir uma obra online, um aviso mostra se ela já está guardada por outra fonte (mesmo título, sem contar maiúsculas, acentos e pontuação, ou o mesmo vínculo no MyAnimeList) ou como HQs locais da mesma série, com o progresso de cada uma e um link para abri-la. O aviso só informa: guardar, ler e baixar continuam iguais, e o X o dispensa.
+- **Seleção múltipla na biblioteca**: Ctrl+clique seleciona um item sem abrir, Shift+clique seleciona um intervalo, Ctrl+A seleciona tudo o que está à vista e Esc limpa. Cada cartão também tem uma caixa de seleção, que aparece ao passar o mouse.
+- **Ações em lote**: com itens selecionados, uma barra permite favoritar, marcar como concluída ou não lida, adicionar a uma coleção, baixar os capítulos das obras online e remover da biblioteca, com confirmação. Se algum item não puder ser alterado, nada muda. Remover tira do catálogo e mantém os arquivos no computador, e marcar como lida em lote não atualiza o MyAnimeList.
+- **Novidades em Notificações**: o filtro "Capítulos novos" da central mostra os capítulos que chegaram nas obras da biblioteca, agrupados por dia ("Hoje", "Ontem", …). Cada linha tem Ler, marcar como lido e baixar. "Não lidos" deixa só o que falta ler, e o capítulo marcado como lido sai da lista. As teclas J e K andam pela lista. Os avisos de capítulos novos continuam em "Todas as categorias", e marcar como lido aqui não atualiza o MyAnimeList.
+- **Ajustes de imagem no leitor**: em Configurações de leitura › Imagem, escolha o fundo (do tema, preto ou branco), escureça as páginas até 80%, use tons de cinza ou inverta as cores. Os ajustes valem para todas as leituras e só mudam a exibição: o arquivo, as capas, as miniaturas do índice e a Leitura Guiada ficam como são. "Restaurar" volta ao normal.
+- **Marcadores de página**: no leitor, a tecla B (ou o botão na barra de cima) marca ou desmarca a página. O índice de páginas mostra as marcadas e leva direto a elas, e os detalhes da HQ e a página da obra listam os marcadores, que abrem a leitura naquela página. O marcador de um capítulo continua lá depois de baixá-lo ou de apagar o arquivo baixado, e o de uma HQ continua depois de religar o arquivo movido. Marcar não muda o progresso nem o estado de leitura.
+- **Passagem automática da verificação anti-robô**: quando o site de uma fonte do Mihon pede a verificação do Cloudflare, o Prancha abre o site no navegador do sistema, numa janela fora da tela, e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece "Verificar no site", como antes. A opção fica em Plugins › Acesso aos sites e vem ligada.
+- **DNS sobre HTTPS para as fontes**: em Plugins › Acesso aos sites, escolha AdGuard, Cloudflare ou Google em "DNS dos sites das fontes". Os nomes dos sites passam a ser resolvidos por HTTPS, nas extensões, nas fontes do Mihon e nas janelas de verificação do site, e a sua operadora não consegue bloquear ou desviar esses endereços pelo DNS dela. Se o provedor não responder, o Prancha usa o DNS do sistema. O padrão continua o DNS do sistema.
+
+### Melhorias
+
+- **Registro de falhas no computador**: avisos e erros do app, da interface e das páginas que não carregaram ficam em `logs/prancha.log`, na pasta de dados, em até cinco arquivos de 2 MB. Antes de gravar, caminhos da pasta pessoal, endereços completos, tokens e e-mails são tirados. Em Configurações › Geral › Diagnóstico ficam o botão "Abrir pasta de registros" e a opção "Registro detalhado", que grava mais detalhes a partir da próxima abertura.
+- **Filtros lembrados**: os filtros de cada lista (biblioteca, Continuar lendo, Recentes, Favoritos e cada coleção) e a ordenação das listas que não usam a da biblioteca ficam salvos e voltam ao reabrir o app. O texto da pesquisa continua só enquanto o app está aberto.
+- **Tipo de arquivo**: virou chips, então dá para escolher mais de um tipo de uma vez.
+- **A página na tela passa na frente**: nos capítulos online, a página aberta e as seguintes são buscadas antes das outras. Ao pular da página 3 para a 40, as páginas perto da 3 que ainda esperavam a vez desistem, e a 40 não fica atrás delas.
+- **Mais páginas prontas à frente**: o leitor de capítulos online deixa 4 páginas à frente carregando, em vez de 2, sem atrasar a página na tela.
+- **Página que falhou uma vez**: quando uma imagem não aparece mas o app consegue entregá-la logo depois, ela é pedida de novo sozinha antes de mostrar "Página indisponível".
 
 ### Observações
 
-- Nunca sobem HQs locais (PDF, CBZ, CBR, pastas) nem o progresso delas, capítulos baixados, imagens, dados que as extensões guardam (que podem ter logins de sites), os tokens do MyAnimeList nem a telemetria. A conta não é ligada ao identificador da telemetria.
-- Obras de extensões do Mihon ainda não sincronizam: no Windows, o Suwayomi identifica cada obra por um número que só vale naquele computador.
-- Uma pasta apagada em outro aparelho que tem HQs deste aparelho continua aqui; só as obras das fontes saem dela. Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList: só o aparelho onde o capítulo foi lido avisa o MAL.
+- O registro e o relatório são só locais e independentes da telemetria: continuam desligada a telemetria ou não, e nada deles sai do computador. Detalhes em `docs/PRIVACIDADE.md`.
+- O repositório ganha a auditoria comparativa com o Mihon e o plano de evolução do Prancha (`docs/audits/` e `docs/roadmap/`). Esta é a primeira entrega do plano.
+- O backup em arquivo não leva o acesso ao MyAnimeList (é preciso conectar de novo), a telemetria (o convite aparece de novo no outro computador), o registro de diagnóstico nem os dados guardados pelas extensões. Ele tem os títulos e os caminhos das suas HQs: guarde-o como guardaria a pasta de dados. Detalhes em `docs/PRIVACIDADE.md`.
+- Se não houver espaço no disco para a cópia antes de uma atualização do banco, o Prancha não atualiza o banco e avisa ao abrir, em vez de seguir sem cópia.
+- Depois de restaurar, as capas são recriadas, e HQs cujo arquivo está em outro lugar aparecem como ausentes e podem ser localizadas de novo.
+- Uma página com problema pode ocupar a fonte dela por até cerca de 15 segundos antes de o capítulo falhar; downloads de outras fontes continuam enquanto isso.
+- O Prancha confere uma página AVIF pelas dimensões que o próprio arquivo declara; arquivo cortado ou sem essas informações é recusado como imagem inválida.
+- Capítulos baixados com páginas AVIF aparecem na biblioteca com a capa substituta, e leitores externos antigos podem não abrir esses CBZ.
+- Antes, trocar o modo dentro de uma HQ mudava o padrão de todas. Para mudar o padrão, use "Usar como padrão" no leitor ou Configurações › Leitura.
+- HQs que já estavam na biblioteca começam sem escolha própria e seguem o padrão.
+- Na Leitura Guiada, no editor de regiões e com um painel do leitor aberto, o clique na página não faz nada disso. Os botões laterais e os atalhos de teclado continuam como estavam.
+- Uma versão que pede permissões novas (outro site, acesso à internet ou guardar dados) não entra em "Atualizar todas": ela continua com o botão "Atualizar para", que mostra o que mudou antes de confirmar.
+- Com a leitura online ligada e alguma extensão instalada, o Prancha consulta na abertura os repositórios que não foram consultados no último dia. Antes, isso só acontecia ao sincronizar na tela Repositórios.
 
-## [0.13.0] - 2026-11-16
+## [0.13.0] - 2026-11-29
 
-O Prancha chega ao Android: a mesma biblioteca, o leitor, as fontes de leitura, o MyAnimeList e as atualizações, com uma interface de toque. O app do Windows não muda.
+Os capítulos novos chegam sozinhos: ao abrir o Prancha, as obras online da biblioteca são verificadas em segundo plano.
 
 ### Novidades
 
-- O núcleo do Prancha compila para o Android: no celular, a Lixeira fica desligada (apagar o arquivo original avisa que ainda não dá), e as conexões HTTPS usam os certificados do sistema do Android.
-- O app Android ganha um projeto próprio em `apps/android` (identificador `app.prancha`). Ele escolhe arquivos e pastas pelo seletor do sistema e guarda a permissão de leitura, então a biblioteca continua abrindo depois de reiniciar o celular. CBZ, CBR, CB7, CBT, PDF e pastas de imagens são lidos direto pelo endereço que o Android entrega, sem copiar o arquivo.
-- No Android, abrir um CBZ, CBR, CB7, CBT ou PDF pelo gerenciador de arquivos põe a HQ na biblioteca e abre o leitor. Quando o outro app só dá acesso enquanto o Prancha está aberto, a HQ é copiada para a pasta do app, para não sumir da biblioteca depois.
-- **Interface de toque no Android**: barra de navegação embaixo (Início, Biblioteca, Explorar quando as fontes de leitura estão ligadas, e Mais), seções da biblioteca em abas, menus que viram folhas subindo da borda, toque longo numa HQ para as ações e botões maiores para o dedo. O botão Voltar do sistema fecha o que estiver aberto, volta uma tela, volta ao Início e, só no segundo toque, sai. O conteúdo fica entre as barras do sistema, que acompanham o tema do app.
-- **Leitor no Android**: toque nas bordas vira a página (invertido na leitura da direita para a esquerda), arrastar para o lado também, pinça amplia no ponto tocado, dois toques ampliam 2,5× e o meio mostra ou esconde os controles. A leitura é sempre em tela cheia, e as páginas vêm reduzidas à largura da tela (e de novo maiores ao ampliar), para o WebView gastar menos memória. Opções que só fazem sentido com mouse e teclado (roda do mouse, atalhos de teclado, abrir a pasta de dados, mandar para a Lixeira) não aparecem no celular.
-- **Fontes de leitura no Android**: as extensões ficam guardadas já compiladas, então abrir uma fonte depois de reiniciar o app não espera a compilação de novo. Os downloads continuam com o app fora da tela, com um aviso fixo "Baixando capítulos" enquanto houver fila. A cada 6 horas, com internet e bateria boa, o Prancha verifica as obras acompanhadas mesmo fechado e avisa dos capítulos novos. A permissão de notificações do Android 13 ou mais novo é pedida no primeiro aviso, não ao abrir o app. Repositórios do Mihon, como o Keiyoushi, também funcionam no celular: lá as extensões são carregadas pelo próprio app, como o Mihon faz, depois de conferir a assinatura do repositório, e o botão **Verificar no site** abre o site numa tela do app.
-- **MyAnimeList no Android**: o acesso à conta fica cifrado por uma chave do próprio celular, no Android Keystore, como o Windows faz no computador. A telemetria opcional passa a identificar o app Android (sistema Android, instalação pelo APK).
-- **Atualizações no Android**: as releases passam a trazer o APK do Android (ARM de 64 bits), e o app avisa da versão nova como no Windows. O APK é baixado direto para o celular e só vai para o instalador do Android depois de conferir a assinatura do Prancha, a versão assinada e o SHA-256 publicado; o Android pede a confirmação. A página de downloads ganha o botão **Baixar para Android** quando a versão tem APK.
+- **Verificação ao abrir o app**: alguns segundos depois de o Prancha abrir, cada obra online da biblioteca é consultada na fonte, como se a página dela tivesse sido aberta. Os capítulos novos das obras acompanhadas aparecem com a marca de novo e na central de notificações, e as outras obras guardadas ficam com a lista de capítulos em dia. Não é preciso abrir obra por obra.
 
-### Melhorias
+### Observações
 
-- O código foi reorganizado em um monorepo: o aplicativo do Windows em `apps/desktop`, o núcleo em Rust em `crates/prancha-core` (sem depender do Tauri), os comandos do app em `crates/prancha-app` e o código da interface que não depende de tela em `packages/shared`. As verificações do GitHub geram também um APK de teste do Android, que fica nos artefatos da execução.
-
-### Correções
-
-- A compilação para o Android a partir do Windows escolhia as bibliotecas do sistema pelo computador que compila, e não pelo celular; e a leitura de CBR não compilava para o Android (a função `lutimes` não existe nas versões mais antigas que o app aceita). Uma cópia corrigida do `unrar_sys` fica em `vendor/` até a correção sair no pacote.
-- No Android, um CBR escolhido pelo seletor do sistema não abria ("O arquivo não foi encontrado"): o leitor de RAR reabria o arquivo pelo caminho `/proc/self/fd/…`, que não aponta para um arquivo de verdade. A cópia do `unrar_sys` em `vendor/` passa a usar o descritor que o app já tem aberto.
-- PDFs não abriam nos celulares com o WebView anterior à versão 140 ("a.toHex is not a function"): o leitor de PDF passa a usar a versão do PDF.js compatível com navegadores mais antigos.
-- No Android, trocar para o tema claro com o app aberto deixava a faixa atrás das barras do sistema escura, com os ícones escuros por cima; ao abrir já no tema claro, a faixa ficava lilás. Voltar de uma tela aberta por um botão de outra (como Repositórios, aberta em Extensões) voltava ao Início em vez da tela anterior.
+- A verificação é leve de propósito: no máximo duas fontes ao mesmo tempo, uma obra de cada vez em cada fonte, com pelo menos 1,5 s entre elas, começando pelas acompanhadas. Obras consultadas nos últimos 15 minutos ficam como estão, uma fonte que falha três vezes seguidas fica para a próxima abertura, e nada é consultado com a leitura online desligada.
 
 ## [0.12.2] - 2026-11-15
 

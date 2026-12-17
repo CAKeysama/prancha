@@ -1,4 +1,5 @@
 import type { SortKey } from "./types";
+import { sanitizeLibraryFilters, type SavedFilters } from "./library-filters";
 import { DEFAULT_SHORTCUTS, type ShortcutMap, sanitizeShortcuts } from "./shortcuts";
 
 type ThemePreference = "dark" | "light" | "system";
@@ -10,6 +11,12 @@ export type FitMode = "page" | "width" | "height";
 export type WheelBehavior = "page" | "scroll";
 type EndBehavior = "stay" | "library";
 export type ControlsBehavior = "autohide" | "always";
+/** Clique nas laterais da página: desligado (padrão) ou vira a página pelos lados. */
+export type ClickZones = "off" | "sides";
+/** Quem resolve os nomes dos sites das fontes: o DNS do sistema ou um provedor público por HTTPS. */
+export type SourcesDns = "system" | "adguard" | "cloudflare" | "google";
+/** Fundo atrás das páginas: o do tema, preto ou branco. */
+export type ReaderBackground = "theme" | "black" | "white";
 type LibraryView = "grid" | "list";
 type ThumbSize = "small" | "medium" | "large";
 type Density = "comfortable" | "compact";
@@ -39,6 +46,8 @@ export interface Settings {
   "library.sort": SortKey;
   "library.sortDesc": boolean;
   "library.duplicates": DuplicatePolicy;
+  /** Filtros e ordenação de cada lista (biblioteca, favoritos, coleções…), lembrados entre sessões. */
+  "library.filters": Record<string, SavedFilters>;
   "reader.mode": ReaderMode;
   "reader.direction": ReadingDirection;
   "reader.fit": FitMode;
@@ -46,9 +55,20 @@ export interface Settings {
   "reader.wheel": WheelBehavior;
   "reader.end": EndBehavior;
   "reader.controls": ControlsBehavior;
+  "reader.clickZones": ClickZones;
+  /** Ajustes de imagem (M11): valem só para as páginas do leitor, nunca para capas nem para a Leitura Guiada. */
+  "reader.background": ReaderBackground;
+  /** Quanto escurecer as páginas, de 0 a 80 (%). */
+  "reader.dim": number;
+  "reader.grayscale": boolean;
+  "reader.invert": boolean;
   "reader.shortcuts": ShortcutMap;
   /** Plugin de fontes de leitura: sem ele, nada de Explorar, extensões ou repositórios. */
   "plugins.online": boolean;
+  /** Passar sozinho pela verificação anti-robô dos sites das fontes do Mihon, numa janela fora da tela. */
+  "sources.autoVerify": boolean;
+  /** DNS sobre HTTPS para os sites das fontes, contra bloqueio ou desvio no DNS do provedor de internet. */
+  "sources.dns": SourcesDns;
   /** O que entra na central de notificações. */
   "notifications.chapters": boolean;
   "notifications.updates": boolean;
@@ -56,6 +76,8 @@ export interface Settings {
   "notifications.downloadsFailed": boolean;
   "notifications.sync": boolean;
   "notifications.library": boolean;
+  /** Versões novas das extensões instaladas. */
+  "notifications.extensions": boolean;
   /** Notificações do sistema operacional, separadas da central: desligar não apaga o histórico. */
   "notifications.native": boolean;
   "notifications.nativeDownloads": boolean;
@@ -65,6 +87,8 @@ export interface Settings {
   "sound.enabled": boolean;
   /** Volume dos sons, de 0 a 100. */
   "sound.volume": number;
+  /** Registro detalhado (nível debug) no arquivo local. O backend lê na abertura. */
+  "diagnostics.verbose": boolean;
   onboarding: OnboardingState;
 }
 
@@ -79,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "library.sort": "title",
   "library.sortDesc": false,
   "library.duplicates": "skip",
+  "library.filters": {},
   "reader.mode": "single",
   "reader.direction": "ltr",
   "reader.fit": "page",
@@ -86,19 +111,28 @@ export const DEFAULT_SETTINGS: Settings = {
   "reader.wheel": "page",
   "reader.end": "stay",
   "reader.controls": "autohide",
+  "reader.clickZones": "off",
+  "reader.background": "theme",
+  "reader.dim": 0,
+  "reader.grayscale": false,
+  "reader.invert": false,
   "reader.shortcuts": DEFAULT_SHORTCUTS,
   "plugins.online": false,
+  "sources.autoVerify": true,
+  "sources.dns": "system",
   "notifications.chapters": true,
   "notifications.updates": true,
   "notifications.downloadsCompleted": true,
   "notifications.downloadsFailed": true,
   "notifications.sync": true,
   "notifications.library": true,
+  "notifications.extensions": true,
   "notifications.native": true,
   "notifications.nativeDownloads": false,
   "notifications.nativeMutedUntil": null,
   "sound.enabled": false,
   "sound.volume": 60,
+  "diagnostics.verbose": false,
   onboarding: { status: "active", step: 0, readerTip: false, flow: 2 },
 };
 
@@ -119,6 +153,9 @@ const ENUMS: Partial<Record<SettingKey, readonly string[]>> = {
   "reader.wheel": ["page", "scroll"],
   "reader.end": ["stay", "library"],
   "reader.controls": ["autohide", "always"],
+  "reader.clickZones": ["off", "sides"],
+  "reader.background": ["theme", "black", "white"],
+  "sources.dns": ["system", "adguard", "cloudflare", "google"],
 };
 
 function sanitizeOnboarding(v: unknown): OnboardingState {
@@ -132,6 +169,9 @@ function sanitizeOnboarding(v: unknown): OnboardingState {
   return { status, step, readerTip: o.readerTip === true, flow: 2 };
 }
 
+/** O máximo de "Escurecer": acima disso a página fica ilegível. */
+export const MAX_DIM = 80;
+
 /** Mescla valores salvos com os padrões, descartando o que for inválido. */
 export function sanitizeSettings(raw: Record<string, unknown>): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
@@ -143,8 +183,12 @@ export function sanitizeSettings(raw: Record<string, unknown>): Settings {
       if (typeof value === "string" && allowed.includes(value)) (out as unknown as Record<string, unknown>)[key] = value;
     } else if (key === "reader.shortcuts") {
       out[key] = sanitizeShortcuts(value);
+    } else if (key === "library.filters") {
+      out[key] = sanitizeLibraryFilters(value);
     } else if (key === "onboarding") {
       out[key] = sanitizeOnboarding(value);
+    } else if (key === "reader.dim") {
+      if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.round(Math.min(MAX_DIM, Math.max(0, value)));
     } else if (key === "sound.volume") {
       if (typeof value === "number" && Number.isFinite(value)) out[key] = Math.round(Math.min(100, Math.max(0, value)));
     } else if (key === "notifications.nativeMutedUntil") {

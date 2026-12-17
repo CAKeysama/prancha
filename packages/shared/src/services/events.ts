@@ -5,6 +5,7 @@ import type { ImportEvent } from "../domain/types";
 const EVENTS = {
   import: "import:progress",
   library: "library:changed",
+  folders: "library:folders",
   covers: "covers:progress",
   downloads: "downloads:changed",
   component: "component:progress",
@@ -14,6 +15,7 @@ const EVENTS = {
   account: "account:changed",
   sync: "sync:changed",
   comicOpened: "comic:opened",
+  extensionUpdates: "extensions:updates",
 } as const;
 
 /** Liga um ouvinte do Tauri; devolve a função que o desliga, mesmo antes de ele ficar pronto (segura em StrictMode). */
@@ -40,6 +42,7 @@ const subscribe = <T,>(event: string, handler: (payload: T) => void) => cancella
 
 export const onImportProgress = (h: (e: ImportEvent) => void) => subscribe<ImportEvent>(EVENTS.import, h);
 export const onLibraryChanged = (h: () => void) => subscribe<unknown>(EVENTS.library, () => h());
+export const onLibraryFolders = (h: () => void) => subscribe<unknown>(EVENTS.folders, () => h());
 export const onDownloadChanged = (h: (e: DownloadView) => void) => subscribe<DownloadView>(EVENTS.downloads, h);
 export const onComponentProgress = (h: (e: ComponentProgress) => void) => subscribe<ComponentProgress>(EVENTS.component, h);
 export const onCoversProgress = (h: (e: { total: number; done: number }) => void) =>
@@ -57,3 +60,5 @@ export const onMalChanged = (h: () => void) => subscribe<unknown>(EVENTS.mal, ()
 
 /** Android: uma HQ aberta por outro app (gerenciador de arquivos) já entrou na biblioteca; o id sai de `takeOpenedComic`. */
 export const onComicOpened = (h: () => void) => subscribe<unknown>(EVENTS.comicOpened, () => h());
+/** Mudou o número de extensões instaladas com versão nova (sincronização, instalação, atualização). */
+export const onExtensionUpdates = (h: (e: { count: number }) => void) => subscribe<{ count: number }>(EVENTS.extensionUpdates, h);

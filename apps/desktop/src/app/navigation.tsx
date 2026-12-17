@@ -9,8 +9,9 @@ export type Route =
   | { name: "collections" }
   | { name: "collection"; id: number }
   | { name: "comic"; id: number }
-  | { name: "reader"; id: number }
-  | { name: "chapter"; id: number }
+  /** `page` abre numa página escolhida (um marcador, M15) em vez de onde a leitura parou. */
+  | { name: "reader"; id: number; page?: number }
+  | { name: "chapter"; id: number; page?: number }
   | { name: "explore" }
   | { name: "series"; id: number }
   | { name: "downloads" }

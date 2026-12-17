@@ -5,6 +5,7 @@ import { api, errorMessage } from "@prancha/shared/services/api";
 import { cancellable, onImportProgress } from "@prancha/shared/services/events";
 import { useToast } from "../../components/Toast";
 import { sound } from "@prancha/shared/services/sound";
+import { isBackupFile, openRestore } from "../backup/Backup";
 
 export interface ImportJob {
   id: number;
@@ -124,7 +125,11 @@ export function ImportProvider({ children }: { children: ReactNode }) {
           else if (p.type === "leave") setDragging(false);
           else if (p.type === "drop") {
             setDragging(false);
-            void importPaths(p.paths);
+            // Um backup solto na janela abre a restauração; o resto é importado como sempre.
+            const backup = p.paths.find(isBackupFile);
+            if (backup) openRestore({ kind: "file", path: backup });
+            const comics = p.paths.filter((path) => !isBackupFile(path));
+            if (comics.length > 0) void importPaths(comics);
           }
         }),
       ),

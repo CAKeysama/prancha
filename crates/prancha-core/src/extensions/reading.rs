@@ -203,23 +203,28 @@ fn mark_comics(conn: &Connection, ids: &[i64], read: bool) -> AppResult<()> {
 /// Marcação manual. Lido reconhece a novidade. Não lido não traz a novidade de volta e não apaga a posição.
 /// Tudo numa transação: repetir o clique não deixa estado pela metade.
 pub fn set_read(conn: &mut Connection, ids: &[i64], read: bool) -> AppResult<Vec<ChapterReadInfo>> {
-    let now = now_ms();
     let tx = conn.transaction()?;
+    set_read_in(&tx, ids, read)?;
+    tx.commit()?;
+    ids.iter().map(|id| chapter_info(conn, *id)).collect()
+}
+
+/// O mesmo que [`set_read`], dentro de uma transação aberta por quem chama (ações em lote).
+pub fn set_read_in(conn: &Connection, ids: &[i64], read: bool) -> AppResult<()> {
+    let now = now_ms();
     for id in ids {
-        exists(&tx, *id)?;
-        end_sessions_of(&tx, *id, now, "manual")?;
+        exists(conn, *id)?;
+        end_sessions_of(conn, *id, now, "manual")?;
         if read {
-            tx.execute(
+            conn.execute(
                 "UPDATE online_chapters SET completed_at = coalesce(completed_at, ?2), acknowledged_at = coalesce(acknowledged_at, ?2), manual_unread = 0 WHERE id = ?1",
                 params![id, now],
             )?;
         } else {
-            tx.execute("UPDATE online_chapters SET completed_at = NULL, manual_unread = 1 WHERE id = ?1", params![id])?;
+            conn.execute("UPDATE online_chapters SET completed_at = NULL, manual_unread = 1 WHERE id = ?1", params![id])?;
         }
     }
-    mark_comics(&tx, ids, read)?;
-    tx.commit()?;
-    ids.iter().map(|id| chapter_info(conn, *id)).collect()
+    mark_comics(conn, ids, read)
 }
 
 /// Os capítulos que vêm antes deste na ordem de leitura que a fonte informou (`sort_order`).
@@ -249,9 +254,9 @@ pub fn recover_sessions(conn: &Connection) -> AppResult<usize> {
     Ok(recovered)
 }
 
-/// Quantos capítulos novos cada obra tem. Uma consulta só para a lista inteira.
+/// Quantos capítulos novos cada obra tem, sem os de grupos escondidos. Uma consulta só para a lista inteira.
 pub fn new_counts(conn: &Connection) -> AppResult<std::collections::HashMap<i64, i64>> {
-    let mut statement = conn.prepare("SELECT series_id, count(*) FROM online_chapters WHERE acknowledged_at IS NULL GROUP BY series_id")?;
+    let mut statement = conn.prepare(&format!("SELECT c.series_id, count(*) FROM online_chapters c WHERE c.acknowledged_at IS NULL AND NOT {} GROUP BY c.series_id", super::sources::HIDDEN_SQL))?;
     let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     Ok(rows)
 }

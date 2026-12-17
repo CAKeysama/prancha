@@ -27,6 +27,7 @@ import { CATEGORY_ICONS, NotificationItem } from "./NotificationItem";
 import { applyNotificationChange, useNotifications } from "./notifications-context";
 import { IS_ANDROID, useCompact } from "../../app/platform";
 import { Chip, ChipDivider, ChipRow, OverflowMenu, SelectChip } from "../../components/Compact";
+import { ChapterFeed } from "./ChapterFeed";
 
 export const PAGE_SIZE = 30;
 
@@ -34,6 +35,13 @@ const STATE_OPTIONS: Array<{ value: NotificationStateFilter; label: string }> = 
   { value: "all", label: "Todas" },
   { value: "unread", label: "Não lidas" },
   { value: "read", label: "Lidas" },
+];
+
+/** Em Capítulos novos, o filtro vale para os capítulos (M21). */
+const CHAPTER_STATE_OPTIONS: Array<{ value: NotificationStateFilter; label: string }> = [
+  { value: "all", label: "Todos" },
+  { value: "unread", label: "Não lidos" },
+  { value: "read", label: "Lidos" },
 ];
 
 function emptyText(state: NotificationStateFilter, category: NotificationCategory | null): { title: string; text?: string } {
@@ -203,7 +211,7 @@ export function NotificationsScreen() {
       }
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Segmented label="Estado" hideLabel size="sm" value={state} options={STATE_OPTIONS} onChange={setState} />
+        <Segmented label="Estado" hideLabel size="sm" value={state} options={category === "chapters" ? CHAPTER_STATE_OPTIONS : STATE_OPTIONS} onChange={setState} />
         <div role="group" aria-label="Categoria" className="flex flex-wrap gap-1.5">
           <CategoryChip label="Todas as categorias" active={category === null} onClick={() => setCategory(null)} />
           {categories.map((c) => (
@@ -215,7 +223,10 @@ export function NotificationsScreen() {
   );
 
   let body;
-  if (error && !items) {
+  if (category === "chapters") {
+    // Novidades: a lista de capítulos, por dia, em vez dos avisos (que continuam em "Todas as categorias").
+    body = <ChapterFeed state={state} />;
+  } else if (error && !items) {
     body = (
       <div className="p-6">
         <ErrorState

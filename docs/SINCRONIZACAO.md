@@ -67,7 +67,7 @@ Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList:
 
 ## No app
 
-- **Gatilhos** (migração `0012_sync.sql`) anotam, a cada mudança da pessoa, quando cada campo mudou (`sync_*_meta`) e qual obra precisa subir (`sync_dirty`). Quando o app aplica o que veio da nuvem, liga `sync_state.applying` e os gatilhos ficam quietos, então nada volta para a fila.
+- **Gatilhos** (migração `0016_sync.sql`) anotam, a cada mudança da pessoa, quando cada campo mudou (`sync_*_meta`) e qual obra precisa subir (`sync_dirty`). Quando o app aplica o que veio da nuvem, liga `sync_state.applying` e os gatilhos ficam quietos, então nada volta para a fila.
 - **Ciclo** (`sync::run`): puxa desde o cursor guardado para o espelho (`sync_remote_*`), aplica no aparelho pelas datas, adiciona repositórios e instala extensões do Prancha que faltam (só acrescenta: uma remoção em outro aparelho não desinstala nada aqui), busca a lista de capítulos das obras que chegaram só com estado de capítulos (até 5 por ciclo), e sobe a fila em lotes de até 500 mudanças e 200 KB. A fila sai do banco antes do envio e volta inteira se ele falhar.
 - **Quando:** a cada 20 segundos, se houver algo na fila; sem mudança local, consulta a nuvem a cada 2 minutos; logo ao entrar na conta e em **Sincronizar agora**. Depois de uma falha, espera de 1 a 10 minutos. Nada roda sem conta, e o Java do Suwayomi nunca é iniciado só para sincronizar.
 - **Primeira vez** (entrar na conta, ou trocar de conta): o espelho começa vazio, puxa tudo, e sobe tudo o que está na biblioteca. Um valor escolhido antes de a sincronização existir sobe com a data em que a obra entrou no aparelho, e um valor padrão nunca apaga o de outro aparelho.

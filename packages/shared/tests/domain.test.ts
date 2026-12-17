@@ -247,6 +247,23 @@ describe("biblioteca com obras das fontes", () => {
     expect(seriesMatches(saved, { formats: ["cbz"] })).toBe(false);
   });
 
+  it("obras respeitam exclusões e só a pesquisa por série", () => {
+    const saved = series(1, "Solo Levelling", { favorite: true, readStatus: "reading" });
+    expect(seriesMatches(saved, { excludeFavorites: true })).toBe(false);
+    expect(seriesMatches(saved, { excludeStatuses: ["reading"] })).toBe(false);
+    expect(seriesMatches(saved, { excludeStatuses: ["completed"] })).toBe(true);
+    // Excluir um tipo de arquivo não esconde a obra, que não é arquivo.
+    expect(seriesMatches(saved, { excludeFormats: ["pdf"] })).toBe(true);
+    expect(seriesMatches(saved, { words: ["solo lev"] })).toBe(true);
+    expect(seriesMatches(saved, { words: ["levelling solo"] })).toBe(false);
+    expect(seriesMatches(saved, { excludedWords: ["fonte"] })).toBe(false);
+    expect(seriesMatches(saved, { fields: [{ field: "series", value: "sólo", exclude: false }] })).toBe(true);
+    expect(seriesMatches(saved, { fields: [{ field: "series", value: "solo", exclude: true }] })).toBe(false);
+    // Autor, editora e tag a obra não tem: incluir esconde, excluir deixa passar.
+    expect(seriesMatches(saved, { fields: [{ field: "writer", value: "kenji", exclude: false }] })).toBe(false);
+    expect(seriesMatches(saved, { fields: [{ field: "tag", value: "acao", exclude: true }] })).toBe(true);
+  });
+
   it("mistura na ordem pedida e sem obras não mexe na ordem do backend", () => {
     const comics = [comic(2, "Zeta"), comic(1, "Alfa")];
     expect(mergeItems(comics, [])).toBe(comics);

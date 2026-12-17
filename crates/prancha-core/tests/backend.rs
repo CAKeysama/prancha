@@ -9,7 +9,7 @@ use common::*;
 use prancha_core::covers::COVER_PARAMS_VERSION;
 use prancha_core::formats::{self, ComicFormat};
 use prancha_core::import::{self, DuplicatePolicy, ItemResult};
-use prancha_core::library::{self, LibraryQuery, MetadataPatch};
+use prancha_core::library::{self, FieldTerm, LibraryQuery, MetadataPatch};
 use prancha_core::pages::PageService;
 use prancha_core::db;
 use rusqlite::Connection;
@@ -342,6 +342,48 @@ fn import_folder_of_images_and_nested_scan() {
 }
 
 #[test]
+fn manga_comicinfo_opens_right_to_left_until_the_reader_chooses_otherwise() {
+    let e = env();
+    let manga = r#"<ComicInfo><Title>Mangá</Title><Manga>YesAndRightToLeft</Manga></ComicInfo>"#;
+    let mut files = as_files(&pages(3));
+    files.push(("ComicInfo.xml", manga.as_bytes().to_vec()));
+    let path = make_cbz(&e.input("manga.cbz"), &files);
+    let id = e.import_ok(&path);
+    let prefs = library::reader_prefs(&e.conn, id).unwrap();
+    assert_eq!((prefs.reader_mode.as_deref(), prefs.reader_direction.as_deref()), (None, Some("rtl")));
+    assert_eq!(library::details(&e.conn, id).unwrap().reader.reader_direction.as_deref(), Some("rtl"));
+
+    // Sem Manga, ou com Manga=Yes, a HQ segue o padrão.
+    let mut yes = as_files(&pages(2));
+    yes.push(("ComicInfo.xml", br#"<ComicInfo><Title>Outro</Title><Manga>Yes</Manga></ComicInfo>"#.to_vec()));
+    let other = e.import_ok(&make_cbz(&e.input("outro.cbz"), &yes));
+    assert_eq!(library::reader_prefs(&e.conn, other).unwrap(), library::ReaderPrefs::default());
+
+    // A escolha da pessoa vale mais, também ao importar o mesmo arquivo de novo.
+    library::set_reader_direction(&e.conn, id, Some("ltr")).unwrap();
+    library::set_reader_mode(&e.conn, id, Some("double")).unwrap();
+    assert_eq!(e.import(&path).status, "skipped");
+    let prefs = library::reader_prefs(&e.conn, id).unwrap();
+    assert_eq!((prefs.reader_mode.as_deref(), prefs.reader_direction.as_deref()), (Some("double"), Some("ltr")));
+    assert_eq!(library::reader_prefs(&e.conn, other).unwrap(), library::ReaderPrefs::default(), "a outra HQ não muda");
+
+    // Voltar ao padrão.
+    library::set_reader_mode(&e.conn, id, None).unwrap();
+    library::set_reader_direction(&e.conn, id, None).unwrap();
+    assert_eq!(library::reader_prefs(&e.conn, id).unwrap(), library::ReaderPrefs::default());
+}
+
+#[test]
+fn reading_choices_only_accept_known_values() {
+    let e = env();
+    let id = e.import_ok(&make_cbz(&e.input("a.cbz"), &as_files(&pages(2))));
+    assert_eq!(library::set_reader_mode(&e.conn, id, Some("lado")).unwrap_err().code(), "bad_request");
+    assert_eq!(library::set_reader_direction(&e.conn, id, Some("ttb")).unwrap_err().code(), "bad_request");
+    assert!(matches!(library::set_reader_mode(&e.conn, 9999, Some("single")), Err(prancha_core::error::AppError::NotFound)));
+    assert_eq!(library::reader_prefs(&e.conn, id).unwrap(), library::ReaderPrefs::default());
+}
+
+#[test]
 fn duplicates_by_content_not_by_name() {
     let e = env();
     let a = make_cbz(&e.input("original.cbz"), &as_files(&pages(3)));
@@ -381,6 +423,36 @@ fn moved_file_is_relinked_and_keeps_progress() {
     assert!(!d.summary.missing);
     assert!(d.path.ends_with("mudou.cbz"));
     assert_eq!(d.summary.progress.unwrap().page_index, 6);
+}
+
+#[test]
+fn bookmarks_survive_relinking_the_file() {
+    use prancha_core::bookmarks::{self, Target};
+    let e = env();
+    let a = make_cbz(&e.input("marcada.cbz"), &as_files(&pages(10)));
+    let id = e.import_ok(&a);
+    let target = Target::Comic { id };
+    assert!(bookmarks::toggle(&e.conn, target, 4).unwrap(), "marcou");
+    assert!(bookmarks::toggle(&e.conn, target, 7).unwrap());
+    assert!(!bookmarks::toggle(&e.conn, target, 7).unwrap(), "a segunda vez desmarca");
+    assert!(bookmarks::toggle(&e.conn, target, -1).is_err());
+    assert!(matches!(bookmarks::list(&e.conn, Target::Comic { id: id + 99 }), Err(prancha_core::error::AppError::NotFound)));
+
+    std::fs::create_dir_all(e.input("outra")).unwrap();
+    let moved = e.input("outra/marcada.cbz");
+    std::fs::rename(&a, &moved).unwrap();
+    library::set_missing(&e.conn, id, true).unwrap();
+    assert_eq!(e.import(&moved).status, "relinked");
+    let list = bookmarks::list(&e.conn, target).unwrap();
+    assert_eq!(list.iter().map(|b| b.page_index).collect::<Vec<_>>(), [4]);
+
+    bookmarks::remove(&e.conn, list[0].id).unwrap();
+    bookmarks::remove(&e.conn, list[0].id).unwrap();
+    assert!(bookmarks::list(&e.conn, target).unwrap().is_empty());
+    bookmarks::toggle(&e.conn, target, 2).unwrap();
+    e.conn.execute("DELETE FROM comics WHERE id = ?1", [id]).unwrap();
+    let left: i64 = e.conn.query_row("SELECT count(*) FROM bookmarks", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "a HQ removida leva os marcadores");
 }
 
 #[test]
@@ -512,6 +584,122 @@ fn search_filters_and_sorting() {
     assert_eq!(by_progress[0], "Ação Total 01");
     // Recentes: apenas abertas
     assert_eq!(titles(&e, LibraryQuery { opened_only: true, ..Default::default() }), vec!["Ação Total 01"]);
+}
+
+fn field(field: &str, value: &str, exclude: bool) -> FieldTerm {
+    FieldTerm { field: field.into(), value: value.into(), exclude }
+}
+
+fn tag_and_credit(e: &Env, id: i64, title: &str, writer: Option<&str>, publisher: Option<&str>, tags: &[&str]) {
+    let mut conn = db::open(&e.db_path).unwrap();
+    library::update_metadata(
+        &mut conn,
+        id,
+        &MetadataPatch {
+            title: title.into(),
+            series: None,
+            issue_number: None,
+            volume: None,
+            year: None,
+            writer: writer.map(Into::into),
+            artist: None,
+            publisher: publisher.map(Into::into),
+            summary: None,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn search_terms_exclusions_and_fields_combine() {
+    let e = env();
+    let (a, b, c) = seed(&e);
+    tag_and_credit(&e, a, "Ação Total 01", Some("Ana Roteirista"), Some("Editora Sol"), &["ação", "policial"]);
+    tag_and_credit(&e, b, "Mangá Legal 2", Some("Kenji Autor"), Some("Editora Lua"), &["shonen", "comédia"]);
+    let q = |f: fn(&mut LibraryQuery)| {
+        let mut q = LibraryQuery { sort: Some("title".into()), ..Default::default() };
+        f(&mut q);
+        titles(&e, q)
+    };
+    // Frase entre aspas chega pronta em `words`; acento e caixa não importam.
+    assert_eq!(q(|q| q.words = vec!["mangá legal".into()]), vec!["Mangá Legal 2"]);
+    assert_eq!(q(|q| q.words = vec!["legal mangá".into()]), Vec::<String>::new());
+    // -palavra
+    assert_eq!(q(|q| q.excluded_words = vec!["acao".into()]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    // Campo: autor, editora, tag (com e sem acento).
+    assert_eq!(q(|q| q.fields = vec![field("writer", "kenji", false)]), vec!["Mangá Legal 2"]);
+    assert_eq!(q(|q| q.fields = vec![field("publisher", "editora", false)]), vec!["Ação Total 01", "Mangá Legal 2"]);
+    assert_eq!(q(|q| q.fields = vec![field("tag", "comedia", false)]), vec!["Mangá Legal 2"]);
+    // Excluir um campo mantém quem não tem o campo preenchido.
+    assert_eq!(q(|q| q.fields = vec![field("tag", "shonen", true)]), vec!["Ação Total 01", "Diário de Bordo"]);
+    assert_eq!(q(|q| q.fields = vec![field("writer", "ana", true)]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    // A palavra do campo não vaza para o texto livre: "sol" só existe na editora.
+    assert_eq!(q(|q| q.fields = vec![field("writer", "sol", false)]), Vec::<String>::new());
+    // Campo desconhecido e termo vazio são ignorados.
+    assert_eq!(q(|q| q.fields = vec![field("estado", "x", false), field("tag", "  ", false)]).len(), 3);
+    // Estados, formatos e favoritas: incluir e excluir.
+    library::mark_opened(&e.conn, a, 3).unwrap();
+    library::set_favorite(&e.conn, c, true).unwrap();
+    assert_eq!(q(|q| q.exclude_statuses = vec!["reading".into()]), vec!["Diário de Bordo", "Mangá Legal 2"]);
+    assert_eq!(q(|q| q.exclude_statuses = vec!["bogus".into()]).len(), 3);
+    assert_eq!(q(|q| q.exclude_formats = vec!["cb7".into(), "folder".into()]), vec!["Ação Total 01"]);
+    assert_eq!(q(|q| q.exclude_favorites = true), vec!["Ação Total 01", "Mangá Legal 2"]);
+    // Tudo junto: não lidas, sem favoritas, editora "lua", sem a tag "policial".
+    assert_eq!(
+        q(|q| {
+            q.statuses = vec!["unread".into()];
+            q.exclude_favorites = true;
+            q.fields = vec![field("publisher", "lua", false), field("tag", "policial", true)];
+        }),
+        vec!["Mangá Legal 2"]
+    );
+}
+
+/// Medição do M09: rode com `cargo test --release --test backend -- --ignored library_filters_stay_fast --nocapture`.
+#[test]
+#[ignore]
+fn library_filters_stay_fast_with_20k_comics() {
+    let e = env();
+    {
+        let tx = e.conn.unchecked_transaction().unwrap();
+        for i in 0..20_000 {
+            tx.execute(
+                "INSERT INTO comics (path, file_name, title, format, file_size, file_mtime, page_count, status, favorite, writer, publisher, search_text, added_at, fingerprint, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 1, 0, 10, ?5, ?6, ?7, ?8, ?9, 0, ?1, 0)",
+                rusqlite::params![
+                    format!("/x/{i}.cbz"),
+                    format!("{i}.cbz"),
+                    format!("HQ {i}"),
+                    if i % 3 == 0 { "pdf" } else { "cbz" },
+                    ["unread", "reading", "completed"][i % 3],
+                    (i % 7 == 0) as i64,
+                    format!("Autor {}", i % 50),
+                    format!("Editora {}", i % 20),
+                    format!("hq {i} autor {} editora {}", i % 50, i % 20),
+                ],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let query = LibraryQuery {
+        words: vec!["hq".into()],
+        excluded_words: vec!["editora 3".into()],
+        fields: vec![field("writer", "autor 1", false), field("tag", "x", true)],
+        statuses: vec!["unread".into(), "reading".into()],
+        exclude_formats: vec!["pdf".into()],
+        exclude_favorites: true,
+        sort: Some("title".into()),
+        ..Default::default()
+    };
+    library::list_comics(&e.conn, &query).unwrap();
+    let start = std::time::Instant::now();
+    let found = library::list_comics(&e.conn, &query).unwrap();
+    let took = start.elapsed();
+    println!("{} HQs em {took:?}", found.len());
+    assert!(!found.is_empty());
+    assert!(took.as_millis() < 100, "filtros levaram {took:?}");
 }
 
 #[test]
@@ -690,4 +878,282 @@ fn import_job_cancellation() {
     assert_eq!(counts.added, 0);
     let status: String = e.conn.query_row("SELECT status FROM import_jobs WHERE id = ?", [job], |r| r.get(0)).unwrap();
     assert_eq!(status, "cancelled");
+}
+
+// ---------------------------------------------------------------------------
+// Pastas monitoradas (M06)
+// ---------------------------------------------------------------------------
+
+mod pastas {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use prancha_core::core::Core;
+    use prancha_core::folders::{self, FolderView, Timing};
+
+    struct Watched {
+        dir: tempfile::TempDir,
+        core: Arc<Core>,
+        root: PathBuf,
+    }
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            self.core.folders.stop();
+        }
+    }
+
+    impl Watched {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let core = Core::init(dir.path().join("dados"), Arc::new(|_, _| {})).unwrap();
+            core.folders.set_timing(Timing { tick: Duration::from_millis(50), settle: Duration::from_millis(400), recheck: Duration::from_millis(100) });
+            let root = dir.path().join("hqs");
+            std::fs::create_dir_all(&root).unwrap();
+            let root = import::canonical(&root).unwrap();
+            Watched { dir, core: Arc::new(core), root }
+        }
+
+        fn add_folder(&self) {
+            folders::add(&self.core.db(), &self.root, &self.core.paths.data_dir).unwrap();
+        }
+
+        /// Começa a observar e espera a primeira procura.
+        fn start(&self) {
+            let ready = self.core.folders.start(&self.core).unwrap();
+            ready.recv_timeout(Duration::from_secs(30)).expect("primeira procura");
+        }
+
+        fn comic(&self, path: &Path) -> Option<(i64, bool)> {
+            self.core
+                .db()
+                .query_row("SELECT id, missing FROM comics WHERE path = ?1", [path.to_string_lossy()], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))
+                .ok()
+        }
+
+        fn path_of(&self, id: i64) -> (String, bool) {
+            self.core.db().query_row("SELECT path, missing FROM comics WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0))).unwrap()
+        }
+
+        fn count(&self) -> i64 {
+            self.core.db().query_row("SELECT COUNT(*) FROM comics", [], |r| r.get(0)).unwrap()
+        }
+
+        fn view(&self) -> FolderView {
+            self.core.folders.view(&self.core.db()).unwrap().remove(0)
+        }
+    }
+
+    fn wait_until(what: &str, f: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("tempo esgotado esperando: {what}");
+    }
+
+    fn cbz_bytes(dir: &Path, seed: u8) -> Vec<u8> {
+        let tmp = dir.join(format!("modelo-{seed}.cbz"));
+        let pages = [("01.png", png(40, 60, seed)), ("02.png", png(40, 60, seed.wrapping_add(1))), ("03.png", png(40, 60, seed.wrapping_add(2)))];
+        make_cbz(&tmp, &pages);
+        let bytes = std::fs::read(&tmp).unwrap();
+        std::fs::remove_file(&tmp).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn folders_inside_the_app_data_or_another_watched_folder_are_refused() {
+        let w = Watched::new();
+        let data_sub = w.core.paths.data_dir.join("downloads");
+        std::fs::create_dir_all(&data_sub).unwrap();
+        assert_eq!(folders::add(&w.core.db(), &data_sub, &w.core.paths.data_dir).unwrap_err().code(), "invalid");
+        let file = w.root.join("a.cbz");
+        std::fs::write(&file, cbz_bytes(w.dir.path(), 1)).unwrap();
+        assert_eq!(folders::add(&w.core.db(), &file, &w.core.paths.data_dir).unwrap_err().code(), "invalid");
+        assert_eq!(folders::add(&w.core.db(), &w.dir.path().join("nao-existe"), &w.core.paths.data_dir).unwrap_err().code(), "folder_unavailable");
+
+        let inner = w.root.join("marvel");
+        std::fs::create_dir_all(&inner).unwrap();
+        folders::add(&w.core.db(), &inner, &w.core.paths.data_dir).unwrap();
+        assert_eq!(folders::add(&w.core.db(), &inner.join("."), &w.core.paths.data_dir).unwrap_err().code(), "exists");
+        // A pasta de fora cobre a de dentro, que sai da lista.
+        w.add_folder();
+        let list = folders::list(&w.core.db()).unwrap();
+        assert_eq!(list.iter().map(|f| f.path.clone()).collect::<Vec<_>>(), vec![w.root.clone()]);
+        assert_eq!(folders::add(&w.core.db(), &inner, &w.core.paths.data_dir).unwrap_err().code(), "exists");
+
+        // Parar de monitorar não tira as HQs da biblioteca.
+        w.start();
+        assert!(w.comic(&file).is_some());
+        assert!(folders::remove(&w.core.db(), list[0].id).unwrap());
+        w.core.folders.reload();
+        assert!(w.comic(&file).is_some());
+        assert!(folders::list(&w.core.db()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn files_enter_on_their_own_only_once_complete() {
+        let w = Watched::new();
+        let before = w.root.join("antes.cbz");
+        std::fs::write(&before, cbz_bytes(w.dir.path(), 10)).unwrap();
+        w.add_folder();
+        w.start();
+        // O que já estava na pasta entra na primeira procura, sem esperar.
+        assert!(w.comic(&before).is_some(), "arquivo que já estava na pasta");
+        assert!(w.view().last_scan_at.is_some());
+
+        // Uma cópia aos poucos: só entra completa, e entra uma vez só.
+        let bytes = cbz_bytes(w.dir.path(), 20);
+        let copy = w.root.join("sub").join("novo.cbz");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        let third = bytes.len() / 3;
+        std::fs::write(&copy, &bytes[..third]).unwrap();
+        for end in [2 * third, bytes.len()] {
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(w.comic(&copy).is_none(), "entrou pela metade");
+            std::fs::write(&copy, &bytes[..end]).unwrap();
+        }
+        wait_until("cópia completa entrar", || w.comic(&copy).is_some());
+        let (id, missing) = w.comic(&copy).unwrap();
+        assert!(!missing);
+        let pages: Option<i64> = w.core.db().query_row("SELECT page_count FROM comics WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(pages, Some(3));
+        assert_eq!(w.count(), 2);
+        let skips: i64 = w.core.db().query_row("SELECT COUNT(*) FROM library_folder_skips", [], |r| r.get(0)).unwrap();
+        assert_eq!(skips, 0, "a versão pela metade não pode ficar anotada como problema");
+
+        // Um aviso só junta as HQs novas, com a ação de abrir a HQ quando é uma.
+        wait_until("aviso das HQs novas", || {
+            w.core.db().query_row("SELECT title FROM notifications WHERE kind = 'folder_comics'", [], |r| r.get::<_, String>(0)).ok().as_deref() == Some("2 HQs novas na biblioteca")
+        });
+        let count: i64 = w.core.db().query_row("SELECT COUNT(*) FROM notifications WHERE kind = 'folder_comics'", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+        let (category, title, body): (String, String, String) =
+            w.core.db().query_row("SELECT category, title, body FROM notifications WHERE kind = 'folder_comics'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(category, "library");
+        assert_eq!(title, "2 HQs novas na biblioteca");
+        assert!(body.contains("Vieram das pastas monitoradas"), "{body}");
+    }
+
+    #[test]
+    fn a_file_moved_inside_the_folder_keeps_its_progress_and_a_deleted_one_goes_missing() {
+        let w = Watched::new();
+        let first = w.root.join("volume 1.cbz");
+        let second = w.root.join("volume 2.cbz");
+        std::fs::write(&first, cbz_bytes(w.dir.path(), 30)).unwrap();
+        std::fs::write(&second, cbz_bytes(w.dir.path(), 40)).unwrap();
+        w.add_folder();
+        w.start();
+        let (id, _) = w.comic(&first).unwrap();
+        library::save_progress(&w.core.db(), id, 1, 3, 0.0).unwrap();
+
+        let moved = w.root.join("lidos").join("volume 1 (lido).cbz");
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::rename(&first, &moved).unwrap();
+        wait_until("religar o arquivo movido", || w.path_of(id) == (moved.to_string_lossy().to_string(), false));
+        let page: i64 = w.core.db().query_row("SELECT page_index FROM reading_progress WHERE comic_id = ?1", [id], |r| r.get(0)).unwrap();
+        assert_eq!(page, 1);
+        assert_eq!(w.count(), 2);
+
+        let (gone, _) = w.comic(&second).unwrap();
+        std::fs::remove_file(&second).unwrap();
+        wait_until("arquivo apagado ficar ausente", || w.path_of(gone).1);
+        assert_eq!(w.view().missing, 1);
+    }
+
+    #[test]
+    fn an_unreachable_folder_does_not_mark_its_comics_missing() {
+        let w = Watched::new();
+        let file = w.root.join("a.cbz");
+        std::fs::write(&file, cbz_bytes(w.dir.path(), 50)).unwrap();
+        w.add_folder();
+        w.start();
+        let (id, _) = w.comic(&file).unwrap();
+        w.core.folders.stop();
+
+        // A pasta de rede caiu ou o disco foi desconectado.
+        let away = w.dir.path().join("hqs-desconectada");
+        std::fs::rename(&w.root, &away).unwrap();
+        assert_eq!(w.core.verify_files().unwrap(), (0, 0));
+        assert!(!w.path_of(id).1);
+        let view = w.view();
+        assert!(!view.available);
+        assert_eq!(view.comics, 1);
+
+        // Com a observação ligada, a pasta que volta é procurada de novo.
+        w.start();
+        assert!(!w.view().available);
+        assert!(!w.path_of(id).1);
+        std::fs::rename(&away, &w.root).unwrap();
+        wait_until("pasta voltar", || w.view().available);
+        let later = w.root.join("b.cbz");
+        std::fs::write(&later, cbz_bytes(w.dir.path(), 60)).unwrap();
+        wait_until("arquivo novo na pasta que voltou", || w.comic(&later).is_some());
+        assert!(!w.path_of(id).1);
+    }
+
+    #[test]
+    fn repeated_and_broken_files_are_noted_and_read_again_only_when_they_change() {
+        let w = Watched::new();
+        let original = cbz_bytes(w.dir.path(), 70);
+        std::fs::write(w.root.join("original.cbz"), &original).unwrap();
+        std::fs::write(w.root.join("copia.cbz"), &original).unwrap();
+        let broken = w.root.join("quebrado.cbz");
+        std::fs::write(&broken, b"isto nao e um zip").unwrap();
+        w.add_folder();
+        w.start();
+        assert_eq!(w.count(), 1);
+        let seen = || -> Vec<(String, String, i64)> {
+            let conn = w.core.db();
+            let mut stmt = conn.prepare("SELECT path, status, seen_at FROM library_folder_skips ORDER BY path").unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+        };
+        let first = seen();
+        assert_eq!(first.iter().map(|(_, s, _)| s.as_str()).collect::<Vec<_>>(), vec!["duplicate", "failed"]);
+        let view = w.view();
+        assert_eq!(view.problem_count, 1);
+        assert_eq!(view.problems[0].name, "quebrado.cbz");
+        assert!(!view.problems[0].message.is_empty());
+
+        // Procurar de novo não relê o que não mudou.
+        w.core.folders.rescan(view.id);
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(seen(), first);
+
+        // Consertado, entra.
+        std::fs::write(&broken, cbz_bytes(w.dir.path(), 80)).unwrap();
+        wait_until("arquivo consertado entrar", || w.comic(&broken).is_some());
+        wait_until("anotação do arquivo consertado sair", || seen().len() == 1);
+        assert_eq!(w.view().problem_count, 0);
+    }
+
+    /// No Windows, um arquivo só na nuvem (atributo OFFLINE, como o OneDrive marca) não é lido.
+    #[cfg(windows)]
+    #[test]
+    fn cloud_only_files_are_left_in_the_cloud() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE, SetFileAttributesW};
+        let set = |path: &Path, attributes: u32| {
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), attributes) }, 0, "atributo não aplicado");
+        };
+        let w = Watched::new();
+        let file = w.root.join("nuvem.cbz");
+        std::fs::write(&file, cbz_bytes(w.dir.path(), 90)).unwrap();
+        set(&file, FILE_ATTRIBUTE_OFFLINE);
+        w.add_folder();
+        w.start();
+        assert!(w.comic(&file).is_none());
+        assert_eq!(w.view().cloud_only, 1);
+
+        set(&file, FILE_ATTRIBUTE_NORMAL);
+        w.core.folders.rescan(w.view().id);
+        wait_until("arquivo baixado entrar", || w.comic(&file).is_some());
+        // A contagem da tela sai no fim da rodada, um instante depois de a HQ entrar no banco.
+        wait_until("contagem de arquivos na nuvem zerar", || w.view().cloud_only == 0);
+    }
 }

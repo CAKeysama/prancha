@@ -140,7 +140,8 @@ export function GuidedReader(props: GuidedReaderProps) {
       tabIndex={-1}
       data-testid="guided-reader"
       className={cn("absolute inset-0 z-30 bg-reader outline-none transition-opacity", leaving && "pointer-events-none opacity-0")}
-      style={{ transitionDuration: `${BACK_MS}ms` }}
+      // A Leitura Guiada mostra a página como ela é: os ajustes de imagem do leitor não valem aqui.
+      style={{ transitionDuration: `${BACK_MS}ms`, "--page-filter": "none" } as React.CSSProperties}
     >
       {/* Cada página começa do zero, sem balão ativo. */}
       <GuidedStage key={props.page} {...props} leaving={leaving} onExit={exit} />

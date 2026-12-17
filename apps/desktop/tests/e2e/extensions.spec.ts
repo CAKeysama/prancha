@@ -13,6 +13,8 @@ const EXTENSION = "Acervo de demonstração";
 const SHOTS = join(ROOT, "tests", ".tmp", "extension-shots");
 const OUT = join(ROOT, "tests", ".tmp", "demo-repo");
 const KEY = join(ROOT, "tests", ".tmp", "demo-repo.key");
+/** Página AVIF de verdade (40 × 60), servida no lugar das páginas de um capítulo. */
+const AVIF = readFileSync(join(ROOT, "src-tauri", "tests", "fixtures", "pagina.avif"));
 
 const CONTENT_TYPES: Record<string, string> = { ".json": "application/json", ".png": "image/png", ".wasm": "application/wasm", ".sig": "text/plain" };
 
@@ -46,6 +48,8 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
   let dir = "";
   let delay = 0;
   let failing: string | null = null;
+  let dropOnce: string | null = null;
+  let avifUnder: string | null = null;
   const seen: string[] = [];
 
   const stopServer = () =>
@@ -63,6 +67,18 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
         // O formato real publicado pela Keiyoushi, sem nenhum dado dela.
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ index_v2: `${base}/mihon/index.pb`, meta: { name: "Keiyoushi", website: "https://example.test", signingKeyFingerprint: "abc" } }));
+        return;
+      }
+      if (dropOnce && path.includes(dropOnce)) {
+        // A conexão cai uma vez, sem resposta: o download pede de novo sozinho.
+        dropOnce = null;
+        req.socket.destroy();
+        return;
+      }
+      if (avifUnder && path.includes(avifUnder) && path.endsWith(".png")) {
+        // O Prancha reconhece o formato pelo conteúdo: o nome .png não conta.
+        res.writeHead(200, { "content-type": "image/avif" });
+        res.end(AVIF);
         return;
       }
       if (failing && path.includes(failing)) {
@@ -399,17 +415,49 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
     await expect(row).toContainText("Concluído");
     await expect(row.getByRole("button", { name: "Ler" })).toBeVisible();
 
-    // Uma página com erro falha o capítulo, com o motivo; depois de corrigida, repetir conclui.
+    // Uma queda de conexão é repetida sozinha. Uma página que segue com erro falha o capítulo
+    // depois das novas tentativas (2, 4 e 8 s), com o motivo e as páginas já salvas;
+    // depois de corrigida, repetir conclui sem pedir de novo o que já veio.
     await openSeries(page, "farol", "Farol de Papel");
+    const before = seen.length;
+    const asked = (file: string) => seen.slice(before).filter((path) => path.includes(`/cap-03/${file}`)).length;
+    dropOnce = "/cap-03/02.png";
     failing = "/cap-03/03.png";
     await chapterRow(page, "O remetente").getByRole("button", { name: "Baixar", exact: true }).click();
     await nav(page, "Downloads");
     const failed = downloadRow(page, "O remetente");
-    await expect(failed).toContainText("Falhou");
+    await expect(failed).toContainText("Falhou", { timeout: 60_000 });
     await expect(failed).toContainText("500");
+    await expect(failed).toContainText(/2 de \d+ páginas já salvas/);
+    expect(asked("02.png")).toBe(2);
+    expect(asked("03.png")).toBe(4);
+    await page.screenshot({ path: join(SHOTS, "downloads-falha.png") });
     failing = null;
     await failed.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(failed).toContainText("Concluído");
+    expect(asked("01.png")).toBe(1);
+  });
+
+  test("páginas AVIF abrem no leitor e viram CBZ ao baixar", async () => {
+    const page = app.page;
+    avifUnder = "/cidade-sem-relogios/cap-01/";
+    await openSeries(page, "cidade", "Cidade Sem Relógios");
+    await chapterRow(page, "Chegou na hora").getByRole("button", { name: "Ler" }).click();
+    await expect(indicator(page)).toHaveText("Página 1 de 5");
+    await imageLoaded(page, 'img[alt="Página 1"]');
+    expect(await page.locator('img[alt="Página 1"]').first().evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([40, 60]);
+    await page.screenshot({ path: join(SHOTS, "leitor-avif.png") });
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+
+    await openSeries(page, "cidade", "Cidade Sem Relógios");
+    await chapterRow(page, "Chegou na hora").getByRole("button", { name: "Baixar", exact: true }).click();
+    await nav(page, "Downloads");
+    await expect(downloadRow(page, "Chegou na hora")).toContainText("Concluído");
+    avifUnder = null;
+    const cbz = readdirSync(join(dir, "downloads"), { recursive: true }).map(String).find((name) => name.endsWith(".cbz") && name.includes("Chegou na hora"));
+    expect(cbz).toBeTruthy();
+    const archive = readFileSync(join(dir, "downloads", cbz!)).toString("latin1");
+    for (const n of ["0001", "0005"]) expect(archive).toContain(`${n}.avif`);
   });
 
   test("telas nos dois temas e na janela pequena", async () => {
@@ -497,6 +545,6 @@ test.describe.serial("extensões: da adição do repositório à leitura offline
     await imageLoaded(page, 'img[alt="Página 4"]');
 
     const files = readdirSync(join(dir, "downloads"), { recursive: true }).map(String);
-    expect(files.filter((name) => name.endsWith(".cbz"))).toHaveLength(3);
+    expect(files.filter((name) => name.endsWith(".cbz"))).toHaveLength(4); // três da Farol de Papel e o capítulo AVIF
   });
 });

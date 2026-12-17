@@ -9,7 +9,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
 import { useLibraryData } from "../../app/library-events";
 import { useNav } from "../../app/navigation";
-import { EXTERNAL_RUNTIME, groupedFingerprint, languageName, type CatalogItem, type ComponentProgress, type InstalledExtension } from "@prancha/shared/domain/online";
+import { EXTERNAL_RUNTIME, groupedFingerprint, languageName, updateAllSummary, type CatalogItem, type ComponentProgress, type InstalledExtension } from "@prancha/shared/domain/online";
 import { formatBytes, formatDate } from "@prancha/shared/domain/progress";
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { onComponentProgress } from "@prancha/shared/services/events";
@@ -273,6 +273,28 @@ function Installed({ version, onChanged, onBrowse }: { version: number; onChange
   const [details, setDetails] = useState<InstalledExtension | null>(null);
   const [removing, setRemoving] = useState<InstalledExtension | null>(null);
   const [reviewing, setReviewing] = useState<CatalogItem | null>(null);
+  const pending = useLibraryData(() => api.extensionUpdates(), [version, extensions?.map((e) => `${e.id}@${e.version}`).join(",")], "extension-updates");
+  const [updatingAll, setUpdatingAll] = useState(false);
+
+  // Só as que não pedem nada novo; as outras ficam com o botão próprio, que abre a revisão.
+  const updateAll = async () => {
+    setUpdatingAll(true);
+    try {
+      const summary = updateAllSummary(await api.extensionsUpdateAll());
+      if (summary.success) {
+        sound.play("complete");
+        toast.success(summary.success);
+      }
+      if (summary.failure) toast.error("Nem todas foram atualizadas", summary.failure);
+      if (summary.review) toast.info("Atualização à espera da sua revisão", summary.review);
+    } catch (e) {
+      toast.error("Não foi possível atualizar as extensões", errorMessage(e));
+    }
+    setUpdatingAll(false);
+    reload();
+    pending.reload();
+    onChanged();
+  };
 
   // Atualizar passa pela mesma revisão de instalar: versão nova e permissões antes de confirmar.
   const reviewUpdate = async (extension: InstalledExtension) => {
@@ -316,8 +338,17 @@ function Installed({ version, onChanged, onBrowse }: { version: number; onChange
       </EmptyState>
     );
   }
+  const updatable = pending.data?.length ?? 0;
   return (
     <>
+      {updatable > 0 && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3" role="status">
+          <p className="text-sm">{updatable === 1 ? "1 extensão tem versão nova." : `${updatable} extensões têm versão nova.`}</p>
+          <Button variant="primary" icon={RefreshCw} loading={updatingAll} onClick={() => void updateAll()}>
+            Atualizar todas
+          </Button>
+        </div>
+      )}
       <ul>
         {extensions.map((extension) => (
           <li key={extension.id} className="flex items-center gap-3 border-b border-border py-3 last:border-b-0">

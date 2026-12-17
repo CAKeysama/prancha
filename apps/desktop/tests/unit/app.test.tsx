@@ -68,7 +68,7 @@ function setup() {
         case "get_app_info":
           return { version: "0.1.0", tauriVersion: "2", schemaVersion: 1 };
         case "storage_info":
-          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0 };
+          return { dataDir: "C:/dados", databaseBytes: 1024, coversBytes: 2048, pagesBytes: 0, onlineBytes: 0 };
         default:
           return null;
       }
@@ -423,7 +423,7 @@ describe("biblioteca", () => {
   it("pesquisa sem resultado diz isso e oferece limpar", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];
-    overrides.list_comics = (args) => ((args.query as { text?: string }).text ? [] : comics);
+    overrides.list_comics = (args) => ((args.query as { words?: string[] }).words?.length ? [] : comics);
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
@@ -469,6 +469,22 @@ describe("biblioteca", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
   });
 
+  it("detalhes: os marcadores da HQ abrem o leitor na página marcada", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    overrides.get_comic = () => ({ ...comic, path: "C:/HQs/teste.cbz", fileSize: 2048, year: null, artist: null, publisher: null, summaryText: null, coverPage: null, tags: [], collections: [], fieldSources: {} });
+    overrides.bookmarks_list = () => [{ id: 9, pageIndex: 3, createdAt: 1 }];
+    overrides.open_comic = () => ({ comic, path: "C:/HQs/teste.cbz", pageCount: 10, start: { pageIndex: 0, pageCount: 10, scrollRatio: 0, updatedAt: 1 }, readerMode: "single", readerDirection: "ltr" });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.click(await screen.findByRole("button", { name: "Ver detalhes de Teste em Quadrinhos" }));
+    const section = await screen.findByTestId("comic-bookmarks");
+    expect(calls.find((c) => c.cmd === "bookmarks_list")?.args).toEqual({ target: { kind: "comic", id: 7 } });
+    await user.click(within(section).getByRole("button", { name: "Página 4" }));
+    expect(await screen.findByTestId("reader-indicator")).toHaveTextContent("Página 4 de 10");
+  });
+
   it("coleção vazia: uma ação de adicionar, e renomear e excluir no menu", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     overrides.list_collections = () => [{ id: 3, name: "Lendo agora", comicCount: 0, preview: [], createdAt: 1, updatedAt: 1 }];
@@ -487,7 +503,7 @@ describe("biblioteca", () => {
     await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus());
   });
 
-  it("pesquisa envia o texto ao banco", async () => {
+  it("pesquisa envia os termos ao banco", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];
     const user = userEvent.setup();
@@ -495,8 +511,138 @@ describe("biblioteca", () => {
     await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
     await user.type(await screen.findByLabelText(/Pesquisar por título/), "saga");
     await waitFor(() =>
-      expect(calls.some((c) => c.cmd === "list_comics" && (c.args.query as { text?: string }).text === "saga")).toBe(true),
+      expect(calls.some((c) => c.cmd === "list_comics" && (c.args.query as { words?: string[] }).words?.join() === "saga")).toBe(true),
     );
+  });
+
+  it("pesquisa com campos e exclusão vai separada ao banco", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.type(await screen.findByLabelText(/Pesquisar por título/), 'autor:"Ana Lu" -spoiler estado:lido');
+    await waitFor(() => {
+      const query = calls.filter((c) => c.cmd === "list_comics").at(-1)?.args.query as Record<string, unknown>;
+      expect(query).toMatchObject({ excludedWords: ["spoiler"], fields: [{ field: "writer", value: "Ana Lu", exclude: false }], statuses: ["completed"] });
+    });
+  });
+
+  it("filtros de três estados ficam salvos e voltam ao reabrir", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    const user = userEvent.setup();
+    const lastQuery = () => calls.filter((c) => c.cmd === "list_comics").at(-1)?.args.query as Record<string, unknown>;
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await user.click(await screen.findByRole("button", { name: "Filtrar" }));
+    const panel = screen.getByRole("dialog", { name: "Filtros" });
+    await user.click(within(panel).getByRole("button", { name: "PDF" }));
+    expect(within(panel).getByRole("button", { name: "PDF, incluído" })).toBeInTheDocument();
+    await waitFor(() => expect(lastQuery()).toMatchObject({ formats: ["pdf"] }));
+    await user.click(within(panel).getByRole("button", { name: "PDF, incluído" }));
+    await user.click(within(panel).getByRole("button", { name: "Concluído" }));
+    await user.click(within(panel).getByRole("button", { name: "Concluído, incluído" }));
+    await user.click(within(panel).getByRole("radio", { name: "Sem favoritos" }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ excludeFormats: ["pdf"], excludeStatuses: ["completed"], excludeFavorites: true }));
+    const active = screen.getByRole("group", { name: "Filtros ativos" });
+    expect(within(active).getByText("Exceto PDF")).toBeInTheDocument();
+    expect(within(active).getByText("Exceto Concluído")).toBeInTheDocument();
+    expect(within(active).getByText("Exceto Favoritos")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(settings["library.filters"]).toEqual({ library: { statuses: { completed: "exclude" }, favorites: "exclude", formats: { pdf: "exclude" } } }),
+    );
+
+    // Reiniciar: os filtros voltam, e abrir a lista não grava nada.
+    unmount();
+    calls = [];
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    const restored = await screen.findByRole("group", { name: "Filtros ativos" });
+    expect(within(restored).getByText("Exceto PDF")).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === "set_setting" && c.args.key === "library.filters")).toBe(false);
+
+    // Tirar o último filtro esquece a lista.
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto PDF" }));
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto Concluído" }));
+    await user.click(within(restored).getByRole("button", { name: "Limpar filtro Exceto Favoritos" }));
+    await waitFor(() => expect(settings["library.filters"]).toEqual({}));
+  });
+});
+
+describe("seleção múltipla", () => {
+  const many = (titles: string[]) => titles.map((title, i) => ({ ...comic, id: i + 1, title, status: "unread" as const, progress: null }));
+
+  it("Ctrl e Shift selecionam, Shift depois de filtrar pega só os visíveis, e Esc limpa", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa", "Beta", "Gama", "Delta"]);
+    overrides.list_comics = (args) => ((args.query as { words?: string[] }).words?.join() === "a" ? comics.filter((c) => c.title !== "Beta") : comics);
+    overrides.library_batch = (args) => ({ comics: (args.selection as { comics: number[] }).comics.length, series: 0, downloads: 0 });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await screen.findByRole("button", { name: "Ver detalhes de Beta" });
+
+    // Ctrl+clique seleciona sem abrir.
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("button", { name: "Ver detalhes de Alfa" }));
+    await user.keyboard("{/Control}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("1 item selecionado");
+    expect(screen.getByRole("checkbox", { name: "Selecionar Alfa" })).toHaveAttribute("aria-checked", "true");
+
+    // Filtrar recomeça a seleção; o Shift pega o intervalo só entre os que estão à vista.
+    await user.type(screen.getByLabelText(/Pesquisar por título/), "a");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ver detalhes de Beta" })).toBeNull());
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Selecionar Alfa" }));
+    await user.keyboard("{Shift>}");
+    await user.click(screen.getByRole("button", { name: "Ver detalhes de Delta" }));
+    await user.keyboard("{/Shift}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("3 itens selecionados");
+
+    await user.click(screen.getByRole("button", { name: "Favoritar" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "library_batch")?.args).toEqual({ selection: { comics: [1, 3, 4], series: [] }, action: { kind: "favorite", value: true } }));
+    expect(await screen.findByText("3 itens nos favoritos")).toBeInTheDocument();
+
+    // Esc fora da pesquisa limpa a seleção; o clique simples continua abrindo.
+    screen.getByRole("button", { name: "Ver detalhes de Alfa" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+  });
+
+  it("Ctrl+A seleciona tudo à vista, mas não dentro da pesquisa; remover pede confirmação com a contagem", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa", "Beta", "Gama"]);
+    overrides.library_batch = () => ({ comics: 3, series: 0, downloads: 0 });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    await screen.findByRole("button", { name: "Ver detalhes de Gama" });
+
+    await user.click(screen.getByLabelText(/Pesquisar por título/));
+    await user.keyboard("{Control>}a{/Control}");
+    expect(screen.queryByTestId("selection-count")).toBeNull();
+
+    screen.getByRole("button", { name: "Ver detalhes de Alfa" }).focus();
+    await user.keyboard("{Control>}a{/Control}");
+    expect(screen.getByTestId("selection-count")).toHaveTextContent("3 itens selecionados");
+
+    await user.click(screen.getByRole("button", { name: "Mais ações em lote" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Remover da biblioteca/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Remover 3 itens da biblioteca?" });
+    expect(within(dialog).getByText(/os arquivos continuam no computador/)).toBeInTheDocument();
+    expect(calls.some((c) => c.cmd === "library_batch")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Remover 3 itens" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "library_batch")?.args.action).toEqual({ kind: "remove" }));
+    await waitFor(() => expect(screen.queryByTestId("selection-count")).toBeNull());
+  });
+
+  it("a tela inicial não tem seleção", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = many(["Alfa"]);
+    render(<App />);
+    await screen.findAllByRole("button", { name: "Ver detalhes de Alfa" });
+    expect(screen.queryByRole("checkbox", { name: "Selecionar Alfa" })).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-11-10T06:23:37.286Z",
+ "generatedAt": "2026-12-16T07:33:13.159Z",
  "rust": [
   {
    "name": "adler2",
@@ -482,6 +482,11 @@
    "license": "MIT OR Apache-2.0"
   },
   {
+   "name": "fern",
+   "version": "0.7.1",
+   "license": "MIT"
+  },
+  {
    "name": "filetime",
    "version": "0.2.29",
    "license": "MIT/Apache-2.0"
@@ -877,8 +882,18 @@
    "license": "MIT"
   },
   {
+   "name": "notify",
+   "version": "9.0.0",
+   "license": "CC0-1.0"
+  },
+  {
    "name": "notify-rust",
    "version": "4.19.0",
+   "license": "MIT OR Apache-2.0"
+  },
+  {
+   "name": "notify-types",
+   "version": "2.3.1",
    "license": "MIT OR Apache-2.0"
   },
   {
@@ -1344,6 +1359,11 @@
   {
    "name": "tauri-plugin-fs",
    "version": "2.7.1",
+   "license": "Apache-2.0 OR MIT"
+  },
+  {
+   "name": "tauri-plugin-log",
+   "version": "2.10.2",
    "license": "Apache-2.0 OR MIT"
   },
   {
@@ -1825,6 +1845,11 @@
    "name": "wry",
    "version": "0.57.0",
    "license": "Apache-2.0 OR MIT"
+  },
+  {
+   "name": "xxhash-rust",
+   "version": "0.8.21",
+   "license": "BSL-1.0"
   },
   {
    "name": "yoke",

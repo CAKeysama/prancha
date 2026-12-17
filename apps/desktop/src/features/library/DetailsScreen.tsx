@@ -9,6 +9,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { StateToggle } from "../../components/StateToggle";
 import { useToast } from "../../components/Toast";
 import { formatBytes, formatDate, progressLabel, progressRatio, readActionLabel } from "@prancha/shared/domain/progress";
+import { readerChoiceLabel } from "@prancha/shared/domain/reader";
 import { FORMAT_LABELS, type ComicDetails, type FieldSource } from "@prancha/shared/domain/types";
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { useLibraryData, useLibraryVersion } from "../../app/library-events";
@@ -16,6 +17,7 @@ import { useNav } from "../../app/navigation";
 import { IS_ANDROID } from "../../app/platform";
 import { useSettings } from "../../app/settings-context";
 import { SourceBadge, useComicActions } from "./comic-actions";
+import { ComicBookmarks } from "../reader/BookmarkList";
 
 /** Só a capa substituta e a pendente pedem explicação; as reais não têm legenda. */
 const COVER_KIND_TEXT: Partial<Record<string, string>> = {
@@ -32,6 +34,25 @@ function Row({ label, children, source }: { label: string; children: ReactNode; 
       </dt>
       <dd className="min-w-0 text-base break-words">{children}</dd>
     </div>
+  );
+}
+
+/** Modo e direção escolhidos no leitor só para esta HQ, com a volta ao padrão das configurações. */
+function ReadingChoiceRow({ comic, onChanged }: { comic: ComicDetails; onChanged: () => void }) {
+  const toast = useToast();
+  const label = readerChoiceLabel(comic.readerMode, comic.readerDirection);
+  if (!label) return null;
+  const reset = () =>
+    Promise.all([api.comicSetReaderMode(comic.id, null), api.comicSetReaderDirection(comic.id, null)])
+      .then(onChanged)
+      .catch((e) => toast.error("Não foi possível voltar ao padrão", errorMessage(e)));
+  return (
+    <Row label="Leitura">
+      {label}
+      <button type="button" className="ml-2 text-sm font-medium text-accent-fg hover:underline" onClick={() => void reset()}>
+        Voltar ao padrão
+      </button>
+    </Row>
   );
 }
 
@@ -168,6 +189,8 @@ export function DetailsScreen({ id }: { id: number }) {
               </div>
             </div>
 
+            <ComicBookmarks comicId={comic.id} missing={comic.missing} />
+
             <h2 className="mt-6 mb-1 text-base font-semibold">Informações</h2>
             <dl>
               {comic.series && (
@@ -251,6 +274,7 @@ export function DetailsScreen({ id }: { id: number }) {
               <Row label="Nome do arquivo">{comic.fileName}</Row>
               <Row label="Formato">{FORMAT_LABELS[comic.format]}</Row>
               <Row label="Páginas">{comic.pageCount ?? "Será conhecido ao abrir"}</Row>
+              <ReadingChoiceRow comic={comic} onChanged={reload} />
               <Row label="Tamanho">{formatBytes(comic.fileSize)}</Row>
               <Row label="Localização">
                 <span className="font-mono text-sm break-all select-text">{comic.path}</span>

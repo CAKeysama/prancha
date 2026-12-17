@@ -4,13 +4,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
 
 use crate::error::AppResult;
 use crate::natural::natural_cmp;
 
 /// Migrações em ordem. A posição + 1 é a versão do esquema após aplicá-la.
 /// Nunca altere uma migração publicada: acrescente uma nova.
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_guided_reading.sql"),
     include_str!("../migrations/0003_extensions.sql"),
@@ -22,7 +23,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0009_series_rating.sql"),
     include_str!("../migrations/0010_remove_adult_filter.sql"),
     include_str!("../migrations/0011_myanimelist.sql"),
-    include_str!("../migrations/0012_sync.sql"),
+    include_str!("../migrations/0012_reader_prefs.sql"),
+    include_str!("../migrations/0013_library_folders.sql"),
+    include_str!("../migrations/0014_chapter_groups.sql"),
+    include_str!("../migrations/0015_bookmarks.sql"),
+    include_str!("../migrations/0016_sync.sql"),
 ];
 
 pub fn schema_version() -> i64 {
@@ -34,6 +39,10 @@ fn configure(conn: &Connection) -> AppResult<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.create_collation("NATSORT", natural_cmp)?;
+    // O mesmo `fold` do texto de busca (minúsculas, sem acentos), para a pesquisa por campo na biblioteca.
+    conn.create_scalar_function("prancha_fold", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::text::fold(&s)))
+    })?;
     Ok(())
 }
 
@@ -42,6 +51,11 @@ pub fn open(path: &Path) -> AppResult<Connection> {
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     configure(&conn)?;
+    // Migrações não têm volta: um banco em uso ganha uma cópia antes. Sem espaço para ela, não migra.
+    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if current > 0 && current < schema_version() {
+        crate::backup::before_migration(&conn, path, current, schema_version())?;
+    }
     migrate(&mut conn)?;
     Ok(conn)
 }
@@ -151,6 +165,16 @@ mod tests {
         let theme: String = conn.query_row("SELECT value FROM settings WHERE key = 'appearance.theme'", [], |r| r.get(0)).unwrap();
         assert_eq!(theme, "\"light\"");
         extension_rows(&conn);
+    }
+
+    #[test]
+    fn reading_choices_start_empty_on_an_upgraded_database() {
+        let conn = database_from_0_2_0();
+        extension_rows(&conn);
+        let comic: (Option<String>, Option<String>) = conn.query_row("SELECT reader_mode, reader_direction FROM comics WHERE id = 7", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(comic, (None, None), "quem atualiza continua no padrão");
+        let series: Option<String> = conn.query_row("SELECT reader_direction FROM online_series WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(series, None);
     }
 
     /// Quem já usava fontes na 0.3.0 não perde o acesso quando elas viram plugin. Quem nunca usou começa sem ele.

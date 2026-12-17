@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURES, ROOT, copyDir, freshDataDir, launchApp, shot, type AppSession } from "./harness";
 
-function copyFixtures(dataDir: string): { lib: string; errors: string } {
+function copyFixtures(dataDir: string): { lib: string; errors: string; manga: string } {
   const dest = join(dataDir, "..", `${dataDir.split(/[\\/]/).pop()}-arquivos`);
   rmSync(dest, { recursive: true, force: true });
   copyDir(FIXTURES, dest);
-  return { lib: join(dest, "biblioteca"), errors: join(dest, "erros") };
+  return { lib: join(dest, "biblioteca"), errors: join(dest, "erros"), manga: join(dest, "manga") };
 }
 
 async function waitPageLoaded(page: Page, index = 1) {
@@ -42,7 +42,7 @@ async function openReader(page: Page, title: string) {
 
 test.describe.serial("primeira execução e configuração inicial", () => {
   let app: AppSession;
-  let files: { lib: string; errors: string };
+  let files: ReturnType<typeof copyFixtures>;
   const dir = freshDataDir("tutorial");
 
   test.beforeAll(async () => {
@@ -142,7 +142,7 @@ test.describe.serial("primeira execução e configuração inicial", () => {
 
 test.describe.serial("biblioteca, formatos e leitor", () => {
   let app: AppSession;
-  let files: { lib: string; errors: string };
+  let files: ReturnType<typeof copyFixtures>;
   const dir = freshDataDir("biblioteca");
 
   test.beforeAll(async () => {
@@ -296,19 +296,30 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
     await expect(page.getByText("1 resultado")).toBeVisible();
     await page.getByRole("button", { name: "Limpar pesquisa" }).click();
     // Abrir cada formato no teste anterior deixou 5 HQs em andamento; a Farol foi concluída.
+    // Filtros de três estados: um clique inclui, outro exclui, o terceiro limpa.
     await page.getByRole("button", { name: "Filtrar" }).click();
-    await page.getByRole("button", { name: "Em andamento", exact: true }).click();
+    const filtros = page.getByRole("dialog", { name: "Filtros" });
+    await filtros.getByRole("button", { name: "Em andamento", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(5);
-    await page.getByRole("button", { name: "Em andamento", exact: true }).click();
-    await page.getByRole("button", { name: "Concluído", exact: true }).click();
+    await filtros.getByRole("button", { name: "Em andamento, incluído" }).click();
+    await expect(page.getByRole("button", { name: "Limpar filtro Exceto Em andamento" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ver detalhes de O Farol de Papel" })).toBeVisible();
+    await shot(page, "06c-biblioteca-filtro-excluir");
+    await filtros.getByRole("button", { name: "Em andamento, excluído" }).click();
+    await filtros.getByRole("button", { name: "Concluído", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(1);
-    await page.getByRole("button", { name: "Concluído", exact: true }).click();
-    await page.getByLabel("Tipo de arquivo").selectOption("pdf");
+    await filtros.getByRole("button", { name: "Concluído, incluído" }).click();
+    await filtros.getByRole("button", { name: "Concluído, excluído" }).click();
+    await filtros.getByRole("button", { name: "PDF", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Ver detalhes de/ })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Limpar filtro PDF" })).toBeVisible();
-    await page.getByLabel("Tipo de arquivo").selectOption("");
+    await filtros.getByRole("button", { name: "Limpar filtros" }).click();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Filtros" })).toHaveCount(0);
+    // Pesquisa com campo e exclusão.
+    await page.getByLabel(/Pesquisar por título/).fill("-farol");
+    await expect(page.getByRole("button", { name: "Ver detalhes de O Farol de Papel" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Limpar pesquisa" }).click();
   });
 
   test("detalhes, edição, favoritos e coleções", async () => {
@@ -438,11 +449,103 @@ test.describe.serial("biblioteca, formatos e leitor", () => {
     await expect(page.getByText("Arquivo original não encontrado")).toHaveCount(0);
     await expect(page.getByText("Tiras (movido).cbt").first()).toBeVisible();
   });
+
+  test("mangá com ComicInfo abre da direita para a esquerda, e a escolha fica só nele", async () => {
+    const page = app.page;
+    await goLibrary(page);
+    app.nextPick([files.manga]);
+    await page.getByRole("button", { name: "Adicionar pasta" }).click();
+    const panel = page.getByRole("region", { name: "Importação de quadrinhos" });
+    await expect(panel.getByText("Importação concluída", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await panel.getByRole("button", { name: "Fechar resumo da importação" }).click();
+
+    await page.getByRole("button", { name: "Ver detalhes de Mangá da Direita" }).click();
+    await expect(page.getByText(/Da direita para a esquerda/)).toBeVisible();
+    await page.getByRole("button", { name: /^(Ler|Continuar leitura|Ler novamente)$/ }).click();
+    await expect(await indicator(page)).toHaveText("Página 1 de 6");
+    await waitPageLoaded(page, 1);
+    // Da direita para a esquerda: a seta para a esquerda avança.
+    await page.keyboard.press("ArrowLeft");
+    await expect(await indicator(page)).toHaveText("Página 2 de 6");
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    const settingsPanel = page.getByRole("complementary", { name: "Configurações de leitura" });
+    await expect(settingsPanel.getByLabel("Direção de leitura")).toHaveValue("rtl");
+    await expect(settingsPanel).toContainText("Só nesta HQ");
+    await shot(page, "09d-leitor-manga-direcao-da-hq");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+
+    // As outras HQs seguem o padrão: a seta para a direita avança.
+    await openReader(page, "Cidade Nublada");
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+    await page.keyboard.press("ArrowRight");
+    await expect(await indicator(page)).toHaveText("Página 2 de 8");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+
+    await goLibrary(page);
+    await page.getByRole("button", { name: "Ver detalhes de Mangá da Direita" }).click();
+    await page.getByRole("button", { name: "Voltar ao padrão" }).click();
+    await expect(page.getByText(/Da direita para a esquerda/)).toHaveCount(0);
+  });
+
+  test("clique nas laterais vira a página e, com zoom, arrastar move a página sem virar", async () => {
+    const page = app.page;
+    await openReader(page, "Cidade Nublada");
+    await page.keyboard.press("Home");
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+    await waitPageLoaded(page, 1);
+    const viewport = page.locator("[data-reader-viewport]");
+    const box = (await viewport.boundingBox())!;
+
+    // Desligado (o padrão), o clique na lateral não vira a página.
+    await page.mouse.click(box.x + box.width * 0.85, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    const settingsPanel = page.getByRole("complementary", { name: "Configurações de leitura" });
+    await settingsPanel.getByRole("radiogroup", { name: "Clique nas laterais" }).getByRole("radio", { name: "Vira a página" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("click-zones-hint")).toBeVisible();
+    await shot(page, "09e-leitor-zonas-de-clique");
+    await expect(page.getByTestId("click-zones-hint")).toHaveCount(0, { timeout: 5_000 });
+
+    await page.mouse.click(box.x + box.width * 0.85, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 2 de 8");
+    await page.mouse.click(box.x + box.width * 0.15, box.y + box.height / 2);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    // Com zoom, arrastar rola a página e soltar não vira nada.
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await expect.poll(() => viewport.evaluate((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight)).toBe(true);
+    const before = await viewport.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+    const x = box.x + box.width * 0.85;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 120, y - 120, { steps: 6 });
+    await page.mouse.up();
+    const after = await viewport.evaluate((el) => ({ left: el.scrollLeft, top: el.scrollTop }));
+    expect(after.left + after.top).toBeGreaterThan(before.left + before.top);
+    await expect(await indicator(page)).toHaveText("Página 1 de 8");
+
+    // Volta ao padrão para os próximos testes.
+    await page.keyboard.press("0");
+    await page.getByRole("button", { name: "Configurações de leitura" }).click();
+    await settingsPanel.getByRole("radiogroup", { name: "Clique nas laterais" }).getByRole("radio", { name: "Desligado" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Biblioteca" }).click();
+  });
 });
 
-// Roda só com páginas reais: os quadrinhos e o gabarito ficam em tests/real, fora do git.
+// Roda só com páginas reais: os quadrinhos e o gabarito ficam em tests/real, fora do git. Sem eles (no GitHub), o grupo é
+// pulado em vez de derrubar o arquivo inteiro na leitura do gabarito.
+const REAL_MANIFEST = join(ROOT, "tests", "real", "manifest.json");
 test.describe.serial("Leitura Guiada em páginas reais", () => {
-  const manifest = JSON.parse(readFileSync(join(ROOT, "tests", "real", "manifest.json"), "utf8")) as {
+  test.skip(!existsSync(REAL_MANIFEST), "sem as páginas reais de tests/real");
+  if (!existsSync(REAL_MANIFEST)) return;
+  const manifest = JSON.parse(readFileSync(REAL_MANIFEST, "utf8")) as {
     comics: Array<{ title: string; path: string; pageCount: number }>;
     pdf: { title: string; path: string; pageCount: number };
     guided: { comic: number; dense: number; denseCount: number; nextCount: number; empty: number; afterEmptyCount: number; last: number; doubtful: number; doubtfulCount: number };

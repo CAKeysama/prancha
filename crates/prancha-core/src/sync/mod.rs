@@ -1,6 +1,6 @@
 //! Sincronização da leitura online entre aparelhos, pela conta do Prancha. Ver docs/SINCRONIZACAO.md.
 //!
-//! - Gatilhos no banco (migração 0012) anotam o que a pessoa mudou e quando. Nada é calculado a cada leitura.
+//! - Gatilhos no banco (migração 0016) anotam o que a pessoa mudou e quando. Nada é calculado a cada leitura.
 //! - Um ciclo puxa o que mudou na nuvem para o espelho (`sync_remote_*`), aplica no aparelho pelas datas, adiciona os
 //!   repositórios e instala as extensões que faltam, e sobe o que mudou aqui. A nuvem aplica as mesmas regras de
 //!   conflito, então a ordem entre aparelhos não importa.

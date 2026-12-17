@@ -35,6 +35,11 @@ impl Reply {
         Reply { status, ..Reply::ok("") }
     }
 
+    pub fn body(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.body = body.into();
+        self
+    }
+
     pub fn redirect(to: &str) -> Self {
         Reply::status(302).header("Location", to)
     }

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, CloudOff, Download, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
@@ -19,13 +19,20 @@ import {
   READ_STATE_LABELS,
   SERIES_STATUS_LABELS,
   applyReadInfo,
+  groupLabel,
   languageName,
+  missingChapters,
+  missingLabel,
   previousChapters,
+  similarLabel,
   sortedChapters,
   type ChapterReadInfo,
   type ChapterReadState,
   type ChapterView,
+  type GroupView,
   type SeriesView,
+  type SimilarItem,
+  type SimilarReport,
 } from "@prancha/shared/domain/online";
 import { formatDate } from "@prancha/shared/domain/progress";
 import { ApiError, api, errorMessage } from "@prancha/shared/services/api";
@@ -35,6 +42,7 @@ import { searchAcrossSources } from "./ExploreScreen";
 import { Fact, OnlineCover, SourceTrouble, siteAnswered } from "./parts";
 import { MalSeriesFact } from "../mal/MalSeries";
 import { sound } from "@prancha/shared/services/sound";
+import { SeriesBookmarks } from "../reader/BookmarkList";
 
 let requestCounter = 0;
 
@@ -44,6 +52,9 @@ const syncedAt = new Map<number, number>();
 /** As últimas obras abertas, para a volta do leitor mostrar a tela na hora. */
 const lastViews = new Map<number, SeriesView>();
 const MAX_VIEWS = 30;
+
+/** Avisos de obra parecida dispensados nesta sessão, por obra. */
+const dismissedSimilar = new Set<number>();
 
 function remember(view: SeriesView) {
   lastViews.delete(view.id);
@@ -55,6 +66,7 @@ function remember(view: SeriesView) {
 export function clearSeriesMemory() {
   syncedAt.clear();
   lastViews.clear();
+  dismissedSimilar.clear();
 }
 
 const ACTIVE = new Set(["queued", "running", "paused"]);
@@ -100,7 +112,21 @@ interface RowActions {
   onReadPrevious: (id: number) => void;
 }
 
-const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevious, actions }: { chapter: ChapterView; selected: boolean; busy: boolean; hasPrevious: boolean; actions: RowActions }) {
+const ChapterRow = memo(function ChapterRow({
+  chapter,
+  selected,
+  busy,
+  hasPrevious,
+  showGroup,
+  actions,
+}: {
+  chapter: ChapterView;
+  selected: boolean;
+  busy: boolean;
+  hasPrevious: boolean;
+  showGroup: boolean;
+  actions: RowActions;
+}) {
   const download = chapter.download;
   const active = isActive(chapter);
   const failed = download?.status === "failed";
@@ -108,6 +134,7 @@ const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevio
   const statusId = useId();
   const started = chapter.readState === "reading" || chapter.readState === "in_progress";
   const details = [
+    showGroup ? groupLabel(chapter.group) : null,
     chapter.publishedAt ? publishedDate(chapter.publishedAt) : null,
     CHAPTER_STATE_LABELS[chapter.state],
     started && chapter.progress ? `Página ${chapter.progress.pageIndex + 1} de ${chapter.progress.pageCount}` : null,
@@ -183,6 +210,68 @@ const ChapterRow = memo(function ChapterRow({ chapter, selected, busy, hasPrevio
   );
 });
 
+/** Grupos de tradução da obra: cada um aparece ou fica escondido. Esconder não apaga progresso. */
+function GroupFilter({ groups, onChange }: { groups: GroupView[]; onChange: (hidden: string[]) => void }) {
+  const visible = groups.filter((g) => !g.hidden && g.chapters > 0).length;
+  const toggle = (group: GroupView) => {
+    const hidden = groups.filter((g) => (g.name === group.name ? !g.hidden : g.hidden)).map((g) => g.name);
+    onChange(hidden);
+  };
+  return (
+    <div role="group" aria-label="Grupos de tradução" className="mb-2 flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-sm text-muted">Grupos:</span>
+      {groups.map((group) => {
+        const shown = !group.hidden;
+        const last = shown && group.chapters > 0 && visible === 1;
+        return (
+          <button
+            key={group.name}
+            type="button"
+            aria-pressed={shown}
+            disabled={last}
+            title={last ? "Pelo menos um grupo fica à vista" : undefined}
+            onClick={() => toggle(group)}
+            className={cn(
+              "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed",
+              shown ? "border-accent-emphasis bg-accent-subtle text-accent-fg" : "border-border bg-surface text-muted line-through decoration-muted/60 hover:bg-hover hover:text-fg",
+            )}
+          >
+            {shown ? <Check size={13} aria-hidden /> : <EyeOff size={13} aria-hidden />}
+            {groupLabel(group.name)}
+            <span className="text-xs font-normal opacity-80">{group.chapters}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A mesma obra já guardada por outra fonte ou como arquivos (M24). Só avisa: guardar, ler e baixar seguem iguais. */
+function SimilarNotice({ report, onOpen, onDismiss }: { report: SimilarReport; onOpen: (item: SimilarItem) => void; onDismiss: () => void }) {
+  return (
+    <div role="status" data-testid="similar-notice" className="mb-5 flex items-start gap-3 rounded-md border border-border bg-surface px-4 py-3">
+      <Copy size={18} className="mt-0.5 shrink-0 text-muted" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{report.inLibrary ? "Esta obra também está na biblioteca de outro jeito" : "Você já tem esta obra na biblioteca"}</p>
+        <p className="mt-0.5 text-sm text-muted">
+          {report.inLibrary ? "O progresso de cada uma é separado." : "Se guardar esta também, o progresso fica separado entre as duas."}
+        </p>
+        <ul className="mt-2 space-y-1">
+          {report.items.map((item) => (
+            <li key={item.kind === "series" ? `s${item.id}` : `c${item.firstId}`}>
+              <button type="button" className="text-left text-sm font-medium text-accent-fg underline-offset-2 hover:underline focus-visible:underline" onClick={() => onOpen(item)}>
+                {similarLabel(item)}
+              </button>
+              {item.kind === "series" && item.byMal && <span className="ml-1.5 text-xs text-muted">mesma obra no MyAnimeList</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <IconButton icon={X} label="Dispensar aviso" variant="ghost" size="sm" onClick={onDismiss} />
+    </div>
+  );
+}
+
 export function SeriesScreen({ id }: { id: number }) {
   const nav = useNav();
   const toast = useToast();
@@ -197,6 +286,19 @@ export function SeriesScreen({ id }: { id: number }) {
   }, [view, id]);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [similarOf, setSimilarOf] = useState<{ id: number; report: SimilarReport } | null>(null);
+  const [, setDismissals] = useState(0);
+  // Consulta só o banco local; volta a olhar quando a biblioteca muda (guardar, favoritar, importar).
+  useEffect(() => {
+    let alive = true;
+    api
+      .seriesSimilar(id)
+      .then((report) => alive && setSimilarOf(report ? { id, report } : null))
+      .catch(() => alive && setSimilarOf(null));
+    return () => {
+      alive = false;
+    };
+  }, [id, version]);
 
   const readStored = useCallback(() => {
     api
@@ -279,7 +381,8 @@ export function SeriesScreen({ id }: { id: number }) {
     });
   }, [id, readStored]);
 
-  const chapters = useMemo(() => (view ? sortedChapters(view.chapters, view.chapterSort) : []), [view]);
+  const chapters = useMemo(() => (view ? sortedChapters(view.chapters.filter((chapter) => !chapter.hidden), view.chapterSort) : []), [view]);
+  const missing = useMemo(() => missingChapters(chapters.map((chapter) => chapter.number)), [chapters]);
 
   const enqueueRef = useRef<(ids: number[]) => Promise<void>>(async () => undefined);
   const cancelRef = useRef<(chapterId: number, downloadId: number) => Promise<void>>(async () => undefined);
@@ -402,6 +505,15 @@ export function SeriesScreen({ id }: { id: number }) {
     setView({ ...view, favorite: !view.favorite });
     await actions.toggleSeriesFavorite(view);
   };
+  const setHiddenGroups = async (hidden: string[]) => {
+    try {
+      const stored = await api.seriesSetHiddenGroups(id, hidden);
+      setView((current) => current && { ...stored, sourceError: current.sourceError, sourceProtected: current.sourceProtected });
+      setSelected(new Set());
+    } catch (e) {
+      toast.error("Não foi possível mudar os grupos", errorMessage(e));
+    }
+  };
   const toggleSort = async () => {
     if (!view) return;
     const sort = view.chapterSort === "asc" ? "desc" : "asc";
@@ -448,6 +560,12 @@ export function SeriesScreen({ id }: { id: number }) {
   const retry = () => {
     setRefreshing(true);
     setAttempt((n) => n + 1);
+  };
+  const similar = similarOf?.id === id ? similarOf.report : null;
+  const openSimilar = (item: SimilarItem) => nav.navigate(item.kind === "series" ? { name: "series", id: item.id } : { name: "comic", id: item.firstId });
+  const dismissSimilar = () => {
+    dismissedSimilar.add(id);
+    setDismissals((n) => n + 1);
   };
   const searchElsewhere = () => {
     searchAcrossSources(view.title);
@@ -503,6 +621,7 @@ export function SeriesScreen({ id }: { id: number }) {
             </div>
           </div>
         )}
+        {similar && similar.items.length > 0 && !dismissedSimilar.has(id) && <SimilarNotice report={similar} onOpen={openSimilar} onDismiss={dismissSimilar} />}
         <div className="flex gap-8 max-md:flex-col">
           <div className="w-56 shrink-0 max-md:mx-auto max-md:w-44">
             <OnlineCover series={view} eager />
@@ -518,6 +637,7 @@ export function SeriesScreen({ id }: { id: number }) {
               {view.lastCheckedAt && <Fact label="Última consulta">{formatDate(view.lastCheckedAt)}</Fact>}
               <MalSeriesFact seriesId={view.id} title={view.title} />
             </dl>
+            <SeriesBookmarks seriesId={view.id} version={version} />
 
             <div className="mt-6 mb-1 flex flex-wrap items-center gap-2">
               <h2 className="flex-1 text-base font-semibold">
@@ -545,6 +665,12 @@ export function SeriesScreen({ id }: { id: number }) {
                 </span>
               )}
             </div>
+            {view.groups.length > 0 && <GroupFilter groups={view.groups} onChange={(hidden) => void setHiddenGroups(hidden)} />}
+            {missing.count > 0 && (
+              <p className="mb-1 text-sm text-muted" data-testid="missing-chapters">
+                {missingLabel(missing)}
+              </p>
+            )}
             {chapters.length === 0 && !refreshing && <p className="py-3 text-sm text-muted">Nenhum capítulo disponível.</p>}
             <ul>
               {chapters.map((chapter) => (
@@ -554,6 +680,7 @@ export function SeriesScreen({ id }: { id: number }) {
                   selected={selected.has(chapter.id)}
                   busy={busy.has(chapter.id)}
                   hasPrevious={chapter.order > firstOrder}
+                  showGroup={view.groups.length > 0}
                   actions={rowActions}
                 />
               ))}
