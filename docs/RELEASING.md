@@ -113,6 +113,7 @@ O que deixa as actions rápidas, para não perder sem querer:
 - **Caches.** O `node_modules` inteiro (pela versão exata do `package-lock.json`), as dependências do Rust (só na `main`, que os PRs leem) e o target das extensões de exemplo, com o código delas, que quase nunca muda.
 - **Sem rede no cargo.** O índice do crates.io vem do cache; só baixa quando uma dependência muda.
 - **Testes em paralelo.** Compila uma vez e roda os três conjuntos de testes do backend ao mesmo tempo, ligados pelo `rust-lld`.
+- **LTO thin no instalador.** O `profile.release` usa `lto = "thin"` com as 16 unidades de compilação padrão: o build usa todos os núcleos. O LTO completo com uma unidade só levava uns 12 min.
 - **Sem repetir o que já passou.** A publicação não refaz as verificações de um commit que já passou por elas, e a página de downloads só é gerada quando sai uma versão oficial ou o site muda.
 
 ## Configuração feita uma vez

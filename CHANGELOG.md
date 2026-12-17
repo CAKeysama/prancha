@@ -15,6 +15,7 @@ Novo caminho das versões: o código é montado na `main`, sai primeiro como pr�
 ### Observações
 
 - As verificações e a publicação ficaram mais rápidas: os testes do Windows rodam num Dev Drive, em paralelo e sem instalar o que não usam, e a publicação não repete as verificações de um código que já passou por elas.
+- O instalador passa a ser compilado com LTO thin, o que encurta bastante a publicação. O executável pode ficar um pouco maior, sem diferença perceptível de velocidade.
 
 ## [0.14.2] - 2026-12-17
 
