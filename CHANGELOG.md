@@ -3,6 +3,20 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.3] - 2026-12-17
+
+Novo caminho das versões: o código é montado na `main`, sai primeiro como prévia (acesso antecipado) e depois como versão oficial. Nada muda no aplicativo.
+
+### Melhorias
+
+- **Prévias e versão oficial**: as versões passam por dois canais. A prévia (acesso antecipado, `0.15.0-ea.1`) sai antes para teste e não chega como atualização automática; a versão oficial sai depois e chega aos aplicativos instalados como sempre. Quem instala uma prévia recebe a versão oficial normalmente quando ela sair.
+- **Notas de versão completas**: quando uma versão oficial reúne mudanças de várias versões montadas no meio do caminho, as notas da release e a página de downloads trazem todas elas.
+
+### Observações
+
+- As verificações e a publicação ficaram mais rápidas: os testes do Windows rodam num Dev Drive, em paralelo e sem instalar o que não usam, e a publicação não repete as verificações de um código que já passou por elas.
+- O instalador passa a ser compilado com LTO thin, o que encurta bastante a publicação. O executável pode ficar um pouco maior, sem diferença perceptível de velocidade.
+
 ## [0.14.2] - 2026-12-17
 
 Correção para extensões do Mihon que usam funções do Android que o componente das extensões não tem no computador, como a ToonLivre.

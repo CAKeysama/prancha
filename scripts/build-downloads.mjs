@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, assetLabel, longDate, parseSums, readChangelog } from "./changelog.mjs";
+import { ROOT, assetLabel, combineEntries, longDate, parseSums, readChangelog } from "./changelog.mjs";
 
 export const REPO = "CAKeysama/prancha";
 const REPO_URL = `https://github.com/${REPO}`;
@@ -28,13 +28,23 @@ async function fetchSums(release) {
   return new Map(parseSums(await res.text()).map((f) => [f.name, f.sha256]));
 }
 
-/** Junta cada release publicada à sua entrada do changelog, da mais nova para a mais antiga. */
+/**
+ * Junta cada release publicada à sua entrada do changelog, da mais nova para a mais antiga. Uma versão da main que não saiu
+ * sozinha no live entra junto da release seguinte, como nas notas da própria release.
+ */
 export async function buildManifest(changelog = readChangelog()) {
   const published = await fetchReleases();
+  const isPublished = (version) => published.some((r) => r.tag_name === `v${version}`);
   const releases = [];
-  for (const entry of changelog) {
-    const release = published.find((r) => r.tag_name === `v${entry.version}`);
+  for (const [index, newest] of changelog.entries()) {
+    const release = published.find((r) => r.tag_name === `v${newest.version}`);
     if (!release) continue;
+    const group = [newest];
+    for (const older of changelog.slice(index + 1)) {
+      if (isPublished(older.version)) break;
+      if (!older.version.includes("-")) group.push(older);
+    }
+    const entry = combineEntries(group);
     const sums = await fetchSums(release);
     const assets = release.assets
       .filter((a) => a.name.endsWith(".exe") || a.name.endsWith(".msi"))

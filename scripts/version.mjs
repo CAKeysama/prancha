@@ -1,9 +1,11 @@
-// Toda mudança na main sai como versão nova, e os commits dizem qual: `feat` sobe a minor, `!` ou `BREAKING CHANGE:` sobe a major, o resto sobe a patch.
+// Todo PR na main traz a versão nova, e os commits dizem qual: `feat` sobe a minor, `!` ou `BREAKING CHANGE:` sobe a major, o resto sobe a patch.
+// A versão sai como prévia quando a main é promovida ao early-access e como oficial quando chega ao live (ver docs/RELEASING.md).
 // Uso:
 //   node scripts/version.mjs check [base]   confere os commits desde a base (padrão: origin/main) e se a versão do branch é a esperada
 //   node scripts/version.mjs bump [base]    sobe a versão nos cinco arquivos e abre a entrada no CHANGELOG.md
 //   node scripts/version.mjs title "<título>"  confere um título de PR
 //   node scripts/version.mjs released <ref> confere se a ref (um merge na main) trouxe versão nova em relação ao primeiro pai
+//   node scripts/version.mjs preview <X.Y.Z-ea.N>  põe o número da prévia no tauri.conf.json, só para o build (sem commit)
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -89,6 +91,20 @@ export function withChangelogEntry(text, version, date) {
   return at < 0 ? `${text.trimEnd()}\n\n${entry}` : `${text.slice(0, at + 1)}${entry}${text.slice(at + 1)}`;
 }
 
+/**
+ * O tauri.conf.json de uma prévia: o aplicativo e o instalador NSIS mostram 0.15.0-ea.2. O MSI só aceita números, então leva
+ * 0.15.0.2. O Cargo.toml continua 0.15.0: é a versão que as extensões usam para saber se o Prancha é compatível.
+ */
+export function withPreview(tauriConf, version) {
+  const match = /^(\d+\.\d+\.\d+)-ea\.(\d+)$/.exec(version);
+  if (!match) throw new Error(`Versão de prévia fora do formato X.Y.Z-ea.N: ${version}`);
+  const config = JSON.parse(tauriConf);
+  if (config.version !== match[1]) throw new Error(`A prévia ${version} não é da versão do projeto (${config.version}).`);
+  config.version = version;
+  config.bundle.windows.wix = { ...config.bundle.windows.wix, version: `${match[1]}.${match[2]}` };
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
 /** Tudo o que a verificação do PR confere. Devolve a lista de problemas, vazia quando está tudo certo. */
 export function review({ commits, baseVersion, headVersions, changelog, released = [] }) {
   const problems = [];
@@ -156,14 +172,20 @@ function main([command, arg]) {
     const before = versionsIn(readAt(`${arg}^1`))["package.json"];
     const after = versionsIn(readAt(arg))["package.json"];
     if (before === after) {
-      console.error(`::error::Esta mudança entrou na main sem versão nova (continua ${after}), então não vai ser publicada. Abra um PR com \`npm run version:bump\` e as notas no CHANGELOG.md.`);
+      console.error(`::error::Esta mudança entrou na main sem versão nova (continua ${after}), então não tem como sair no early-access nem no live. Abra um PR com \`npm run version:bump\` e as notas no CHANGELOG.md.`);
       process.exit(1);
     }
     if (compareVersions(after, before) < 0) {
-      console.error(`::error::A versão desceu de ${before} para ${after}, então não vai ser publicada. Abra um PR com \`npm run version:bump\` e as notas no CHANGELOG.md.`);
+      console.error(`::error::A versão desceu de ${before} para ${after}, então não tem como ser publicada. Abra um PR com \`npm run version:bump\` e as notas no CHANGELOG.md.`);
       process.exit(1);
     }
     console.log(`Versão nova: ${before} → ${after}.`);
+    return;
+  }
+  if (command === "preview") {
+    const file = join(ROOT, "src-tauri", "tauri.conf.json");
+    writeFileSync(file, withPreview(readFileSync(file, "utf8"), arg ?? ""));
+    console.log(`Prévia ${arg}: tauri.conf.json pronto para o build.`);
     return;
   }
   const base = arg ?? "origin/main";
@@ -194,7 +216,7 @@ function main([command, arg]) {
     console.log(`Versão ok: ${baseVersion} → ${expected} (${level}), ${commits.length} commit(s).`);
     return;
   }
-  console.error("Uso: node scripts/version.mjs check|bump [base] | title <título> | released <ref>");
+  console.error("Uso: node scripts/version.mjs check|bump [base] | title <título> | released <ref> | preview <X.Y.Z-ea.N>");
   process.exit(2);
 }
 

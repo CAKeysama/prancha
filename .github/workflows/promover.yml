@@ -1,0 +1,87 @@
+name: Promover
+
+# Leva o código de um canal ao seguinte: main → early-access (prévia) e early-access → live (versão oficial). É um avanço
+# rápido (fast-forward) do branch de destino para o mesmo commit, já testado, da origem: sem commit de merge e sem nada novo.
+# O push dispara o release.yml no destino, que publica. Ver docs/RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      destino:
+        description: Para onde o código vai (early-access recebe a main; live recebe o early-access)
+        type: choice
+        options: [early-access, live]
+
+permissions:
+  contents: write
+  checks: read
+  actions: write
+
+concurrency:
+  group: promover
+  cancel-in-progress: false
+
+env:
+  CHECK_NAME: Tipos, lint, testes e backend
+
+jobs:
+  promote:
+    name: Promover para ${{ inputs.destino }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # O push com o GITHUB_TOKEN não dispara outros workflows, e o GitHub recusa com ele um push que muda arquivos de
+          # .github/workflows. O RELEASE_TOKEN (Contents e Workflows: Read and write) faz as duas coisas.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: Confere e avança o branch
+        env:
+          DESTINO: ${{ inputs.destino }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+        run: |
+          case "$DESTINO" in
+            early-access) origem=main ;;
+            live) origem=early-access ;;
+            *) echo "::error::Destino desconhecido: $DESTINO."; exit 1 ;;
+          esac
+          if ! git rev-parse --verify --quiet "refs/remotes/origin/$origem" > /dev/null; then
+            echo "::error::O branch $origem não existe."
+            exit 1
+          fi
+          sha="$(git rev-parse "origin/$origem")"
+          version="$(git show "$sha:package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          # Só vai adiante o que já passou nas verificações.
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?per_page=100" \
+            --jq "[.check_runs[] | select(.name == \"$CHECK_NAME\" and .conclusion == \"success\")] | length")"
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::O commit ${sha:0:7} da $origem ainda não passou em \"$CHECK_NAME\". Espere as verificações terminarem (ou corrija o que falhou) e promova de novo."
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/remotes/origin/$DESTINO" > /dev/null; then
+            atual="$(git rev-parse "origin/$DESTINO")"
+            if [ "$atual" = "$sha" ]; then
+              echo "::notice::O $DESTINO já está em ${sha:0:7} ($version). Nada a promover."
+              exit 0
+            fi
+            if ! git merge-base --is-ancestor "$atual" "$sha"; then
+              echo "::error::O $DESTINO tem commits que a $origem não tem (uma correção feita direto nele?). Leve o $DESTINO para a main num PR, promova a main até aqui de novo e tente outra vez."
+              exit 1
+            fi
+          fi
+          if ! git push origin "$sha:refs/heads/$DESTINO"; then
+            echo "::error::O GitHub recusou o push no $DESTINO. Se a mensagem acima fala em \"workflows permission\", o RELEASE_TOKEN precisa de Workflows: Read and write (ver docs/RELEASING.md)."
+            exit 1
+          fi
+          # Sem o RELEASE_TOKEN, o push saiu com o GITHUB_TOKEN, que não dispara o release.yml: dispara à mão.
+          if [ "$HAS_RELEASE_TOKEN" != true ]; then
+            gh workflow run release.yml --ref "$DESTINO" -f publicar=true
+          fi
+          echo "::notice::$origem → $DESTINO em ${sha:0:7} (versão $version). A publicação começa no workflow Publicar versão."
+          {
+            echo "### $origem → $DESTINO"
+            echo
+            echo "Commit \`${sha:0:7}\`, versão $version. A publicação roda em **Publicar versão**."
+          } >> "$GITHUB_STEP_SUMMARY"

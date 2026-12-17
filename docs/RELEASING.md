@@ -1,8 +1,25 @@
 # Como publicar uma versão
 
+## Canais
+
+O código passa por três branches, um depois do outro:
+
+| Branch | Para quê | O que publica |
+|---|---|---|
+| `main` | Onde o código é montado. Todo PR entra aqui, com a versão e as notas | Nada |
+| `early-access` | Prévia para testar antes de todo mundo | Pré-lançamento `vX.Y.Z-ea.N`, que não chega como atualização automática |
+| `live` | A versão oficial | Release `vX.Y.Z`, que os aplicativos instalados baixam sozinhos, a página de downloads e o site |
+
+O código anda de um branch para o seguinte pelo workflow **Promover** (aba Actions → Promover → Run workflow), escolhendo o destino:
+
+- **early-access** recebe o commit atual da `main` e publica a prévia `vX.Y.Z-ea.N`, com X.Y.Z a versão da `main` e N o número da prévia dessa versão (1, 2, 3...).
+- **live** recebe o commit atual do `early-access` e publica a versão oficial `vX.Y.Z`.
+
+Promover é um avanço rápido (fast-forward): o destino passa a apontar para o mesmo commit da origem, sem commit de merge. Só vai adiante um commit que já passou nas verificações, e por isso a publicação não as repete. Pela linha de comando, o mesmo é `git push origin main:early-access` ou `git push origin early-access:live`.
+
 ## Numeração
 
-Toda mudança que entra na `main` sai como uma versão nova. O Prancha segue o [versionamento semântico](https://semver.org/lang/pt-BR/), no formato `vMAJOR.MINOR.PATCH`, e quem decide qual parte sobe são os rótulos dos commits:
+Todo PR que entra na `main` traz uma versão nova, que sai como prévia no `early-access` e como oficial no `live`. O Prancha segue o [versionamento semântico](https://semver.org/lang/pt-BR/), no formato `vMAJOR.MINOR.PATCH`, e quem decide qual parte sobe são os rótulos dos commits:
 
 | Parte | Quando sobe | Rótulo do commit | Exemplo |
 |---|---|---|---|
@@ -43,37 +60,61 @@ Todo PR traz a própria versão. Com os commits já feitos e a `main` trazida pa
    npm run test:update -- --build
    ```
 
-4. **Abra o pull request com a mudança, a versão e as notas.** O merge na `main` publica tudo sozinho: instaladores, release, atualizador, página de downloads e site oficial.
+4. **Abra o pull request com a mudança, a versão e as notas**, para a `main`.
 5. **Traga a `main` para o branch logo antes do merge.** Se outro PR entrou antes e já usou a versão, a verificação fica vermelha: rode `npm run version:bump` de novo, que passa as notas para a versão seguinte.
+6. **Promova** para o `early-access` quando quiser uma prévia, e para o `live` quando a prévia estiver boa.
 
-Também dá para publicar enviando a tag à mão, como antes: `git tag -a vX.Y.Z -m "Prancha vX.Y.Z"` e `git push origin main vX.Y.Z`.
+Várias versões podem entrar na `main` entre duas versões oficiais (0.15.0, 0.15.1, 0.16.0...). O `live` publica a mais nova, e as notas dela reúnem as das versões que ficaram no meio, que não saíram sozinhas. As notas de uma prévia mostram o que ela traz em relação à última versão oficial.
+
+### Correção urgente
+
+O caminho normal é o mesmo: PR na `main`, promover para o `early-access` e logo para o `live`. A promoção para o `live` não precisa esperar a prévia terminar de publicar.
+
+Se a `main` tiver coisas que ainda não podem sair, abra o PR da correção direto para o `live` (com a versão e as notas). O merge publica, e as verificações rodam de novo na publicação, porque esse commit não passou pela `main`. Depois, leve o `live` para a `main` num PR: até isso acontecer, o **Promover** recusa avançar o `live`, porque ele tem um commit que a `main` não tem.
 
 ## O que acontece sozinho
 
 | Workflow | Quando roda | O que faz |
 |---|---|---|
-| `ci.yml` | Push na `main` e pull requests | Tipos, lint, testes de interface e do backend |
+| `ci.yml` | Push na `main` e pull requests | Tipos, lint, build do frontend, testes de interface e do backend |
 | `versao.yml` | Pull requests e push na `main` | No PR, confere o título, o rótulo de cada commit, se a versão é a que os rótulos pedem nos cinco arquivos e se a entrada do changelog está preenchida. Na `main`, fica vermelho se algo entrou sem versão nova |
-| `release.yml` | Versão nova no `package.json` da `main`, ou tag `vX.Y.Z` | Confere se a versão ainda não saiu, repete as verificações, gera e assina os instaladores, calcula os SHA-256, gera o `latest.json`, cria a tag e publica a release com as notas do changelog |
-| `pages.yml` | Fim do `release.yml`, ou mudança no changelog, no site ou nos scripts das páginas | Regenera e publica a página de downloads no GitHub Pages e o site oficial na Vercel, com a versão, os links e os SHA-256 da release mais recente |
+| `promover.yml` | À mão, na aba Actions | Confere que o commit passou nas verificações e avança o `early-access` (da `main`) ou o `live` (do `early-access`) |
+| `release.yml` | Push no `early-access` ou no `live` | Decide o número (prévia ou oficial), repete as verificações só se o commit não passou por elas, gera e assina os instaladores, calcula os SHA-256, gera o `latest.json`, cria a tag e publica a release com as notas do changelog |
+| `pages.yml` | Fim do `release.yml` no `live`, ou mudança no site ou nos scripts das páginas | Regenera e publica a página de downloads no GitHub Pages e o site oficial na Vercel, com a versão, os links e os SHA-256 da release mais recente |
 
-Se qualquer verificação ou build falhar, nada é publicado e o site continua na versão anterior. Corrija e faça um novo push na `main`: como a tag só nasce junto com a release, a mesma versão é tentada de novo.
+Se qualquer verificação ou build falhar, nada é publicado e o site continua na versão anterior. Corrija na `main` e promova de novo: como a tag só nasce junto com a release, a mesma versão é tentada de novo. Para tentar outra vez o mesmo commit (uma falha do GitHub, por exemplo), use **Re-run all jobs** na execução do **Publicar versão**.
 
-Um merge que não muda a versão não publica nada, e o `versao.yml` fica vermelho na `main` para isso não passar despercebido. Abra um PR só com a versão e as notas para publicar o que entrou.
+### Promoções seguidas
 
-### Merges seguidos
+Cada promoção publica a sua versão por conta própria, mesmo com outra ainda saindo: o `release.yml` tem uma fila por commit, e nenhuma execução cancela a de outra. As publicações correm em paralelo e podem terminar fora de ordem, por isso a release marcada como a mais recente, que é a que os aplicativos instalados baixam, é sempre a maior versão oficial publicada, conferida no fim de cada publicação. Uma prévia nunca é marcada como a mais recente.
 
-Cada merge publica a sua versão por conta própria, mesmo com outra ainda saindo: o `release.yml` tem uma fila por commit, e nenhuma execução cancela a de outro merge. As publicações correm em paralelo e podem terminar fora de ordem, por isso a release marcada como a mais recente, que é a que os aplicativos instalados baixam, é sempre a maior versão publicada, conferida no fim de cada publicação.
+O que impede duas mudanças de usarem a mesma versão é o PR: a verificação **Versão** recusa uma versão já publicada ou menor que a última publicada, e dois PRs que mudam a versão dão conflito nos mesmos arquivos. Se o `live` receber uma versão que já tem tag em outro commit, o `release.yml` fica vermelho em vez de pular em silêncio: suba a versão na `main` com `npm run version:bump` e promova de novo. O `early-access` também recusa uma versão que já saiu como oficial.
 
-O que impede duas mudanças de usarem a mesma versão é o PR: a verificação **Versão** recusa uma versão já publicada ou menor que a última publicada, e dois PRs que mudam a versão dão conflito nos mesmos arquivos. Se mesmo assim um merge chegar à `main` com uma versão que já tem tag, o `release.yml` e o `versao.yml` ficam vermelhos em vez de pular em silêncio: abra um PR com `npm run version:bump` para publicar o que entrou.
-
-A página de downloads pode ser publicada duas vezes seguidas, pelo merge e pelo fim do `release.yml`. O GitHub recusa uma publicação enquanto a anterior ainda termina, então o `pages.yml` espera e tenta de novo, até três vezes, antes de ficar vermelho. Se ainda assim falhar, rode o workflow de novo com `gh workflow run pages.yml --ref main`, e não com **Re-run failed jobs**: a nova tentativa sobe um segundo artefato `github-pages` na mesma execução, e o `deploy-pages` recusa.
+A página de downloads pode ser publicada duas vezes seguidas, por um merge que muda o site e pelo fim do `release.yml`. O GitHub recusa uma publicação enquanto a anterior ainda termina, então o `pages.yml` espera e tenta de novo, até três vezes, antes de ficar vermelho. Se ainda assim falhar, rode o workflow de novo com `gh workflow run pages.yml --ref main`, e não com **Re-run failed jobs**: a nova tentativa sobe um segundo artefato `github-pages` na mesma execução, e o `deploy-pages` recusa.
 
 Depois de editar uma release à mão, atualize as páginas com `gh workflow run pages.yml --ref main`.
 
-Para ensaiar sem publicar nada, rode o `release.yml` à mão, na aba Actions ou com `gh workflow run release.yml --ref main`. Os instaladores ficam guardados como artefato da execução.
+Para ensaiar sem publicar nada, rode o `release.yml` à mão, sem marcar **publicar**, em qualquer branch: na aba Actions ou com `gh workflow run release.yml --ref <branch>`. Os instaladores ficam guardados como artefato da execução.
 
-Uma versão com sufixo, como `1.3.0-beta.1`, sai como pré-lançamento. O GitHub não a considera a mais recente, então ela não chega aos aplicativos instalados.
+### Uma prévia instalada
+
+A prévia é um pré-lançamento: o GitHub não a considera a mais recente, então ela não chega aos aplicativos instalados. Quem quer testar baixa o instalador na página da release e instala por cima da versão oficial. O aplicativo e o instalador mostram o número da prévia (0.15.0-ea.2); o MSI, que só aceita números, mostra 0.15.0.2. Quando a versão oficial sair, quem está na prévia recebe a atualização normalmente, porque 0.15.0 é maior que 0.15.0-ea.2.
+
+## Proteção dos branches
+
+`main`, `early-access` e `live` exigem a verificação **Tipos, lint, testes e backend** e não aceitam push forçado nem exclusão (Settings → Branches). Assim, nada chega a um canal sem ter passado nos testes, e o histórico publicado não é reescrito.
+
+## Tempo de espera
+
+O que deixa as actions rápidas, para não perder sem querer:
+
+- **Windows num Dev Drive.** Os jobs no Windows copiam o código para um Dev Drive (ReFS, com o antivírus em modo de desempenho) e compilam lá.
+- **O job do Rust não instala o `node_modules`.** O frontend de produção é gerado e conferido no Linux; o Tauri só precisa que a pasta `dist` exista para compilar os testes.
+- **Caches.** O `node_modules` inteiro (pela versão exata do `package-lock.json`), as dependências do Rust (só na `main`, que os PRs leem) e o target das extensões de exemplo, com o código delas, que quase nunca muda.
+- **Sem rede no cargo.** O índice do crates.io vem do cache; só baixa quando uma dependência muda.
+- **Testes em paralelo.** Compila uma vez e roda os três conjuntos de testes do backend ao mesmo tempo, ligados pelo `rust-lld`.
+- **LTO thin no instalador.** O `profile.release` usa `lto = "thin"` com as 16 unidades de compilação padrão: o build usa todos os núcleos. O LTO completo com uma unidade só levava uns 12 min.
+- **Sem repetir o que já passou.** A publicação não refaz as verificações de um commit que já passou por elas, e a página de downloads só é gerada quando sai uma versão oficial ou o site muda.
 
 ## Configuração feita uma vez
 
@@ -82,7 +123,7 @@ Ficam em **Settings → Secrets and variables → Actions** do repositório. Nad
 | Nome | Tipo | Para quê |
 |---|---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` e `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Segredo | Assinar as atualizações. Ver abaixo. |
-| `RELEASE_TOKEN` | Segredo | Publicar a release e a tag na conta CAKeysama. É um [token fine-grained](https://github.com/settings/personal-access-tokens/new) só deste repositório, com **Contents: Read and write**. Sem ele, ou vencido, a release sai como `github-actions[bot]`, com um aviso na execução. |
+| `RELEASE_TOKEN` | Segredo | Publicar a release e a tag na conta CAKeysama e avançar os branches no **Promover**. É um [token fine-grained](https://github.com/settings/personal-access-tokens/new) só deste repositório, com **Contents: Read and write** e **Workflows: Read and write** (o GitHub exige a segunda para um push que muda arquivos de `.github/workflows`). Sem ele, ou vencido, a release sai como `github-actions[bot]`, com um aviso na execução, e o **Promover** só consegue avançar promoções que não mudam workflows. |
 | `VERCEL_TOKEN` | Segredo | Publicar o site oficial. É um [token da Vercel](https://vercel.com/account/tokens) com acesso ao projeto `prancha`. |
 | `MAL_CLIENT_ID` | Variável | O identificador do aplicativo no [MyAnimeList](MYANIMELIST.md#configuração-feita-uma-vez). É público (aparece no endereço de autorização) e entra nos instaladores na compilação. Sem ele (ou fora do formato), a publicação falha antes de compilar; o ensaio manual compila mesmo assim, com a integração escondida. |
 | `VERCEL_ORG_ID` e `VERCEL_PROJECT_ID` | Variável | Qual projeto da Vercel recebe o site: são o `orgId` e o `projectId` de `site/.vercel/project.json`. Sem elas, o job do site fica de fora. |
