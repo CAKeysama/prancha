@@ -35,6 +35,18 @@ Por isso, só instale uma extensão do Mihon se confiar em quem a publica. O Pra
 
 Páginas em JPEG, PNG, WebP, GIF, BMP e AVIF abrem no leitor e entram nos downloads. O Prancha confere cada imagem antes de mostrar ou guardar. AVIF é conferido pelas dimensões que o próprio arquivo declara, sem decodificar, porque quem exibe é o WebView2. Um capítulo baixado com páginas AVIF vira um CBZ com arquivos `.avif`: abre no Prancha, mas leitores externos antigos podem não abrir. Como o Prancha não decodifica AVIF, a capa desses capítulos na biblioteca é a substituta.
 
+## Funções do Android que o Suwayomi não tem
+
+O Suwayomi imita no computador só uma parte das bibliotecas do Android. O resto vem como "casca": um método que, chamado, lança `RuntimeException("Stub!")`. Uma extensão que usa uma dessas funções falha com a mensagem "Esta extensão usa uma função do Android que o componente das extensões não tem no computador (…). O erro do componente foi: Stub!".
+
+O Prancha completa as que já fizeram falta, num jar pequeno colocado antes do Suwayomi no classpath (`prancha-compat.jar`, na pasta do componente):
+
+| Classe | Por quê | Desde |
+|---|---|---|
+| `android.os.LocaleList` | A ToonLivre 1.6.91 chama `LocaleList.getDefault()` para montar o cabeçalho `Accept-Language` de cada pedido. A lista vem do idioma do sistema. | 0.14.2 |
+
+O código está em `src-tauri/suwayomi-compat/src`, escrito para o Prancha com a mesma API pública da casca. `node scripts/build-suwayomi-compat.mjs` gera o jar de novo (precisa de um JDK 17 ou mais novo); o mesmo código gera sempre o mesmo arquivo.
+
 ## O que não funciona
 
 - **Fontes que dependem de um navegador embutido** falham com um erro.

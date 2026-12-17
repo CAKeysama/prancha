@@ -4570,3 +4570,48 @@ fn real_suwayomi_reports_a_removed_package_as_404() {
         assert!(install::list(&core.db()).unwrap().is_empty(), "nada fica registrado");
     }
 }
+
+// O Suwayomi traz só a casca de android.os.LocaleList (todo método lança "Stub!"). A ToonLivre 1.6.91 chama
+// LocaleList.getDefault() ao montar o cabeçalho de idioma de cada pedido, então falhava antes de falar com o site.
+// Aqui o próprio Prancha inicia um Suwayomi de verdade, como no Windows, e a fonte é chamada pelo caminho do app.
+// Rode no Linux com `PRANCHA_SUWAYOMI_JAR=<Suwayomi-Server-v2.4.2366.jar> PRANCHA_JAVA=$(which java)
+// cargo test --test extensions real_toonlivre -- --ignored --nocapture`. PRANCHA_KEIYOUSHI_URL troca o endereço do Keiyoushi.
+#[cfg(unix)]
+#[test]
+#[ignore = "depende da internet, do jar do Suwayomi e de um Java"]
+fn real_toonlivre_reaches_the_site_through_the_suwayomi_started_by_prancha() {
+    const TOONLIVRE: &str = "eu.kanade.tachiyomi.extension.pt.mangalivre";
+    let jar = std::env::var("PRANCHA_SUWAYOMI_JAR").expect("PRANCHA_SUWAYOMI_JAR");
+    let java = std::env::var("PRANCHA_JAVA").expect("PRANCHA_JAVA");
+    let keiyoushi = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
+    std::fs::create_dir_all(component.join("bin")).unwrap();
+    std::fs::create_dir_all(component.join("jre/bin")).unwrap();
+    std::os::unix::fs::symlink(&jar, component.join("bin/Suwayomi-Server.jar")).unwrap();
+    std::os::unix::fs::symlink(&java, component.join("jre/bin/javaw.exe")).unwrap();
+    let core = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
+
+    let preview = repository::preview(&core, &keiyoushi).unwrap();
+    let added = repository::add(&core, &preview.url, &preview.fingerprint).unwrap();
+    let extension = install::install(&core, &added.id, TOONLIVRE).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("instalada: {} {}", extension.name, extension.version);
+    let source = &extension.sources[0];
+
+    for (name, outcome) in [
+        ("populares", sources::popular(&core, &extension.id, &source.id, 1, None, None)),
+        ("busca", sources::search(&core, &extension.id, &source.id, "a", 1, None, None)),
+    ] {
+        match outcome {
+            Ok(page) => {
+                println!("{name}: {} obra(s)", page.results.len());
+                assert!(!page.results.is_empty(), "{name}");
+            }
+            Err(error) => {
+                println!("{name}: {}: {error}", error.code());
+                assert!(!error.to_string().contains("Stub!"), "{name}: {error}");
+            }
+        }
+    }
+    install::remove(&core, TOONLIVRE).unwrap();
+}

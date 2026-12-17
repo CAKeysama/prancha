@@ -38,6 +38,10 @@ const PACKAGE_SHA256: &str = "b955f374a8d94b8d1c2750ae28fa7eb2066b479957561b5ba9
 const PACKAGE_BYTES: u64 = 343_828_201;
 const JAR: &str = "bin/Suwayomi-Server.jar";
 const JAVA: &str = "jre/bin/javaw.exe";
+/// Classes do Android que o Suwayomi só traz como casca (todo método lança "Stub!"). Vem antes dele no classpath.
+/// Gerado por `node scripts/build-suwayomi-compat.mjs` a partir de `src-tauri/suwayomi-compat/src`.
+const COMPAT_JAR: &str = "prancha-compat.jar";
+const COMPAT_BYTES: &[u8] = include_bytes!("../../suwayomi-compat/prancha-compat.jar");
 const USER: &str = "prancha";
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
@@ -105,6 +109,44 @@ fn root(core: &Core) -> PathBuf {
 
 fn is_complete(dir: &Path) -> bool {
     dir.join(JAR).is_file() && dir.join(JAVA).is_file()
+}
+
+/// Grava o jar de compatibilidade na pasta do componente quando falta ou mudou (uma versão nova do Prancha).
+fn place_compat(dir: &Path) -> AppResult<()> {
+    let path = dir.join(COMPAT_JAR);
+    if std::fs::read(&path).is_ok_and(|current| current == COMPAT_BYTES) {
+        return Ok(());
+    }
+    let partial = dir.join(format!("{COMPAT_JAR}.part"));
+    let written = std::fs::write(&partial, COMPAT_BYTES).and_then(|()| std::fs::rename(&partial, &path));
+    match written {
+        Ok(()) => Ok(()),
+        // No Windows, um servidor ainda aberto prende o arquivo. O antigo continua servindo até o próximo início.
+        Err(error) if path.is_file() => {
+            log::warn!("suwayomi: não foi possível trocar {COMPAT_JAR}: {error}");
+            let _ = std::fs::remove_file(&partial);
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// O ponto de entrada que o manifesto do jar declara, o mesmo que `-jar` usaria.
+fn main_class(jar: &Path) -> AppResult<String> {
+    let file = std::fs::File::open(jar)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| failed("component_start", e.to_string()))?;
+    let mut manifest = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("META-INF/MANIFEST.MF").map_err(|e| failed("component_start", e.to_string()))?, &mut manifest)?;
+    manifest_main_class(&manifest).ok_or_else(|| failed("component_start", "O jar do componente não declara o ponto de entrada."))
+}
+
+fn manifest_main_class(manifest: &str) -> Option<String> {
+    manifest.lines().find_map(|line| line.strip_prefix("Main-Class:")).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
+}
+
+/// O jar do Prancha primeiro: a classe dele vale no lugar da casca que está dentro do Suwayomi.
+fn class_path() -> AppResult<std::ffi::OsString> {
+    std::env::join_paths([COMPAT_JAR, JAR]).map_err(|e| failed("component_start", e.to_string()))
 }
 
 fn report(core: &Core, stage: &str, percent: u64) {
@@ -246,6 +288,10 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
     getrandom::fill(&mut secret).map_err(|e| failed("component_start", e.to_string()))?;
     let password = sha256_hex(&secret);
 
+    place_compat(dir)?;
+    let class_path = class_path()?;
+    let main_class = main_class(&dir.join(JAR))?;
+
     let setting = |name: &str, value: &str| format!("-Dsuwayomi.tachidesk.config.server.{name}={value}");
     let mut command = Command::new(dir.join(JAVA));
     command
@@ -267,7 +313,10 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
         .args(solver_settings(core.suwayomi.solver_url.get().map(String::as_str)).iter().map(|(name, value)| setting(name, value)))
         // Com o DNS sobre HTTPS ligado, as conexões HTTPS do servidor passam pelo túnel local, que resolve os nomes (dns_proxy.rs).
         .args(proxy_settings(dns_tunnel_port(core)))
-        .args(["-jar", JAR])
+        // Em vez de `-jar`, que ignoraria o classpath: o mesmo ponto de entrada que o manifesto do jar declara.
+        .arg("-cp")
+        .arg(&class_path)
+        .arg(&main_class)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -416,11 +465,30 @@ fn read_reply_with<T: DeserializeOwned>(body: &[u8], field: &str, on_error: impl
 
 /// O erro vem do site da fonte, passando pelo servidor, com a pilha do Java junto. Para a pessoa, só a frase interessa.
 fn source_error(message: &str) -> AppError {
-    // O servidor só fala nisso quando o site pediu a verificação e ela não passou sozinha (solver.rs).
-    if message.to_lowercase().contains("cloudflare") {
+    if is_anti_robot_check(message) {
         return failed("source_protected", "Este site pede uma verificação anti-robô que não passou sozinha. Faça a verificação no site.".to_string());
     }
-    failed("source_error", format!("A fonte respondeu com erro: {}", error_sentence(message)))
+    let sentence = error_sentence(message);
+    // A casca do android.jar: a extensão chamou uma função do Android que o Suwayomi não tem no computador.
+    if sentence == "Stub!" {
+        let function = message
+            .lines()
+            .map(str::trim)
+            .find_map(|line| line.strip_prefix("at android.").and_then(|rest| rest.split_once('(')).map(|(name, _)| format!(" (android.{name})")))
+            .unwrap_or_default();
+        return failed(
+            "source_unsupported",
+            format!("Esta extensão usa uma função do Android que o componente das extensões não tem no computador{function}. O erro do componente foi: Stub!"),
+        );
+    }
+    failed("source_error", format!("A fonte respondeu com erro: {sentence}"))
+}
+
+/// O site pediu a verificação e ela não passou sozinha (solver.rs). Todo pedido passa pelo CloudflareInterceptor, então
+/// a pilha sempre o cita: valem a frase do erro ou o caminho que só a verificação percorre.
+fn is_anti_robot_check(message: &str) -> bool {
+    message.lines().next().unwrap_or(message).to_lowercase().contains("cloudflare")
+        || message.lines().map(str::trim).any(|line| line.starts_with("at ") && (line.contains("CloudflareInterceptor.resolveCloudflare") || line.contains("CFClearance")))
 }
 
 /// Só a frase do erro, sem a pilha do Java nem o prefixo do GraphQL.
@@ -793,6 +861,36 @@ pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_compat_jar_comes_before_the_server_and_carries_locale_list() {
+        let parts: Vec<_> = std::env::split_paths(&class_path().unwrap()).collect();
+        assert_eq!(parts, [Path::new(COMPAT_JAR), Path::new(JAR)]);
+        let mut jar = zip::ZipArchive::new(std::io::Cursor::new(COMPAT_BYTES)).unwrap();
+        let names: Vec<String> = (0..jar.len()).map(|i| jar.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        assert!(names.contains(&"android/os/LocaleList.class".to_string()), "{names:?}");
+        // Só classes do Android: nada que substitua o próprio Suwayomi ou as extensões.
+        assert!(names.iter().all(|n| n.starts_with("android/")), "{names:?}");
+        assert!(jar.by_name("android/os/LocaleList.class").unwrap().size() > 0);
+    }
+
+    #[test]
+    fn the_entry_point_comes_from_the_jar_manifest() {
+        let manifest = "Manifest-Version: 1.0\r\nMain-Class: suwayomi.tachidesk.MainKt\r\nImplementation-Version: r2366\r\n";
+        assert_eq!(manifest_main_class(manifest).as_deref(), Some("suwayomi.tachidesk.MainKt"));
+        assert_eq!(manifest_main_class("Manifest-Version: 1.0\n"), None);
+    }
+
+    #[test]
+    fn the_compat_jar_is_written_once_and_replaced_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        place_compat(dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join(COMPAT_JAR)).unwrap(), COMPAT_BYTES);
+        std::fs::write(dir.path().join(COMPAT_JAR), b"antigo").unwrap();
+        place_compat(dir.path()).unwrap();
+        assert_eq!(std::fs::read(dir.path().join(COMPAT_JAR)).unwrap(), COMPAT_BYTES);
+        assert!(!dir.path().join(format!("{COMPAT_JAR}.part")).exists());
+    }
+
     // Respostas copiadas do Suwayomi v2.4.2366 rodando a extensão do Webtoons.com.
     #[test]
     fn real_replies_become_prancha_types() {
@@ -881,6 +979,32 @@ mod tests {
         assert_eq!(error.code(), "source_protected");
         assert!(error.to_string().contains("verificação anti-robô"), "{error}");
         assert!(!error.to_string().contains("java"), "{error}");
+    }
+
+    // Pilhas reais do Suwayomi v2.4.2366 com a ToonLivre 1.6.91 (2026-12-17), encurtadas.
+    const STUB_TRACE: &str = "Exception while fetching data (/fetchSourceManga) : Stub!\r\n\r\njava.lang.RuntimeException: Stub!\n\tat android.os.LocaleList.getDefault(LocaleList.java:58)\n\tat eu.kanade.tachiyomi.a.a.a.p.a(Unknown Source)\n\tat keiyoushi.source.a.headersBuilder(Unknown Source)\n\tat eu.kanade.tachiyomi.source.online.HttpSource.getHeaders(HttpSource.kt:73)";
+    const NETWORK_TRACE: &str = "Exception while fetching data (/fetchSourceManga) : Unexpected response code for CONNECT: 403\n\njava.io.IOException: Unexpected response code for CONNECT: 403\n\tat keiyoushi.a.v.a(Unknown Source)\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.intercept(CloudflareInterceptor.kt:47)\n\tat keiyoushi.source.a.getPopularManga(Unknown Source)";
+
+    #[test]
+    fn an_android_function_missing_on_the_computer_is_named_as_such() {
+        let error = source_error(STUB_TRACE);
+        assert_eq!(error.code(), "source_unsupported");
+        assert!(error.to_string().contains("Stub!"), "a mensagem original continua visível: {error}");
+        assert!(error.to_string().contains("Android"), "{error}");
+        assert!(!error.to_string().contains("java."), "{error}");
+    }
+
+    #[test]
+    fn a_network_failure_is_not_taken_for_an_anti_robot_check() {
+        // Todo pedido passa pelo CloudflareInterceptor, então a pilha sempre o cita. Só a frase do erro ou o caminho da
+        // verificação (resolveCloudflare) dizem que o site pediu a verificação.
+        let error = source_error(NETWORK_TRACE);
+        assert_eq!(error.code(), "source_error");
+        assert!(error.to_string().contains("CONNECT: 403"), "{error}");
+        let challenge = "Exception while fetching data (/fetchSourceManga) : java.net.SocketTimeoutException: timeout\njava.io.IOException: java.net.SocketTimeoutException: timeout\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.resolveCloudflare(CloudflareInterceptor.kt:110)\n\tat eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor.intercept(CloudflareInterceptor.kt:66)";
+        assert_eq!(source_error(challenge).code(), "source_protected");
+        let failed_bypass = "Exception while fetching data (/fetchSourceManga) : java.io.IOException: eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor$CloudflareBypassException";
+        assert_eq!(source_error(failed_bypass).code(), "source_protected");
     }
 
     #[test]
