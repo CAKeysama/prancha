@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::extensions::runtime::Chapter;
-use crate::extensions::sources;
+use crate::extensions::sources::{self, SourceChapter};
 
 /// Nuvem falsa com as mesmas regras de conflito do banco (supabase/migrations/20261115220000_sync.sql), em memória.
 #[derive(Default)]
@@ -156,7 +156,7 @@ fn device() -> (tempfile::TempDir, Core, i64) {
 }
 
 fn list_chapters(core: &Core, series_id: i64) {
-    let chapters: Vec<Chapter> = (1..=3).map(|n| Chapter { id: format!("cap-{n}"), title: format!("Capítulo {n}"), number: Some(n.to_string()), published_at: None, order: n }).collect();
+    let chapters: Vec<SourceChapter> = (1..=3).map(|n| Chapter { id: format!("cap-{n}"), title: format!("Capítulo {n}"), number: Some(n.to_string()), published_at: None, order: n }.into()).collect();
     sources::store_chapters(&mut core.db(), series_id, &chapters).unwrap();
 }
 

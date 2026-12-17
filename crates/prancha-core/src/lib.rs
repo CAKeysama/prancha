@@ -3,6 +3,11 @@
 
 pub mod core;
 pub mod account;
+pub mod backup;
+pub mod batch;
+pub mod bookmarks;
+pub mod diagnostics;
+pub mod folders;
 pub mod sync;
 pub mod covers;
 pub mod db;

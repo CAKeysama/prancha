@@ -70,6 +70,17 @@ struct Picked {
     uris: Option<Vec<String>>,
 }
 
+#[derive(Serialize)]
+struct CreateArgs<'a> {
+    name: &'a str,
+    mime: &'a str,
+}
+
+#[derive(Deserialize)]
+struct Created {
+    uri: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct Opened {
     path: String,
@@ -357,11 +368,49 @@ pub fn move_to_back(app: &tauri::AppHandle) -> io::Result<()> {
     app.state::<Screen>().0.run_mobile_plugin::<serde_json::Value>("moveToBack", ()).map(|_| ()).map_err(io_error)
 }
 
+/// Reabre o app num processo novo (restauração de backup). Ver `ScreenPlugin.relaunch`.
+pub fn relaunch(app: &tauri::AppHandle) -> io::Result<()> {
+    app.state::<Screen>().0.run_mobile_plugin::<serde_json::Value>("relaunch", ()).map(|_| ()).map_err(io_error)
+}
+
 /// O seletor do sistema: arquivos soltos ou uma pasta. `None` quando a pessoa cancela.
 pub fn pick(app: &tauri::AppHandle, folder: bool) -> io::Result<Option<Vec<PathBuf>>> {
     let files = app.state::<Files>();
     let picked: Picked = files.0.run_mobile_plugin(if folder { "pickFolder" } else { "pickFiles" }, ()).map_err(io_error)?;
     Ok(picked.uris.filter(|u| !u.is_empty()).map(|u| u.into_iter().map(PathBuf::from).collect()))
+}
+
+/// Salva uma cópia de `from` onde a pessoa escolher, com o seletor do sistema (`ACTION_CREATE_DOCUMENT`). Devolve o
+/// nome do arquivo, ou `None` quando a pessoa cancela. É assim que o backup sai do celular: a pasta do app é privada.
+pub fn save_copy_as(app: &tauri::AppHandle, name: &str, from: &std::path::Path) -> io::Result<Option<String>> {
+    let files = app.state::<Files>();
+    let created: Created = files.0.run_mobile_plugin("createDocument", CreateArgs { name, mime: "application/octet-stream" }).map_err(io_error)?;
+    let Some(uri) = created.uri.filter(|u| !u.is_empty()) else { return Ok(None) };
+    let Fd { fd } = files.0.run_mobile_plugin("openWrite", UriArgs { uri: &uri }).map_err(io_error)?;
+    // SAFETY: o Kotlin soltou o descritor (detachFd): o `File` passa a ser o dono dele.
+    let mut out = unsafe { File::from_raw_fd(fd) };
+    io::copy(&mut File::open(from)?, &mut out)?;
+    out.sync_all()?;
+    let shown = location::file_name(std::path::Path::new(&uri)).unwrap_or_else(|| name.to_string());
+    Ok(Some(shown))
+}
+
+/// Escolhe um arquivo com o seletor do sistema e copia para `folder`, onde o núcleo lê como um arquivo comum.
+/// `None` quando a pessoa cancela.
+pub fn pick_copy(app: &tauri::AppHandle, folder: &std::path::Path) -> io::Result<Option<PathBuf>> {
+    let files = app.state::<Files>();
+    let picked: Picked = files.0.run_mobile_plugin("pickFile", ()).map_err(io_error)?;
+    let Some(uri) = picked.uris.and_then(|u| u.into_iter().next()).filter(|u| !u.is_empty()) else { return Ok(None) };
+    let s: Stat = files.0.run_mobile_plugin("stat", UriArgs { uri: &uri }).map_err(io_error)?;
+    // Só o nome, sem pastas: vem de outro app.
+    let name = std::path::Path::new(&s.name).file_name().map(|n| n.to_os_string()).unwrap_or_else(|| "backup".into());
+    std::fs::create_dir_all(folder)?;
+    let target = folder.join(name);
+    let Fd { fd } = files.0.run_mobile_plugin("open", UriArgs { uri: &uri }).map_err(io_error)?;
+    // SAFETY: como em `SafProvider::open`.
+    let mut input = unsafe { File::from_raw_fd(fd) };
+    io::copy(&mut input, &mut File::create(&target)?)?;
+    Ok(Some(target))
 }
 
 /// Depois que o núcleo abriu: cada HQ aberta por outro app entra na biblioteca (ou é achada nela) e a

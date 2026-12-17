@@ -3,6 +3,51 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.15.0] - 2026-12-17
+
+O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
+
+### Novidades
+
+- O núcleo do Prancha compila para o Android: no celular, a Lixeira fica desligada (apagar o arquivo original avisa que ainda não dá), e as conexões HTTPS usam os certificados do sistema do Android.
+- O app Android ganha um projeto próprio em `apps/android` (identificador `app.prancha`). Ele escolhe arquivos e pastas pelo seletor do sistema e guarda a permissão de leitura, então a biblioteca continua abrindo depois de reiniciar o celular. CBZ, CBR, CB7, CBT, PDF e pastas de imagens são lidos direto pelo endereço que o Android entrega, sem copiar o arquivo.
+- No Android, abrir um CBZ, CBR, CB7, CBT ou PDF pelo gerenciador de arquivos põe a HQ na biblioteca e abre o leitor. Quando o outro app só dá acesso enquanto o Prancha está aberto, a HQ é copiada para a pasta do app, para não sumir da biblioteca depois.
+- **Interface de toque no Android**: barra de navegação embaixo (Início, Biblioteca, Explorar quando as fontes de leitura estão ligadas, e Mais), seções da biblioteca em abas, menus que viram folhas subindo da borda, toque longo numa HQ para as ações e botões maiores para o dedo. O botão Voltar do sistema fecha o que estiver aberto, volta uma tela, volta ao Início e, só no segundo toque, sai. O conteúdo fica entre as barras do sistema, que acompanham o tema do app.
+- **Leitor no Android**: toque nas bordas vira a página (invertido na leitura da direita para a esquerda), arrastar para o lado também, pinça amplia no ponto tocado, dois toques ampliam 2,5× e o meio mostra ou esconde os controles. A leitura é sempre em tela cheia, e as páginas vêm reduzidas à largura da tela (e de novo maiores ao ampliar), para o WebView gastar menos memória. Opções que só fazem sentido com mouse e teclado (roda do mouse, atalhos de teclado, abrir a pasta de dados, mandar para a Lixeira) não aparecem no celular.
+- **Fontes de leitura no Android**: as extensões ficam guardadas já compiladas, então abrir uma fonte depois de reiniciar o app não espera a compilação de novo. Os downloads continuam com o app fora da tela, com um aviso fixo "Baixando capítulos" enquanto houver fila. A cada 6 horas, com internet e bateria boa, o Prancha verifica as obras acompanhadas mesmo fechado e avisa dos capítulos novos. A permissão de notificações do Android 13 ou mais novo é pedida no primeiro aviso, não ao abrir o app. Repositórios do Mihon, como o Keiyoushi, também funcionam no celular: lá as extensões são carregadas pelo próprio app, como o Mihon faz, depois de conferir a assinatura do repositório, e o botão **Verificar no site** abre o site numa tela do app.
+- **MyAnimeList no Android**: o acesso à conta fica cifrado por uma chave do próprio celular, no Android Keystore, como o Windows faz no computador. A telemetria opcional passa a identificar o app Android (sistema Android, instalação pelo APK).
+- **Atualizações no Android**: as releases passam a trazer o APK do Android (ARM de 64 bits), e o app avisa da versão nova como no Windows. O APK é baixado direto para o celular e só vai para o instalador do Android depois de conferir a assinatura do Prancha, a versão assinada e o SHA-256 publicado; o Android pede a confirmação. A página de downloads ganha o botão **Baixar para Android** quando a versão tem APK.
+- **Novidades da 0.14 no Android**: cópias de segurança, marcadores, seleção múltipla na biblioteca, filtros e pesquisa por campo, ajustes de leitura (fundo, escurecer, tons de cinza, inverter), cache das páginas online, fila de páginas por distância, aviso de atualização de extensões e o feed de capítulos novos também funcionam no celular. As pastas monitoradas, as zonas de clique do mouse e a passagem automática pela verificação anti-robô continuam só no Windows.
+- **Cópias de segurança no Android**: **Salvar cópia** abre o seletor do sistema para escolher onde guardar o arquivo, e **Restaurar** escolhe o arquivo pelo mesmo seletor. Depois de restaurar, o app reinicia sozinho.
+- **Grupos de tradução nas extensões do Mihon no Android**: o grupo (scanlator) de cada capítulo passa a vir da extensão, então os chips para esconder grupos aparecem também nas obras das extensões do Mihon carregadas pelo app.
+- **DNS sobre HTTPS no Android**: a opção de DNS das fontes (AdGuard, Cloudflare ou Google) vale também para as extensões do Mihon carregadas pelo app, como o Mihon faz. Se o provedor não responder, o celular usa o DNS do sistema.
+- **Conta do Prancha**: em Configurações › Conta, entre com o Google ou o Discord. O login acontece no site do provedor, o Prancha não vê a senha, e o acesso fica cifrado pelo cofre do sistema (DPAPI no Windows, Keystore no Android), como o do MyAnimeList.
+- **Sincronização entre aparelhos**: com a conta, o que você lê online no PC continua no celular e o contrário. Sobem as obras das fontes do Prancha que estão na biblioteca (favorita, acompanhando, ordem dos capítulos, modo de leitura), o estado de cada capítulo (iniciado, lido ou não lido, novidade vista), a página em que você parou, as pastas, as associações feitas à mão com o MyAnimeList, e os repositórios e extensões instalados. No outro aparelho, os repositórios são adicionados e as extensões do Prancha instaladas sozinhos, e o estado de cada capítulo entra assim que a lista de capítulos chega da fonte.
+- Cada mudança tem a própria data: mexer no favorito no celular e na ordem dos capítulos no PC não se apagam, e entre duas mudanças no mesmo campo a mais nova vence. Tirar uma obra da biblioteca num aparelho tira dos outros.
+- A tela Conta mostra a última sincronização e o que está esperando para subir, sincroniza na hora, lista os aparelhos da conta (e remove um), baixa tudo o que a conta guarda num arquivo JSON (no computador) e apaga a conta com os dados da nuvem.
+
+### Melhorias
+
+- O código foi reorganizado em um monorepo: o aplicativo do Windows em `apps/desktop`, o núcleo em Rust em `crates/prancha-core` (sem depender do Tauri), os comandos do app em `crates/prancha-app` e o código da interface que não depende de tela em `packages/shared`. As verificações do GitHub geram também um APK de teste do Android, que fica nos artefatos da execução.
+- **Menus e filtros compactos no Android**, como no design aprovado: as ações do topo de Explorar, Repositórios, Notificações e Biblioteca viram ícones (o que não cabe vai para o **⋮**), e os filtros ficam numa linha só de chips que rola de lado, no lugar das caixas de seleção e dos botões empilhados. Um chip com seta abre as opções numa folha que sobe da borda. Na Biblioteca, a pesquisa abre pela lupa e a ordem, a exibição e os filtros ficam juntos na folha **Ordenar e filtrar**. Configurações vira uma lista de categorias, cada uma na própria tela, com a pesquisa no topo. No Windows nada muda.
+- **Seleção múltipla no Android**: toque longo numa HQ começa a seleção, um toque marca ou desmarca, e as ações ficam numa barra de ícones embaixo. O botão Voltar do sistema primeiro limpa a seleção.
+- **Aviso de extensões no Android**: quando há extensões para atualizar, a aba **Mais** e a linha **Extensões** mostram um ponto.
+
+### Correções
+
+- A compilação para o Android a partir do Windows escolhia as bibliotecas do sistema pelo computador que compila, e não pelo celular; e a leitura de CBR não compilava para o Android (a função `lutimes` não existe nas versões mais antigas que o app aceita). Uma cópia corrigida do `unrar_sys` fica em `vendor/` até a correção sair no pacote.
+- No Android, um CBR escolhido pelo seletor do sistema não abria ("O arquivo não foi encontrado"): o leitor de RAR reabria o arquivo pelo caminho `/proc/self/fd/…`, que não aponta para um arquivo de verdade. A cópia do `unrar_sys` em `vendor/` passa a usar o descritor que o app já tem aberto.
+- PDFs não abriam nos celulares com o WebView anterior à versão 140 ("a.toHex is not a function"): o leitor de PDF passa a usar a versão do PDF.js compatível com navegadores mais antigos.
+- No Android, trocar para o tema claro com o app aberto deixava a faixa atrás das barras do sistema escura, com os ícones escuros por cima; ao abrir já no tema claro, a faixa ficava lilás. Voltar de uma tela aberta por um botão de outra (como Repositórios, aberta em Extensões) voltava ao Início em vez da tela anterior.
+- **Verificação anti-robô no Android**: a tela do site abre o endereço que o Cloudflare barrou, e não a página inicial, com o mesmo navegador do pedido. Antes, o site abria sem pedir verificação nenhuma, e tocar em **Pronto** não mudava nada no app.
+
+### Observações
+
+- Nunca sobem HQs locais (PDF, CBZ, CBR, pastas) nem o progresso delas, capítulos baixados, imagens, dados que as extensões guardam (que podem ter logins de sites), os tokens do MyAnimeList nem a telemetria. A conta não é ligada ao identificador da telemetria.
+- Obras de extensões do Mihon ainda não sincronizam: no Windows, o Suwayomi identifica cada obra por um número que só vale naquele computador.
+- Uma pasta apagada em outro aparelho que tem HQs deste aparelho continua aqui; só as obras das fontes saem dela. Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList: só o aparelho onde o capítulo foi lido avisa o MAL.
+- A migração do banco da sincronização passa a ser a de número 16, depois das que a 0.14 trouxe. Quem instalou um APK de teste anterior com a conta precisa desinstalar antes de instalar este.
+
 ## [0.14.2] - 2026-12-17
 
 Correção para extensões do Mihon que usam funções do Android que o componente das extensões não tem no computador, como a ToonLivre.

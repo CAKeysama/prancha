@@ -21,6 +21,7 @@ import dalvik.system.PathClassLoader
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.PranchaDns
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
@@ -91,6 +92,11 @@ class MihonImageArgs {
   var page: MihonPageArg? = null
   lateinit var file: String
   var maxBytes: Long = 0
+}
+
+@InvokeArg
+class MihonDnsArgs {
+  var provider: String = "system"
 }
 
 @InvokeArg
@@ -174,6 +180,16 @@ class MihonPlugin(private val activity: Activity) : Plugin(activity) {
   fun image(invoke: Invoke) {
     val args = invoke.parseArgs(MihonImageArgs::class.java)
     run(invoke) { MihonExtensions.image(args) }
+  }
+
+  /** O DNS das extensões (`sources.dns`): vale na hora, também para as fontes já carregadas. */
+  @Command
+  fun dns(invoke: Invoke) {
+    val args = invoke.parseArgs(MihonDnsArgs::class.java)
+    run(invoke) {
+      PranchaDns.use(args.provider)
+      JSObject().put("provider", PranchaDns.provider)
+    }
   }
 
   /** Espera a pessoa sair da tela do site. A espera fica numa thread de trabalho, nunca na principal. */
@@ -318,7 +334,7 @@ object MihonExtensions {
     byPackage[info.packageName] = found.map { it.id.toString() }
     val list = JSArray()
     found.forEach { list.put(JSObject().put("id", it.id.toString()).put("name", it.name).put("lang", it.lang).put("supportsLatest", it.supportsLatest)) }
-    return JSObject().put("contentWarning", contentWarning(info)).put("sources", list)
+    return JSObject().put("contentWarning", contentWarning(info)).put("sources", list).put("versionName", info.versionName)
   }
 
   @Synchronized
@@ -419,7 +435,8 @@ object MihonExtensions {
     list.forEach { c ->
       val chapterUrl = safe { c.url } ?: return@forEach
       remember(id, "c", chapterUrl, c.memo)
-      out.put(JSObject().put("url", chapterUrl).put("name", safe { c.name }.orEmpty()).put("chapterNumber", c.chapter_number.toDouble()).put("dateUpload", c.date_upload))
+      // O grupo de tradução (scanlator), para esconder grupos na obra como no Mihon.
+      out.put(JSObject().put("url", chapterUrl).put("name", safe { c.name }.orEmpty()).put("chapterNumber", c.chapter_number.toDouble()).put("dateUpload", c.date_upload).put("scanlator", safe { c.scanlator }))
     }
     return out
   }

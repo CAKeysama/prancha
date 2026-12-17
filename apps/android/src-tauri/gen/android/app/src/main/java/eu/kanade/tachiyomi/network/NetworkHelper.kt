@@ -16,8 +16,9 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Adaptado do NetworkHelper do Mihon para o Prancha: sem injeção de dependências nem preferências de rede, e sem
- * o resolvedor automático do Cloudflare. Como no computador, a verificação anti-robô é feita pela pessoa, numa tela
+ * Adaptado do NetworkHelper do Mihon para o Prancha: sem injeção de dependências, com o DNS escolhido nas
+ * configurações do Prancha ([PranchaDns]) no lugar das preferências de rede do Mihon, e sem o resolvedor automático
+ * do Cloudflare. Como no computador, a verificação anti-robô é feita pela pessoa, numa tela
  * do site (VerifyActivity), e os cookies dela ficam no CookieManager que o [cookieJar] lê.
  */
 class NetworkHelper(context: Context) {
@@ -27,6 +28,8 @@ class NetworkHelper(context: Context) {
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
+            // DNS sobre HTTPS, como em Fontes de leitura no computador (sources.dns). Ver DohProviders.kt.
+            .dns(PranchaDns)
             .connectTimeout(30.seconds)
             .readTimeout(30.seconds)
             .callTimeout(2.minutes)

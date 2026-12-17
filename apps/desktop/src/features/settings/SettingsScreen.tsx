@@ -375,7 +375,7 @@ function DiagnosticsGroup() {
         <h3 id="settings-diagnostico-title" className="font-semibold">
           Diagnóstico
         </h3>
-        <p className="text-sm text-muted">Um registro de falhas fica só neste computador. Serve para você relatar um problema, se quiser.</p>
+        <p className="text-sm text-muted">Um registro de falhas fica só neste {DEVICE}. Serve para você relatar um problema, se quiser.</p>
       </div>
       <SettingRow
         id="diagnostico-relatorio"
@@ -384,11 +384,14 @@ function DiagnosticsGroup() {
       >
         <CopyReportButton>Copiar relatório</CopyReportButton>
       </SettingRow>
-      <SettingRow id="diagnostico-pasta" label="Registros" description="Ficam só neste computador, em até cinco arquivos de 2 MB.">
-        <Button icon={FolderOpen} onClick={() => void api.diagnosticsOpenLogs().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
-          Abrir pasta de registros
-        </Button>
-      </SettingRow>
+      {/* No Android a pasta do app é privada: o relatório copiado já leva as últimas linhas do registro. */}
+      {!IS_ANDROID && (
+        <SettingRow id="diagnostico-pasta" label="Registros" description="Ficam só neste computador, em até cinco arquivos de 2 MB.">
+          <Button icon={FolderOpen} onClick={() => void api.diagnosticsOpenLogs().catch((e) => toast.error("Não foi possível abrir a pasta", errorMessage(e)))}>
+            Abrir pasta de registros
+          </Button>
+        </SettingRow>
+      )}
       <Anchor id="diagnostico-detalhado">
         <Switch
           label="Registro detalhado"
@@ -842,7 +845,7 @@ function PrivacySection() {
  * O que não existe no Android: roda do mouse, atalhos de teclado e abrir a pasta de dados (fica dentro do app, fora
  * do alcance do gerenciador de arquivos). As atualizações aparecem: no celular, elas vêm pelo APK das releases.
  */
-const ANDROID_HIDDEN = new Set(["roda", "atalhos", "pasta"]);
+const ANDROID_HIDDEN = new Set(["roda", "atalhos", "pasta", "zonas", "pastas", "diagnostico-pasta"]);
 const shown = (e: SettingEntry) => !IS_ANDROID || !ANDROID_HIDDEN.has(e.id);
 
 const CATEGORY_ICONS: Partial<Record<SettingsCategory, LucideIcon>> = {

@@ -1,6 +1,7 @@
 package app.prancha
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -139,6 +140,25 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
     activity.runOnUiThread {
       activity.moveTaskToBack(true)
       invoke.resolve()
+    }
+  }
+
+  /**
+   * Fecha e abre o app de novo, com um processo novo: a restauração de um backup troca os dados antes de o banco abrir.
+   * O `restart` do Tauri não reabre o app no Android.
+   */
+  @Command
+  fun relaunch(invoke: Invoke) {
+    activity.runOnUiThread {
+      val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName)
+      val component = launch?.component
+      if (component == null) {
+        invoke.reject("O Android não informou como abrir o app.")
+        return@runOnUiThread
+      }
+      invoke.resolve()
+      activity.startActivity(Intent.makeRestartActivityTask(component))
+      Runtime.getRuntime().exit(0)
     }
   }
 }

@@ -155,7 +155,11 @@ pub async fn set_setting(state: S<'_>, key: String, value: Value) -> AppResult<(
             if c.net.doh().provider() != provider {
                 c.net.doh().set_provider(provider);
                 // O servidor das fontes do Mihon só lê o túnel ao iniciar: o próximo uso o inicia com a escolha nova.
+                #[cfg(not(target_os = "android"))]
                 suwayomi::stop(c);
+                // No Android as extensões rodam no app: o resolvedor delas troca na hora.
+                #[cfg(target_os = "android")]
+                crate::extensions::mihon::set_dns(value.as_str());
             }
         }
         Ok(())
@@ -357,6 +361,7 @@ pub async fn backup_list(state: S<'_>) -> AppResult<Vec<backup::AutoCopy>> {
 }
 
 /// Pede o destino e exporta. `None` quando a pessoa cancela o diálogo.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<String>> {
     let dest = match e2e_pick() {
@@ -387,7 +392,43 @@ pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<Str
     .await
 }
 
+/// No Android a pasta do app é privada: o backup é feito nela e copiado para onde a pessoa escolher no seletor do
+/// sistema. Devolve o nome do arquivo salvo.
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<String>> {
+    let version = app.package_info().version.to_string();
+    let name = backup::suggested_name();
+    let staged = blocking(&state, {
+        let name = name.clone();
+        move |c| {
+            let folder = c.paths.data_dir.join("backups").join("para-salvar");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder)?;
+            let file = folder.join(&name);
+            backup::export(&c.paths.db, &c.paths.data_dir, &file, &version)?;
+            Ok(file)
+        }
+    })
+    .await?;
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        let saved = crate::android::save_copy_as(&app, &name, &staged);
+        if let Some(folder) = staged.parent() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+        saved
+    })
+    .await
+    .map_err(|e| AppError::user("internal", e.to_string()))?
+    .map_err(|e| AppError::user("backup_write", format!("Não foi possível salvar o backup: {e}")))?;
+    if saved.is_some() {
+        log::info!("backup exportado");
+    }
+    Ok(saved)
+}
+
 /// Escolhe um `.prancha-backup` para restaurar. `None` quando a pessoa cancela.
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn backup_pick(app: AppHandle) -> AppResult<Option<String>> {
     let picked = match e2e_pick() {
@@ -403,6 +444,21 @@ pub async fn backup_pick(app: AppHandle) -> AppResult<Option<String>> {
         .await
         .map_err(|e| AppError::user("internal", e.to_string()))?,
     };
+    Ok(picked.map(|p| p.to_string_lossy().to_string()))
+}
+
+/// No Android o arquivo escolhido é um endereço `content://`: vem para a pasta do app, onde o núcleo lê e confere.
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn backup_pick(app: AppHandle, state: S<'_>) -> AppResult<Option<String>> {
+    let folder = state.paths.data_dir.join("backups").join("escolhido");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let _ = std::fs::remove_dir_all(&folder);
+        crate::android::pick_copy(&app, &folder)
+    })
+    .await
+    .map_err(|e| AppError::user("internal", e.to_string()))?
+    .map_err(|e| AppError::user("backup_read", format!("Não foi possível ler o arquivo escolhido: {e}")))?;
     Ok(picked.map(|p| p.to_string_lossy().to_string()))
 }
 
@@ -426,6 +482,11 @@ pub async fn backup_restore(app: AppHandle, state: S<'_>, source: backup::Source
             app.exit(0);
             return;
         }
+        #[cfg(target_os = "android")]
+        if let Err(e) = crate::android::relaunch(&app) {
+            log::warn!("o app não reabriu sozinho: {e}");
+        }
+        #[cfg(not(target_os = "android"))]
         app.restart();
     });
     Ok(())

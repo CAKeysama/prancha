@@ -80,7 +80,7 @@ const TRI_TEXT: Record<Tri, string> = { include: "incluído", exclude: "excluíd
 const activeLabel = (label: string, state: Tri) => (state === "exclude" ? `Exceto ${label}` : label);
 
 /** Chip de três estados da folha do celular: incluir, excluir (com o ícone de proibido) ou sem filtro. */
-function TriChip({ label, state, onClick }: { label: string; state: Tri | undefined; onClick: () => void }) {
+function SheetChip({ label, state, onClick }: { label: string; state: Tri | undefined; onClick: () => void }) {
   return (
     <FilterChip selected={Boolean(state)} icon={state === "exclude" ? Ban : undefined} aria-label={state ? activeLabel(label, state) : label} onClick={onClick}>
       {label}
@@ -552,14 +552,14 @@ export function LibraryScreen({ preset }: { preset: LibraryPreset }) {
             <ChipRow label="Estado de leitura e favoritos" className="mt-1">
               {allowStatus &&
                 (["unread", "reading", "completed"] as ReadStatus[]).map((st) => (
-                  <TriChip key={st} label={STATUS_LABELS[st]} state={filters.statuses[st]} onClick={() => toggleStatus(st)} />
+                  <SheetChip key={st} label={STATUS_LABELS[st]} state={filters.statuses[st]} onClick={() => toggleStatus(st)} />
                 ))}
-              {allowFavorites && <TriChip label="Favoritos" state={filters.favorites ?? undefined} onClick={() => setFavorites(nextTri(filters.favorites ?? undefined))} />}
+              {allowFavorites && <SheetChip label="Favoritos" state={filters.favorites ?? undefined} onClick={() => setFavorites(nextTri(filters.favorites ?? undefined))} />}
             </ChipRow>
           )}
           <ChipRow label="Tipo de arquivo" className="mt-1">
             {(Object.keys(FORMAT_LABELS) as ComicFormat[]).map((f) => (
-              <TriChip key={f} label={FORMAT_LABELS[f]} state={filters.formats[f]} onClick={() => toggleFormat(f)} />
+              <SheetChip key={f} label={FORMAT_LABELS[f]} state={filters.formats[f]} onClick={() => toggleFormat(f)} />
             ))}
           </ChipRow>
           {chipCount > 0 && (

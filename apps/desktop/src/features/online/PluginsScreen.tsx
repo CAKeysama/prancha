@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Compass } from "lucide-react";
 import { useNav } from "../../app/navigation";
 import { useSettings } from "../../app/settings-context";
+import { IS_ANDROID } from "../../app/platform";
+import { cn } from "../../components/cn";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
 import { Select, Switch } from "../../components/Form";
@@ -59,16 +61,19 @@ export function PluginsScreen() {
               Acesso aos sites
             </h2>
             <div className="rounded-lg border border-border bg-surface p-4">
-              <Switch
-                label="Passar sozinho pela verificação anti-robô"
-                description="Quando o site de uma fonte pede a verificação (Cloudflare), o Prancha abre o site numa janela fora da tela e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece “Verificar no site”, como antes."
-                checked={settings["sources.autoVerify"]}
-                onChange={(value) => void update("sources.autoVerify", value)}
-              />
+              {/* No Android a verificação abre numa tela do app, com o navegador do sistema, e quem passa é a pessoa. */}
+              {!IS_ANDROID && (
+                <Switch
+                  label="Passar sozinho pela verificação anti-robô"
+                  description="Quando o site de uma fonte pede a verificação (Cloudflare), o Prancha abre o site numa janela fora da tela e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece “Verificar no site”, como antes."
+                  checked={settings["sources.autoVerify"]}
+                  onChange={(value) => void update("sources.autoVerify", value)}
+                />
+              )}
               <Select
                 label="DNS dos sites das fontes"
                 hint="Se a sua internet bloqueia ou desvia o endereço de um site de leitura, escolha um provedor público: os nomes passam a ser resolvidos por HTTPS, e a sua operadora não vê quais sites você abre. Se o provedor não responder, o Prancha usa o DNS do sistema."
-                className="mt-4 border-t border-border pt-4"
+                className={cn(!IS_ANDROID && "mt-4 border-t border-border pt-4")}
                 value={settings["sources.dns"]}
                 onChange={(e) => void update("sources.dns", e.target.value as SourcesDns)}
               >

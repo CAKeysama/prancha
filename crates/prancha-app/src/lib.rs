@@ -29,7 +29,9 @@ fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, String> {
 }
 
 /// Atende os pedidos de passagem da verificação anti-robô do servidor das fontes do Mihon (solver.rs).
-/// Antes de o servidor iniciar, que só acontece no primeiro uso de uma fonte dessas.
+/// Antes de o servidor iniciar, que só acontece no primeiro uso de uma fonte dessas. No Android não há servidor: a
+/// verificação abre numa tela do app (`VerifyActivity`).
+#[cfg(not(target_os = "android"))]
 fn start_solver(app: &tauri::AppHandle, core: &Arc<Core>) {
     let (app, weak) = (app.clone(), Arc::downgrade(core));
     let solve: extensions::solver::Solve = Arc::new(move |url, timeout| {
@@ -187,7 +189,14 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                         updates::log(&core.paths.data_dir, &format!("conciliação: {e}"));
                     }
                     connect_native_notifications(app.handle(), &core);
+                    #[cfg(not(target_os = "android"))]
                     start_solver(app.handle(), &core);
+                    // No Android, as extensões do Mihon usam o DNS escolhido desde a abertura, como as do Prancha.
+                    #[cfg(target_os = "android")]
+                    {
+                        let dns = library::get_setting(&core.db(), extensions::doh::SETTING).ok().flatten();
+                        extensions::mihon::set_dns(dns.as_ref().and_then(|v| v.as_str()));
+                    }
                     start_telemetry(app, &core);
                     core.mal.spawn();
                     sync::Sync::spawn(core.clone());

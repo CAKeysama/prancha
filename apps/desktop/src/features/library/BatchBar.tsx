@@ -7,6 +7,8 @@ import { ConfirmDialog } from "../../components/Dialog";
 import { Menu, type MenuEntry } from "../../components/Menu";
 import { useToast } from "../../components/Toast";
 import { useLibraryVersion } from "../../app/library-events";
+import { DEVICE, useCompact } from "../../app/platform";
+import { cn } from "../../components/cn";
 import { batchDoneLabel, selectedLabel, type BatchAction, type BatchSelection } from "@prancha/shared/domain/library-selection";
 import type { CollectionInfo } from "@prancha/shared/domain/types";
 import { api, errorMessage } from "@prancha/shared/services/api";
@@ -19,6 +21,8 @@ export function BatchBar({ selection, onClear }: { selection: BatchSelection; on
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [collections, setCollections] = useState<CollectionInfo[] | null>(null);
   const count = selection.comics.length + selection.series.length;
+  // No celular, como a barra de ações da seleção do Mihon: ocupa a largura, só com ícones, e o nome sai ao tocar e segurar.
+  const phone = useCompact();
 
   useEffect(() => {
     let alive = true;
@@ -62,34 +66,54 @@ export function BatchBar({ selection, onClear }: { selection: BatchSelection; on
   ];
 
   return (
-    <div className="pointer-events-none sticky bottom-4 z-10 mt-4 flex justify-center">
-      <div role="toolbar" aria-label="Ações para os itens selecionados" className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 shadow-overlay">
+    <div className={cn("pointer-events-none sticky z-10 mt-4 flex justify-center", phone ? "bottom-2" : "bottom-4")}>
+      <div
+        role="toolbar"
+        aria-label="Ações para os itens selecionados"
+        data-batch-bar
+        className={cn("pointer-events-auto flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 shadow-overlay", phone ? "w-full justify-between" : "flex-wrap")}
+      >
         <span className="mr-1 text-sm font-semibold" aria-live="polite" data-testid="selection-count">
           {selectedLabel(count)}
         </span>
-        <Button size="sm" icon={Star} disabled={busy} onClick={() => void run({ kind: "favorite", value: true })}>
-          Favoritar
-        </Button>
-        <Button size="sm" icon={CircleCheck} disabled={busy} onClick={() => void run({ kind: "read", value: true })}>
-          Marcar como concluída
-        </Button>
+        {phone ? (
+          <IconButton icon={Star} label="Favoritar" disabled={busy} onClick={() => void run({ kind: "favorite", value: true })} />
+        ) : (
+          <Button size="sm" icon={Star} disabled={busy} onClick={() => void run({ kind: "favorite", value: true })}>
+            Favoritar
+          </Button>
+        )}
+        {phone ? (
+          <IconButton icon={CircleCheck} label="Marcar como concluída" disabled={busy} onClick={() => void run({ kind: "read", value: true })} />
+        ) : (
+          <Button size="sm" icon={CircleCheck} disabled={busy} onClick={() => void run({ kind: "read", value: true })}>
+            Marcar como concluída
+          </Button>
+        )}
         <Menu
           label="Adicionar à coleção"
           align="start"
           items={collectionItems}
-          trigger={(p) => (
-            <Button {...p} size="sm" icon={FolderPlus} disabled={busy}>
-              Adicionar à coleção
-            </Button>
-          )}
+          trigger={(p) =>
+            phone ? (
+              <IconButton {...p} icon={FolderPlus} label="Adicionar à coleção" disabled={busy} />
+            ) : (
+              <Button {...p} size="sm" icon={FolderPlus} disabled={busy}>
+                Adicionar à coleção
+              </Button>
+            )
+          }
         />
-        {selection.series.length > 0 && (
-          <Button size="sm" icon={Download} disabled={busy} onClick={() => void run({ kind: "download" })}>
-            Baixar capítulos
-          </Button>
-        )}
-        <Menu label="Mais ações em lote" items={more} trigger={(p) => <IconButton {...p} icon={MoreHorizontal} label="Mais ações em lote" size="sm" disabled={busy} />} />
-        <IconButton icon={X} label="Limpar seleção" size="sm" variant="ghost" onClick={onClear} />
+        {selection.series.length > 0 &&
+          (phone ? (
+            <IconButton icon={Download} label="Baixar capítulos" disabled={busy} onClick={() => void run({ kind: "download" })} />
+          ) : (
+            <Button size="sm" icon={Download} disabled={busy} onClick={() => void run({ kind: "download" })}>
+              Baixar capítulos
+            </Button>
+          ))}
+        <Menu label="Mais ações em lote" items={more} trigger={(p) => <IconButton {...p} icon={MoreHorizontal} label="Mais ações em lote" size={phone ? undefined : "sm"} disabled={busy} />} />
+        <IconButton icon={X} label="Limpar seleção" size={phone ? undefined : "sm"} variant="ghost" onClick={onClear} />
       </div>
       <ConfirmDialog
         open={confirmRemove}
@@ -100,7 +124,7 @@ export function BatchBar({ selection, onClear }: { selection: BatchSelection; on
         onConfirm={() => void run({ kind: "remove" })}
         onCancel={() => setConfirmRemove(false)}
       >
-        As HQs saem do catálogo com o progresso, os favoritos e as coleções; os arquivos continuam no computador. As obras online saem da biblioteca com o progresso de leitura, e os capítulos baixados continuam como HQs.
+        As HQs saem do catálogo com o progresso, os favoritos e as coleções; os arquivos continuam no {DEVICE}. As obras online saem da biblioteca com o progresso de leitura, e os capítulos baixados continuam como HQs.
       </ConfirmDialog>
     </div>
   );

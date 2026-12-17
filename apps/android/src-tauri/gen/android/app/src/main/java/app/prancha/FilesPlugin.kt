@@ -28,6 +28,12 @@ class UriArgs {
 }
 
 @InvokeArg
+class CreateDocumentArgs {
+  lateinit var name: String
+  var mime: String = "application/octet-stream"
+}
+
+@InvokeArg
 class WatchArgs {
   lateinit var channel: Channel
 }
@@ -80,6 +86,36 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     }
     uris.forEach { keepAccess(it) }
     invoke.resolve(JSObject().put("uris", JSArray.from(uris.map { it.toString() }.toTypedArray())))
+  }
+
+  /** Um arquivo só (o backup a restaurar). A resposta é a mesma do [pickFiles]. */
+  @Command
+  fun pickFile(invoke: Invoke) {
+    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("*/*")
+    startActivityForResult(invoke, intent, "pickedFiles")
+  }
+
+  /** Onde salvar um arquivo novo (o backup exportado): a pessoa escolhe a pasta e o nome no seletor do sistema. */
+  @Command
+  fun createDocument(invoke: Invoke) {
+    val args = invoke.parseArgs(CreateDocumentArgs::class.java)
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType(args.mime)
+      .putExtra(Intent.EXTRA_TITLE, args.name)
+    startActivityForResult(invoke, intent, "createdDocument")
+  }
+
+  @ActivityCallback
+  fun createdDocument(invoke: Invoke, result: ActivityResult) {
+    val uri = result.data?.data
+    if (result.resultCode != Activity.RESULT_OK || uri == null) {
+      invoke.resolve(JSObject())
+      return
+    }
+    invoke.resolve(JSObject().put("uri", uri.toString()))
   }
 
   @Command
@@ -175,6 +211,16 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     val uri = Uri.parse(invoke.parseArgs(UriArgs::class.java).uri)
     background(invoke) {
       val pfd = activity.contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException("$uri não abriu")
+      JSObject().put("fd", pfd.detachFd())
+    }
+  }
+
+  /** Para escrever no documento criado por [createDocument]: o conteúdo anterior é apagado ("wt"). */
+  @Command
+  fun openWrite(invoke: Invoke) {
+    val uri = Uri.parse(invoke.parseArgs(UriArgs::class.java).uri)
+    background(invoke) {
+      val pfd = activity.contentResolver.openFileDescriptor(uri, "wt") ?: throw FileNotFoundException("$uri não abriu")
       JSObject().put("fd", pfd.detachFd())
     }
   }

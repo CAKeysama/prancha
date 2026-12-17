@@ -38,6 +38,11 @@ export function useAndroidBack() {
         target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         return;
       }
+      // Com itens selecionados, o Voltar limpa a seleção antes de sair da tela, como no Mihon (Esc faz o mesmo).
+      if (document.querySelector("[data-batch-bar]")) {
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        return;
+      }
       if (s.nav.canGoBack) {
         // O leitor grava a posição ao desmontar (useProgressSaver), como no botão Voltar dele.
         s.nav.back();

@@ -103,6 +103,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.squareup.okhttp3:okhttp-brotli:5.5.1")
     implementation("com.squareup.okhttp3:okhttp-zstd:5.5.1")
+    // DNS sobre HTTPS para as extensões, como no Mihon (DohProviders.kt).
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.5.1")
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("io.reactivex:rxjava:1.3.8")
     implementation("uy.kohesive.injekt:injekt-api:1.16.1")

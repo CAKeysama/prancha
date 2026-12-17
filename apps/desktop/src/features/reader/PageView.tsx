@@ -7,10 +7,7 @@ import type { Size } from "@prancha/shared/domain/reader";
 import { renderPdfPage } from "@prancha/shared/services/pdf";
 import { fetchPageError, type PageSrc } from "@prancha/shared/services/urls";
 import { IS_ANDROID } from "../../app/platform";
-import type { Size } from "@prancha/shared/domain/reader";
-import { renderPdfPage } from "@prancha/shared/services/pdf";
 import { logPageFailure } from "@prancha/shared/services/diagnostics";
-import { fetchPageError, type PageSrc } from "@prancha/shared/services/urls";
 
 /** Espera curta só aparece se demorar: a página já pronta (pré-carregada, em cache) entra sem piscar. */
 export const APPEAR_LATE: CSSProperties = { animation: "p-fade-in 140ms ease-out 250ms both" };

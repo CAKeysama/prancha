@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::net::{Access, Cancel, Limits, NetError, Request, Response};
+use super::sources::SourceChapter;
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use crate::core::Core;
 use crate::error::{AppError, AppResult};
@@ -111,6 +112,15 @@ fn decode(id: &str) -> AppResult<(&str, &str)> {
 struct Installed {
     content_warning: String,
     sources: Vec<SourceRow>,
+    #[serde(default)]
+    version_name: Option<String>,
+}
+
+/// O que a instalação devolve, como no Windows (`suwayomi.rs`).
+pub struct BridgeInstall {
+    pub sources: Vec<SourceInfo>,
+    /// A versão do APK instalado, que pode ser mais nova que a do catálogo do Prancha.
+    pub version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -149,7 +159,7 @@ fn download_folder(core: &Core) -> PathBuf {
 
 /// Baixa o APK que o índice anuncia e entrega ao lado Kotlin, que confere o certificado e o nome do pacote antes de
 /// guardar. O arquivo baixado sai daqui de qualquer jeito.
-pub fn install_extension(core: &Core, _repository_url: &str, fingerprint: &str, extension_id: &str, package_url: &str, updating: bool) -> AppResult<Vec<SourceInfo>> {
+pub fn install_extension(core: &Core, _repository_url: &str, fingerprint: &str, extension_id: &str, package_url: &str, updating: bool) -> AppResult<BridgeInstall> {
     let folder = download_folder(core);
     std::fs::create_dir_all(&folder)?;
     let response = core
@@ -167,7 +177,23 @@ pub fn install_extension(core: &Core, _repository_url: &str, fingerprint: &str, 
         "source_error" => failed("extension_install", e.to_string().replacen("A fonte respondeu com erro: ", "Não foi possível instalar a extensão: ", 1)),
         _ => e,
     })?)?;
-    Ok(to_sources(installed))
+    let version = installed.version_name.clone().filter(|v| !v.is_empty());
+    Ok(BridgeInstall { sources: to_sources(installed), version })
+}
+
+/// O DNS das extensões (`sources.dns`), como o túnel do Suwayomi no Windows: o lado Kotlin troca o resolvedor do
+/// cliente HTTP que as fontes já têm (`PranchaDns`). Sem o plugin (testes), não há o que trocar.
+pub fn set_dns(setting: Option<&str>) {
+    if HOST.get().is_none() {
+        return;
+    }
+    let provider = match setting {
+        Some(name @ ("adguard" | "cloudflare" | "google")) => name,
+        _ => "system",
+    };
+    if let Err(e) = call("dns", json!({ "provider": provider }), None) {
+        log::warn!("mihon: DNS das extensões não trocado: {e}");
+    }
 }
 
 /// Nada fica rodando à parte para parar: as extensões estão dentro do app.
@@ -229,6 +255,9 @@ struct ChapterRow {
     name: String,
     chapter_number: f64,
     date_upload: i64,
+    /// O grupo de tradução, quando a fonte informa (`SChapter.scanlator`).
+    #[serde(default)]
+    scanlator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -301,22 +330,26 @@ pub fn details(_core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppRes
 }
 
 /// O Mihon lista do mais novo para o mais antigo; a ordem do Prancha, como a do Suwayomi, começa no mais antigo.
-fn to_chapters(source_id: &str, rows: Vec<ChapterRow>) -> Vec<Chapter> {
+fn to_chapters(source_id: &str, rows: Vec<ChapterRow>) -> Vec<SourceChapter> {
     let total = rows.len() as u32;
     rows.into_iter()
         .enumerate()
-        .map(|(index, row)| Chapter {
-            id: encode(source_id, &row.url),
-            title: row.name,
-            // O Mihon usa -1 quando a fonte não numera, e 0 quando não informa a data.
-            number: (row.chapter_number >= 0.0).then(|| row.chapter_number.to_string()),
-            published_at: (row.date_upload > 0).then_some(row.date_upload),
-            order: total - index as u32,
+        .map(|(index, row)| SourceChapter {
+            chapter: Chapter {
+                id: encode(source_id, &row.url),
+                title: row.name,
+                // O Mihon usa -1 quando a fonte não numera, e 0 quando não informa a data.
+                number: (row.chapter_number >= 0.0).then(|| row.chapter_number.to_string()),
+                published_at: (row.date_upload > 0).then_some(row.date_upload),
+                order: total - index as u32,
+            },
+            // Como no Windows: um grupo em branco é o mesmo que nenhum.
+            group: row.scanlator.map(|name| name.trim().to_string()).filter(|name| !name.is_empty()),
         })
         .collect()
 }
 
-pub fn chapters(_core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Chapter>> {
+pub fn chapters(_core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<SourceChapter>> {
     let (source_id, url) = decode(remote_id)?;
     let rows: Vec<ChapterRow> = reply(call("chapters", json!({ "source": source_id, "url": url }), cancel)?["items"].take())?;
     Ok(to_chapters(source_id, rows))
@@ -377,7 +410,7 @@ pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -
         return Err(NetError::TooLarge);
     }
     let status = reply["status"].as_u64().unwrap_or(0) as u16;
-    Ok(Response { status, url: reply["url"].as_str().unwrap_or_default().to_string(), content_type: reply["contentType"].as_str().map(str::to_string), etag: None, body: body.unwrap_or_default() })
+    Ok(Response { status, url: reply["url"].as_str().unwrap_or_default().to_string(), content_type: reply["contentType"].as_str().map(str::to_string), etag: None, retry_after: None, body: body.unwrap_or_default(), truncated: false })
 }
 
 #[cfg(test)]
@@ -394,11 +427,13 @@ mod tests {
 
     #[test]
     fn chapters_count_from_the_oldest_and_keep_unknown_numbers_and_dates_empty() {
-        let row = |url: &str, number: f64, date: i64| ChapterRow { url: url.into(), name: url.into(), chapter_number: number, date_upload: date };
-        let chapters = to_chapters("1", vec![row("/c3", 3.0, 1_700_000_000_000), row("/extra", -1.0, 0), row("/c1", 1.0, 1)]);
+        let row = |url: &str, number: f64, date: i64, group: Option<&str>| ChapterRow { url: url.into(), name: url.into(), chapter_number: number, date_upload: date, scanlator: group.map(str::to_string) };
+        let found = to_chapters("1", vec![row("/c3", 3.0, 1_700_000_000_000, Some("Grupo A")), row("/extra", -1.0, 0, Some("  ")), row("/c1", 1.0, 1, None)]);
+        let chapters: Vec<&Chapter> = found.iter().map(|c| &c.chapter).collect();
         assert_eq!(chapters.iter().map(|c| c.order).collect::<Vec<_>>(), [3, 2, 1]);
         assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at), ("1:/c3", Some("3"), Some(1_700_000_000_000)));
         assert_eq!((chapters[1].number.as_deref(), chapters[1].published_at), (None, None));
+        assert_eq!(found.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), [Some("Grupo A"), None, None], "grupo em branco conta como nenhum");
     }
 
     #[test]
@@ -424,7 +459,7 @@ mod tests {
 
     #[test]
     fn only_extensions_marked_safe_count_as_general() {
-        let installed = |warning: &str| Installed { content_warning: warning.into(), sources: vec![SourceRow { id: "1".into(), name: "F".into(), lang: "pt-BR".into(), supports_latest: false }] };
+        let installed = |warning: &str| Installed { content_warning: warning.into(), version_name: None, sources: vec![SourceRow { id: "1".into(), name: "F".into(), lang: "pt-BR".into(), supports_latest: false }] };
         assert!(matches!(to_sources(installed("SAFE"))[0].rating, ContentRating::General));
         for other in ["MIXED", "NSFW", ""] {
             assert!(matches!(to_sources(installed(other))[0].rating, ContentRating::Adult), "{other}");
