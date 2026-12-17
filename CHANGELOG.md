@@ -3,6 +3,16 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.1] - 2026-12-17
+
+Correção para o repositório Keiyoushi, que mudou de formato em 16/12/2026: o catálogo volta a atualizar e as extensões voltam a instalar.
+
+### Correções
+
+- **Catálogo do Keiyoushi**: o Keiyoushi apagou o `repo.json`, e o Prancha mostrava "O arquivo é maior que o limite permitido." com o catálogo parado na última atualização. O Prancha agora lê a loja de extensões do Mihon (`index.pb`, também em JSON), e quem tinha o endereço antigo passa para o novo sozinho na próxima atualização, desde que a chave do repositório seja a mesma.
+- **Instalar extensões do Mihon**: a instalação falhava com "A fonte respondeu com erro: HTTP error 404" porque o componente das extensões recebia o endereço apagado. Agora o repositório é atualizado antes, quando precisa, e o Prancha registra a versão que foi de fato instalada.
+- **Mensagens de erro**: um 404 do repositório aparece como 404, com o endereço, em vez de "arquivo maior que o limite". Na instalação, a mensagem diz se o problema foi ler o repositório ou baixar o pacote da extensão.
+
 ## [0.14.0] - 2026-12-16
 
 A maior atualização do Prancha até aqui: cópias de segurança, pastas monitoradas, marcadores, seleção múltipla, filtros e pesquisa por campo, ajustes de leitura, leitura online mais rápida e resistente, e passagem automática pela verificação anti-robô das fontes, com DNS sobre HTTPS.

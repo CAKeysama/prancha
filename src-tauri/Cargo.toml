@@ -1,6 +1,6 @@
 [package]
 name = "prancha"
-version = "0.14.0"
+version = "0.14.1"
 description = "Prancha — leitor e organizador de quadrinhos"
 authors = ["Prancha"]
 edition = "2024"
@@ -47,6 +47,7 @@ url = "2.5.8"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
 base64 = "0.23.1"
 getrandom = "0.4.3"
+flate2 = "1.1.10"
 time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 
 [target.'cfg(windows)'.dependencies]

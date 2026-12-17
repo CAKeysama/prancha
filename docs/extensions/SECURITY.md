@@ -53,7 +53,7 @@ Quando a pessoa adiciona um repositório no formato do Keiyoushi, e só com o av
 - O pacote do Suwayomi é baixado de um endereço fixo e só é usado se o SHA-256 for o esperado.
 - O servidor escuta só em `127.0.0.1`, com porta livre e senha aleatória a cada início. Sem a senha, a API e as imagens respondem 401, o que importa porque ele aceita pedidos de qualquer origem.
 - O processo termina junto com o Prancha, mesmo em uma falha, por um Job Object do Windows.
-- A impressão digital fica fixada como em qualquer repositório: se o `repo.json` anunciar outra, a sincronização para e a instalação é recusada até a nova confirmação. Antes de instalar, o Prancha também confere se o Suwayomi leu a mesma.
+- A impressão digital fica fixada como em qualquer repositório: se a loja (`index.pb`) anunciar outra, a sincronização para e a instalação é recusada até a nova confirmação. Antes de instalar, o Prancha também confere se o Suwayomi leu a mesma.
 - Só extensões e fontes marcadas exatamente como `SAFE` são registradas. O que o servidor devolve passa pelos mesmos limites de texto, e o CBZ é conferido antes de entrar na biblioteca.
 - WebUI, bandeja, navegador embutido e FlareSolverr ficam desligados.
 

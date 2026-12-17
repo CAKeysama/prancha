@@ -5,6 +5,7 @@ pub mod dns_proxy;
 pub mod doh;
 pub mod downloads;
 pub mod install;
+pub mod mihon_store;
 pub mod minors;
 pub mod net;
 pub mod page_cache;

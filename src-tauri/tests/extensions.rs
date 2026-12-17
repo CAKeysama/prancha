@@ -648,16 +648,21 @@ fn mihon_extension(id: &str, warning: &str) -> Value {
     })
 }
 
+/// Publica a loja com esta chave nos três arquivos que o Keiyoushi mantinha até 16/12/2026: o `repo.json` legado (que aponta,
+/// em `index_v2`, para o `index.pb` da mesma pasta), o `index.pb` e o `index.json`. Aqui o `index.pb` é o JSON da loja em gzip,
+/// que o Mihon também aceita: ele decide o formato pelo primeiro byte depois de descomprimir.
 fn put_mihon_key(repo: &TestRepo, fingerprint: &str) {
-    repo.put("/repo.json", json!({ "index_v2": "https://exemplo.com/index.pb", "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": fingerprint } }).to_string());
+    repo.put("/repo.json", json!({ "index_v2": repo.server.url("/index.pb"), "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": fingerprint } }).to_string());
+    let extensions = [mihon_extension("segura", "CONTENT_WARNING_SAFE"), mihon_extension("mista", "CONTENT_WARNING_MIXED"), mihon_extension("adulta", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
+    let store = json!({ "name": "Keiyoushi", "signingKey": fingerprint, "contact": { "website": "https://keiyoushi.github.io" }, "extensionList": { "extensions": extensions } }).to_string();
+    repo.put("/index.pb", mihon_store::gzip(store.as_bytes()));
+    repo.put("/index.json", store);
 }
 
-/// No formato do Keiyoushi: `repo.json` e `index.json`, com uma extensão de cada classificação.
+/// No formato do Keiyoushi: a loja e o `repo.json` legado, com uma extensão de cada classificação.
 fn mihon_repo() -> TestRepo {
     let repo = TestRepo::new("mihon", 1);
     put_mihon_key(&repo, MIHON_KEY);
-    let extensions = [mihon_extension("segura", "CONTENT_WARNING_SAFE"), mihon_extension("mista", "CONTENT_WARNING_MIXED"), mihon_extension("adulta", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
-    repo.put("/index.json", json!({ "name": "Keiyoushi", "signingKey": MIHON_KEY, "extensionList": { "extensions": extensions } }).to_string());
     repo
 }
 
@@ -670,10 +675,10 @@ fn a_mihon_repository_lists_every_valid_extension() {
     assert_eq!((preview.name.as_str(), preview.fingerprint.as_str(), preview.extension_count), ("Keiyoushi", MIHON_KEY, 3));
     assert_eq!(preview.website.as_deref(), Some("https://keiyoushi.github.io"));
 
-    // Os endereços que aparecem por aí levam ao mesmo repositório.
+    // Os endereços que aparecem por aí levam à mesma loja, o `index.pb` (o `repo.json` legado aponta para ela).
     for path in ["/repo.json", "/index.pb", "/index.min.json", "/"] {
         let same = repository::preview(&core, &repo.server.url(path)).unwrap();
-        assert_eq!((same.url.as_str(), same.id.as_str()), (repo.server.url("/repo.json").as_str(), preview.id.as_str()), "{path}");
+        assert_eq!((same.url.as_str(), same.id.as_str()), (repo.server.url("/index.pb").as_str(), preview.id.as_str()), "{path}");
     }
 
     let added = repository::add(&core, &preview.url, MIHON_KEY).unwrap();
@@ -747,7 +752,8 @@ fn starting_the_component_does_not_depend_on_earlier_network_use() {
 #[test]
 fn mihon_repositories_get_the_exact_message() {
     let (_dir, core) = core();
-    let mihon_repo = json!({ "index_v2": "https://exemplo.com/index.pb", "meta": { "name": "Exemplo", "website": "https://exemplo.com", "signingKeyFingerprint": "abc" } });
+    // `repo.json` antigo, sem loja v2 (`index_v2`) e sem chave válida.
+    let mihon_repo = json!({ "meta": { "name": "Exemplo", "website": "https://exemplo.com", "signingKeyFingerprint": "abc" } });
     let mihon_index = json!([{ "name": "X", "pkg": "eu.kanade.tachiyomi.extension.all.x", "apk": "x.apk", "lang": "all", "code": 1, "version": "1.4.1", "nsfw": 0, "sources": [] }]);
 
     // Quem não tem o formato do Keiyoushi, com chave e `index.json`, continua sem suporte.
@@ -769,6 +775,14 @@ fn mihon_repositories_get_the_exact_message() {
     only_index.put("/outro.json", mihon_index.to_string());
     check(&only_index.server.url("/outro.json"));
     check(&only_index.server.base);
+
+    // Uma loja v2 sem chave válida também não serve.
+    let bad_store = TestRepo::new("mihon", 1);
+    bad_store.put("/index.pb", json!({ "name": "Exemplo", "signingKey": "abc", "extensionList": { "extensions": [] } }).to_string());
+    bad_store.put("/repo.json", json!({ "index_v2": bad_store.server.url("/index.pb"), "meta": { "name": "Exemplo", "signingKeyFingerprint": "abc" } }).to_string());
+    check(&bad_store.server.url("/index.pb"));
+    check(&bad_store.server.url("/repo.json"));
+    check(&bad_store.server.base);
 }
 
 #[test]
@@ -3864,4 +3878,695 @@ fn feed_pages_never_split_chapters_that_arrived_together() {
     let mut all: Vec<i64> = first.items.iter().chain(&second.items).map(|i| i.chapter.id).collect();
     all.dedup();
     assert_eq!(all.len(), 6);
+}
+
+// ---------------------------------------------------------------------------
+// Repositórios do Mihon no formato atual: a loja `index.pb` (protobuf, em gzip) que substituiu o `repo.json`
+// ---------------------------------------------------------------------------
+
+mod mihon_store {
+    use std::collections::HashMap;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::{Value, json};
+
+    use super::MIHON_KEY;
+    use super::http::{Reply, Server, serve};
+
+    /// A página de erro do GitHub para um arquivo que não existe: HTML de uns 220 KB, maior que o limite de um manifesto.
+    pub fn github_not_found() -> Vec<u8> {
+        let mut page = b"<!DOCTYPE html><html><head><title>Page not found \xc2\xb7 GitHub</title></head><body>".to_vec();
+        page.resize(224_753 - 14, b' ');
+        page.extend_from_slice(b"</body></html>");
+        page
+    }
+
+    type Files = Arc<Mutex<HashMap<String, (u16, Vec<u8>, bool)>>>;
+
+    /// Um repositório servido do jeito do GitHub: o que não existe responde 404 com a página grande.
+    pub struct Site {
+        pub server: Server,
+        files: Files,
+    }
+
+    impl Site {
+        pub fn new() -> Self {
+            let files: Files = Default::default();
+            let served = files.clone();
+            let server = serve(move |seen| match served.lock().unwrap().get(&seen.path) {
+                Some((status, body, true)) => Reply::status(*status).body(body.clone()),
+                // O servidor promete mais bytes do que manda: o download fica pela metade.
+                Some((status, body, false)) => Reply::status(*status).body(body.clone()).without_length().header("Content-Length", &(body.len() * 2).to_string()),
+                None => Reply::status(404).body(github_not_found()).header("Content-Type", "text/html; charset=utf-8"),
+            });
+            Site { server, files }
+        }
+
+        pub fn url(&self, path: &str) -> String {
+            self.server.url(path)
+        }
+
+        pub fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (200, body.into(), true));
+        }
+
+        pub fn answer(&self, path: &str, status: u16, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (status, body.into(), true));
+        }
+
+        pub fn cut_short(&self, path: &str, body: impl Into<Vec<u8>>) {
+            self.files.lock().unwrap().insert(path.to_string(), (200, body.into(), false));
+        }
+
+        pub fn remove(&self, path: &str) {
+            self.files.lock().unwrap().remove(path);
+        }
+
+        pub fn requested(&self, path: &str) -> usize {
+            self.server.seen().iter().filter(|s| s.path == path).count()
+        }
+    }
+
+    /// Uma extensão como o Keiyoushi publica hoje, com o pacote numa release do GitHub.
+    pub fn extension(slug: &str, version: &str, warning: &str) -> Value {
+        let release = format!("https://github.com/keiyoushi/extensions/releases/download/f8f1cfa-2/tachiyomi-pt.{slug}-v{version}");
+        json!({
+            "name": slug,
+            "packageName": format!("eu.kanade.tachiyomi.extension.pt.{slug}"),
+            "resources": {
+                "apkUrl": format!("{release}.apk"),
+                "iconUrl": format!("https://cdn.jsdelivr.net/gh/keiyoushi/extensions-source@main/src/pt/{slug}/res/mipmap-xhdpi/ic_launcher.png"),
+                "jarUrl": format!("{release}.jar"),
+            },
+            "extensionLib": "1.6",
+            "versionCode": "106003",
+            "versionName": version,
+            "contentWarning": warning,
+            "sources": [{ "id": "551908063793499841", "name": slug, "language": "pt-BR", "homeUrl": format!("https://{slug}.com") }],
+        })
+    }
+
+    pub fn store_json(extensions: &[Value]) -> Vec<u8> {
+        serde_json::to_vec_pretty(&json!({
+            "name": "Keiyoushi",
+            "badgeLabel": "KEI",
+            "signingKey": MIHON_KEY,
+            "contact": { "website": "https://keiyoushi.github.io", "discord": "https://discord.gg/x" },
+            "iconUrl": "https://keiyoushi.github.io/android-chrome-192x192.png",
+            "extensionList": { "extensions": extensions },
+        }))
+        .unwrap()
+    }
+
+    fn varint(mut value: u64, out: &mut Vec<u8>) {
+        while value >= 0x80 {
+            out.push((value as u8) | 0x80);
+            value >>= 7;
+        }
+        out.push(value as u8);
+    }
+
+    fn bytes(field: u64, value: &[u8], out: &mut Vec<u8>) {
+        varint(field << 3 | 2, out);
+        varint(value.len() as u64, out);
+        out.extend_from_slice(value);
+    }
+
+    fn text(field: u64, value: &Value, out: &mut Vec<u8>) {
+        if let Some(value) = value.as_str() {
+            bytes(field, value.as_bytes(), out);
+        }
+    }
+
+    fn number(field: u64, value: u64, out: &mut Vec<u8>) {
+        varint(field << 3, out);
+        varint(value, out);
+    }
+
+    /// O mesmo conteúdo em protobuf, com os números de campo do Mihon e o `jarUrl` (501) do Suwayomi.
+    fn extension_pb(e: &Value) -> Vec<u8> {
+        let mut out = Vec::new();
+        text(1, &e["name"], &mut out);
+        text(2, &e["packageName"], &mut out);
+        let mut resources = Vec::new();
+        text(1, &e["resources"]["apkUrl"], &mut resources);
+        text(2, &e["resources"]["iconUrl"], &mut resources);
+        text(501, &e["resources"]["jarUrl"], &mut resources);
+        bytes(3, &resources, &mut out);
+        text(4, &e["extensionLib"], &mut out);
+        number(5, e["versionCode"].as_str().and_then(|v| v.parse().ok()).unwrap_or(1), &mut out);
+        text(6, &e["versionName"], &mut out);
+        let warning = match e["contentWarning"].as_str() {
+            Some("CONTENT_WARNING_SAFE") => 1,
+            Some("CONTENT_WARNING_MIXED") => 2,
+            Some("CONTENT_WARNING_NSFW") => 3,
+            _ => 0,
+        };
+        if warning != 0 {
+            number(7, warning, &mut out);
+        }
+        for source in e["sources"].as_array().into_iter().flatten() {
+            let mut s = Vec::new();
+            number(1, source["id"].as_str().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) as u64, &mut s);
+            text(2, &source["name"], &mut s);
+            text(3, &source["language"], &mut s);
+            text(4, &source["homeUrl"], &mut s);
+            // Campo que este Prancha não conhece: tem de ser ignorado.
+            bytes(5, b"https://espelho.exemplo.com", &mut s);
+            bytes(8, &s, &mut out);
+        }
+        out
+    }
+
+    pub fn store_pb_raw(extensions: &[Value], list_url: Option<&str>) -> Vec<u8> {
+        let mut out = Vec::new();
+        bytes(1, b"Keiyoushi", &mut out);
+        bytes(2, b"KEI", &mut out);
+        bytes(3, MIHON_KEY.as_bytes(), &mut out);
+        let mut contact = Vec::new();
+        bytes(1, b"https://keiyoushi.github.io", &mut contact);
+        bytes(2, b"https://discord.gg/x", &mut contact);
+        bytes(4, &contact, &mut out);
+        bytes(5, b"https://keiyoushi.github.io/android-chrome-192x192.png", &mut out);
+        match list_url {
+            Some(url) => bytes(102, url.as_bytes(), &mut out),
+            None => {
+                let mut list = Vec::new();
+                for e in extensions {
+                    bytes(1, &extension_pb(e), &mut list);
+                }
+                bytes(101, &list, &mut out);
+            }
+        }
+        out
+    }
+
+    pub fn list_pb(extensions: &[Value]) -> Vec<u8> {
+        let mut list = Vec::new();
+        for e in extensions {
+            bytes(1, &extension_pb(e), &mut list);
+        }
+        list
+    }
+
+    pub fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// `index.pb` como o Keiyoushi publica: protobuf comprimido em gzip.
+    pub fn store_pb(extensions: &[Value]) -> Vec<u8> {
+        gzip(&store_pb_raw(extensions, None))
+    }
+
+    /// O `repo.json` legado, como existiu até 16/12/2026.
+    pub fn legacy_repo(index_v2: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({ "index_v2": index_v2, "meta": { "name": "Keiyoushi", "website": "https://keiyoushi.github.io", "signingKeyFingerprint": MIHON_KEY } })).unwrap()
+    }
+
+    /// Catálogo do tamanho do real: 1731 extensões, como o `index.json` de 17/12/2026.
+    pub fn keiyoushi_sized(count: usize) -> Vec<Value> {
+        let warnings = ["CONTENT_WARNING_SAFE", "CONTENT_WARNING_MIXED", "CONTENT_WARNING_NSFW"];
+        (0..count).map(|at| extension(&format!("fonte{at:04}"), "1.6.3", warnings[at % 3])).collect()
+    }
+}
+
+fn astratoons(version: &str) -> Value {
+    mihon_store::extension("astratoons", version, "CONTENT_WARNING_SAFE")
+}
+
+const ASTRATOONS: &str = "eu.kanade.tachiyomi.extension.pt.astratoons";
+
+/// O Keiyoushi de hoje: sem `repo.json`, com a loja em `index.pb` e a mesma loja em JSON no `index.json`.
+fn keiyoushi_today(extensions: &[Value]) -> mihon_store::Site {
+    let site = mihon_store::Site::new();
+    site.put("/index.pb", mihon_store::store_pb(extensions));
+    site.put("/index.json", mihon_store::store_json(extensions));
+    site
+}
+
+/// O estado que o Prancha 0.14.0 gravou para o Keiyoushi: o endereço do `repo.json` e o catálogo de 8/11/2026.
+fn stored_like_0_14(core: &Core, site: &mihon_store::Site, extensions: &[Value]) -> String {
+    stored_like_0_14_at(core, &site.url("/repo.json"), &site.url("/index.json"), extensions)
+}
+
+/// A linha que o Prancha 0.14.0 gravou para o Keiyoushi: o endereço do `repo.json` e o catálogo que ele leu do `index.json`.
+fn stored_like_0_14_at(core: &Core, repo_json: &str, index_json: &str, extensions: &[Value]) -> String {
+    let id = "mihon-antigo";
+    core.db()
+        .execute(
+            "INSERT INTO source_repositories (id, url, name, website, index_url, public_key, key_fingerprint, status, last_sync_at, last_success_at, extension_count, added_at)
+             VALUES (?1, ?2, 'Keiyoushi', 'https://keiyoushi.github.io', ?3, ?4, ?4, 'ok', 1, 1, ?5, 1)",
+            rusqlite::params![id, repo_json, index_json, MIHON_KEY, extensions.len() as i64],
+        )
+        .unwrap();
+    for e in extensions {
+        let entry = json!({
+            "id": e["packageName"], "name": e["name"], "version": e["versionName"], "languages": ["pt-BR"], "runtime": suwayomi::RUNTIME, "apiVersion": "1",
+            "minAppVersion": APP_VERSION, "artifactUrl": e["resources"]["jarUrl"], "size": 0, "sha256": "", "signatureUrl": "", "contentRating": "general",
+            "sources": [{ "id": "551908063793499841", "name": e["name"], "language": "pt-BR", "contentRating": "general" }],
+            "capabilities": { "network": true, "storage": false, "authentication": false, "allowedHosts": [] },
+        });
+        core.db()
+            .execute("INSERT INTO repository_extensions (repository_id, extension_id, name, version, entry) VALUES (?1, ?2, ?3, ?4, ?5)", rusqlite::params![id, e["packageName"].as_str(), e["name"].as_str(), e["versionName"].as_str(), entry.to_string()])
+            .unwrap();
+    }
+    id.to_string()
+}
+
+fn catalog_version(core: &Core, extension_id: &str) -> Option<String> {
+    repository::catalog(&core.db(), &CatalogQuery { limit: Some(5000), ..Default::default() }, APP_VERSION).unwrap().into_iter().find(|i| i.entry.id == extension_id).map(|i| i.entry.version)
+}
+
+#[test]
+fn an_error_page_over_the_limit_still_reports_its_status() {
+    let page = mihon_store::github_not_found();
+    assert!(page.len() as u64 > LIMITS.max_bytes);
+    let server = serve(move |seen| {
+        let reply = Reply::status(404).body(page.clone());
+        if seen.path == "/sem-tamanho" { reply.without_length() } else { reply }
+    });
+    for path in ["/declarado", "/sem-tamanho"] {
+        let response = fetch(&server.url(path), Access::Public).unwrap_or_else(|e| panic!("{path}: {e:?}"));
+        assert_eq!(response.status, 404, "{path}");
+        assert!(response.body.len() as u64 <= LIMITS.max_bytes, "o corpo de um erro também respeita o limite: {path}");
+    }
+}
+
+#[test]
+fn the_current_keiyoushi_layout_is_read_from_index_pb() {
+    let (_dir, core) = core();
+    let extensions = [astratoons("1.6.3"), mihon_store::extension("mista", "1.0.0", "CONTENT_WARNING_MIXED"), mihon_store::extension("adulta", "2.1.0", "CONTENT_WARNING_NSFW"), json!({ "name": "quebrada" })];
+    let site = keiyoushi_today(&extensions);
+    let store = site.url("/index.pb");
+
+    // O endereço que o Keiyoushi divulga, a pasta e o `repo.json` antigo levam à mesma loja.
+    for address in [store.clone(), site.server.base.clone(), site.url("/"), site.url("/repo.json")] {
+        let preview = repository::preview(&core, &address).unwrap_or_else(|e| panic!("{address}: {e}"));
+        assert_eq!((preview.url.as_str(), preview.name.as_str(), preview.fingerprint.as_str(), preview.extension_count), (store.as_str(), "Keiyoushi", MIHON_KEY, 3), "{address}");
+        assert!(preview.external);
+        assert_eq!(preview.website.as_deref(), Some("https://keiyoushi.github.io"));
+    }
+
+    let added = repository::add(&core, &store, MIHON_KEY).unwrap();
+    assert_eq!((added.url.as_str(), added.status.as_str(), added.extension_count), (store.as_str(), "ok", 3));
+    let items = repository::catalog(&core.db(), &CatalogQuery::default(), APP_VERSION).unwrap();
+    let astra = items.iter().find(|i| i.entry.id == ASTRATOONS).unwrap();
+    assert_eq!(astra.entry.version, "1.6.3");
+    assert_eq!(astra.entry.artifact_url, "https://github.com/keiyoushi/extensions/releases/download/f8f1cfa-2/tachiyomi-pt.astratoons-v1.6.3.jar");
+    assert_eq!(astra.entry.content_rating, "general");
+    assert!(items.iter().filter(|i| i.entry.id != ASTRATOONS).all(|i| i.entry.content_rating == "adult"));
+    assert_eq!(repository::sync(&core, &added.id).unwrap().status, "ok");
+    assert_eq!(site.requested("/index.json"), 0, "a loja é lida uma vez, pelo endereço que o repositório divulga");
+}
+
+#[test]
+fn a_legacy_repo_json_leads_to_the_store_it_names() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    site.remove("/index.json");
+    site.put("/legado/repo.json", mihon_store::legacy_repo(&site.url("/index.pb")));
+    let preview = repository::preview(&core, &site.url("/legado/repo.json")).unwrap();
+    assert_eq!((preview.url.as_str(), preview.extension_count), (site.url("/index.pb").as_str(), 1));
+}
+
+#[test]
+fn a_repository_saved_with_the_removed_repo_json_moves_to_the_store() {
+    let (_dir, core) = core();
+    let old = [astratoons("1.6.2"), mihon_store::extension("antiga", "1.0.0", "CONTENT_WARNING_SAFE")];
+    let site = keiyoushi_today(&[astratoons("1.6.3"), mihon_store::extension("nova", "1.0.0", "CONTENT_WARNING_SAFE")]);
+    let id = stored_like_0_14(&core, &site, &old);
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+
+    // O `repo.json` foi apagado: o GitHub responde a página de 404.
+    let info = repository::sync(&core, &id).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    assert_eq!((info.status.as_str(), info.url.as_str(), info.extension_count, info.last_error.as_deref()), ("ok", site.url("/index.pb").as_str(), 2, None));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.3"), "o catálogo mostrado é o que acabou de ser lido");
+    assert_eq!(catalog_ids(&core), ["eu.kanade.tachiyomi.extension.pt.astratoons", "eu.kanade.tachiyomi.extension.pt.nova"]);
+}
+
+#[test]
+fn a_moved_store_still_answers_to_the_pinned_key() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+    let other = mihon_store::store_pb_raw(&[astratoons("1.6.3")], None);
+    // Troca só os bytes da chave: o protobuf não é texto, e convertê-lo para String estragaria os comprimentos.
+    let at = other.windows(MIHON_KEY.len()).position(|w| w == MIHON_KEY.as_bytes()).expect("a chave está na loja");
+    let mut changed = other.clone();
+    changed[at..at + MIHON_KEY.len()].copy_from_slice("b".repeat(64).as_bytes());
+    site.put("/index.pb", mihon_store::gzip(&changed));
+    assert_eq!(code(repository::sync(&core, &id)), "repo_key_changed");
+    let info = repository::get(&core.db(), &id).unwrap();
+    assert_eq!((info.status.as_str(), info.url.as_str()), ("key_changed", site.url("/repo.json").as_str()), "nem o endereço muda sem a revisão");
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+}
+
+#[test]
+fn a_catalog_the_size_of_keiyoushi_is_read_whole_in_both_formats() {
+    let extensions = mihon_store::keiyoushi_sized(1731);
+    let json_bytes = mihon_store::store_json(&extensions);
+    let pb = mihon_store::store_pb(&extensions);
+    assert!(json_bytes.len() > 1_000_000, "{}", json_bytes.len());
+    for (path, body) in [("/index.pb", pb.clone()), ("/loja.json", json_bytes), ("/sem-gzip.pb", mihon_store::store_pb_raw(&extensions, None))] {
+        let (_dir, core) = core();
+        let site = mihon_store::Site::new();
+        site.put(path, body);
+        let added = repository::add(&core, &site.url(path), MIHON_KEY).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(added.extension_count, 1731, "{path}");
+        let items = repository::catalog(&core.db(), &CatalogQuery { limit: Some(5000), ..Default::default() }, APP_VERSION).unwrap();
+        assert_eq!(items.len(), 1731, "{path}");
+    }
+
+    // Lista em outro arquivo (`extensionListUrl`), também aceita pelo Mihon.
+    let (_dir, core) = core();
+    let site = mihon_store::Site::new();
+    site.put("/lista.pb", mihon_store::gzip(&mihon_store::list_pb(&extensions)));
+    site.put("/index.pb", mihon_store::gzip(&mihon_store::store_pb_raw(&[], Some(&site.url("/lista.pb")))));
+    assert_eq!(repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap().extension_count, 1731);
+}
+
+#[test]
+fn the_index_limit_counts_the_unpacked_bytes_and_refuses_only_above_it() {
+    const MAX_INDEX: usize = 8 * 1024 * 1024;
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    // Logo abaixo do limite: aceito, mesmo com mais de 8 mil extensões.
+    // O tamanho de cada extensão varia um pouco com o número no nome: mede a média em mil e fica a 3% do limite.
+    let sample = mihon_store::store_pb_raw(&mihon_store::keiyoushi_sized(1000), None).len();
+    let many = mihon_store::keiyoushi_sized(MAX_INDEX * 1000 / sample * 97 / 100);
+    let near = mihon_store::store_pb_raw(&many, None);
+    assert!(near.len() < MAX_INDEX && near.len() > MAX_INDEX * 9 / 10, "{}", near.len());
+    site.put("/index.pb", mihon_store::gzip(&near));
+    assert_eq!(repository::sync(&core, &added.id).unwrap().extension_count as usize, many.len());
+
+    // Um gzip pequeno que se expande além do limite é recusado sem trocar o catálogo.
+    let mut bomb = mihon_store::store_pb_raw(&[astratoons("1.6.3")], None);
+    bomb.resize(MAX_INDEX + 1024, 0);
+    let packed = mihon_store::gzip(&bomb);
+    assert!(packed.len() < 64 * 1024, "{}", packed.len());
+    site.put("/index.pb", packed);
+    let error = repository::sync(&core, &added.id).unwrap_err();
+    assert!(error.to_string().contains("limite"), "{error}");
+    assert_eq!(repository::get(&core.db(), &added.id).unwrap().extension_count as usize, many.len());
+}
+
+#[test]
+fn a_broken_store_keeps_the_last_catalog_and_the_next_good_one_recovers() {
+    let (_dir, core) = core();
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    let mut failures: Vec<(&str, Box<dyn Fn()>)> = Vec::new();
+    failures.push(("protobuf quebrado", Box::new(|| site.put("/index.pb", mihon_store::gzip(&[0x0a, 0xff, 0xff, 0x01])))));
+    failures.push(("gzip cortado", Box::new(|| site.put("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")])[..40].to_vec()))));
+    failures.push(("JSON quebrado", Box::new(|| site.put("/index.pb", b"{\"name\": \"Keiyoushi\", ".to_vec()))));
+    failures.push(("download interrompido", Box::new(|| site.cut_short("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")])))));
+    failures.push(("HTTP 500", Box::new(|| site.answer("/index.pb", 500, "erro"))));
+    failures.push(("HTTP 404", Box::new(|| site.remove("/index.pb"))));
+    for (case, break_it) in &failures {
+        break_it();
+        let error = repository::sync(&core, &added.id).unwrap_err();
+        let info = repository::get(&core.db(), &added.id).unwrap();
+        assert_eq!((info.status.as_str(), info.extension_count), ("error", 1), "{case}");
+        assert_eq!(info.last_error.as_deref(), Some(error.to_string().as_str()), "{case}");
+        assert!(!error.to_string().contains("maior que o limite"), "{case}: {error}");
+        assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.3"), "{case}");
+    }
+    // A mensagem diz o que o servidor respondeu.
+    site.answer("/index.pb", 500, "erro");
+    assert!(repository::sync(&core, &added.id).unwrap_err().to_string().contains("500"));
+    site.remove("/index.pb");
+    assert!(repository::sync(&core, &added.id).unwrap_err().to_string().contains("404"));
+
+    site.put("/index.pb", mihon_store::store_pb(&[astratoons("1.6.4")]));
+    let info = repository::sync(&core, &added.id).unwrap();
+    assert_eq!((info.status.as_str(), info.last_error.as_deref()), ("ok", None));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.4"));
+}
+
+// Instalação pelo Suwayomi: um servidor de mentira que responde como o v2.4.2366 de verdade.
+
+#[derive(Clone)]
+enum InstallOutcome {
+    Installs(&'static str),
+    Fails(&'static str),
+    NotInstalled,
+}
+
+struct StoreSuwayomi {
+    server: http::Server,
+    outcome: Arc<std::sync::Mutex<InstallOutcome>>,
+}
+
+impl StoreSuwayomi {
+    fn new(outcome: InstallOutcome) -> Self {
+        let outcome = Arc::new(std::sync::Mutex::new(outcome));
+        let shared = outcome.clone();
+        let server = serve(move |seen| {
+            let call: Value = serde_json::from_slice(&seen.body).unwrap();
+            let query = call["query"].as_str().unwrap();
+            let data = |field: &str, value: Value| Reply::ok(json!({ "data": { field: value } }).to_string());
+            let error = |field: &str, message: &str| Reply::ok(json!({ "data": { field: null }, "errors": [{ "message": format!("Exception while fetching data (/{field}) : {message}\r\n\r\neu.kanade.tachiyomi.network.HttpException: {message}\n\tat suwayomi.tachidesk.manga.impl.extension.Extension.fetchExtensionFile(Extension.kt:1)") }] }).to_string());
+            if query.contains("addExtensionStore") {
+                // Como o servidor real: o `repo.json` apagado responde 404.
+                return if call["variables"]["u"].as_str().unwrap().ends_with("/repo.json") {
+                    error("addExtensionStore", "HTTP error 404")
+                } else {
+                    data("addExtensionStore", json!({ "extensionStore": { "signingKey": MIHON_KEY } }))
+                };
+            }
+            if query.contains("fetchExtensions") {
+                return data("fetchExtensions", json!({ "extensions": [{ "pkgName": ASTRATOONS }] }));
+            }
+            if query.contains("updateExtension") {
+                return match shared.lock().unwrap().clone() {
+                    InstallOutcome::Installs(version) => data(
+                        "updateExtension",
+                        json!({ "extension": { "isInstalled": true, "versionName": version, "source": { "nodes": [{ "id": "551908063793499841", "name": "Astratoons", "lang": "pt-BR", "contentWarning": "SAFE", "supportsLatest": true }] } } }),
+                    ),
+                    InstallOutcome::Fails(message) => error("updateExtension", message),
+                    InstallOutcome::NotInstalled => data("updateExtension", json!({ "extension": { "isInstalled": false, "versionName": "1.6.3", "source": { "nodes": [] } } })),
+                };
+            }
+            Reply::status(404)
+        });
+        StoreSuwayomi { server, outcome }
+    }
+
+    fn set(&self, outcome: InstallOutcome) {
+        *self.outcome.lock().unwrap() = outcome;
+    }
+
+    fn stores_added(&self) -> Vec<String> {
+        self.server.seen().iter().filter_map(|s| serde_json::from_slice::<Value>(&s.body).ok()).filter(|c| c["query"].as_str().is_some_and(|q| q.contains("addExtensionStore"))).map(|c| c["variables"]["u"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+/// O componente já baixado, como na máquina de quem usa: só os arquivos que `ensure_component` confere.
+fn core_with_store_bridge(fake: &StoreSuwayomi) -> (tempfile::TempDir, Core) {
+    let (dir, core) = core();
+    let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
+    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+        std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+        std::fs::write(component.join(file), b"falso").unwrap();
+    }
+    suwayomi::attach(&core, &fake.server.base).unwrap();
+    (dir, core)
+}
+
+#[test]
+fn installing_from_a_repository_saved_with_repo_json_uses_the_store_address() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+
+    // Antes de sincronizar: o que a pessoa tem no app depois de 16/12.
+    let installed = install::install(&core, &id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    assert_eq!(fake.stores_added().last().map(String::as_str), Some(site.url("/index.pb").as_str()), "o componente recebe a loja, e não o arquivo apagado");
+    assert_eq!(installed.version, "1.6.3", "vale a versão que o componente instalou, e não a do catálogo antigo");
+    assert_eq!(installed.sources.len(), 1);
+    assert_eq!(repository::get(&core.db(), &id).unwrap().url, site.url("/index.pb"));
+}
+
+#[test]
+fn a_mihon_install_that_fails_records_nothing_and_can_be_tried_again() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Fails("HTTP error 404"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    for (outcome, status) in [(InstallOutcome::Fails("HTTP error 404"), Some("404")), (InstallOutcome::Fails("HTTP error 403"), Some("403")), (InstallOutcome::Fails("HTTP error 500"), Some("500")), (InstallOutcome::NotInstalled, None)] {
+        fake.set(outcome);
+        let error = install::install(&core, &added.id, ASTRATOONS).unwrap_err();
+        assert!(install::list(&core.db()).unwrap().is_empty(), "{error}");
+        if let Some(status) = status {
+            assert_eq!(error.code(), "extension_download", "{error}");
+            assert!(error.to_string().contains(status) && error.to_string().contains("pacote"), "{error}");
+        } else {
+            assert_eq!(error.code(), "extension_install");
+        }
+    }
+
+    fake.set(InstallOutcome::Installs("1.6.3"));
+    assert_eq!(install::install(&core, &added.id, ASTRATOONS).unwrap().version, "1.6.3");
+    assert_eq!(code(install::install(&core, &added.id, ASTRATOONS)), "extension_installed");
+    assert_eq!(install::list(&core.db()).unwrap().len(), 1);
+}
+
+#[test]
+fn a_store_the_component_cannot_read_is_reported_as_the_repository() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    site.put("/repo.json", mihon_store::legacy_repo(&site.url("/index.pb")));
+    let id = stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+    // Um repositório que só o Prancha consegue ler pelo `repo.json` e o componente não: o erro é do repositório, e não da fonte.
+    core.db().execute("UPDATE source_repositories SET url = ?2 WHERE id = ?1", rusqlite::params![id, site.url("/sumiu/repo.json")]).unwrap();
+    let error = install::install(&core, &id, ASTRATOONS).unwrap_err();
+    assert!(!error.to_string().starts_with("A fonte respondeu"), "{error}");
+    assert!(error.to_string().contains("404"), "{error}");
+    assert!(install::list(&core.db()).unwrap().is_empty());
+}
+
+// Com a internet e um Suwayomi v2.4.2366 de verdade já no ar (java -jar), apontado por PRANCHA_SUWAYOMI_URL.
+// Rode com `PRANCHA_SUWAYOMI_URL=http://127.0.0.1:4567 cargo test --test extensions real_store -- --ignored --nocapture`.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_store_keiyoushi_today_installs_astratoons_through_a_real_suwayomi() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let address = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let start = |dir: &std::path::Path| {
+        let core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
+        let component = dir.join("suwayomi").join(suwayomi::VERSION);
+        for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+            std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+            std::fs::write(component.join(file), b"falso").unwrap();
+        }
+        suwayomi::attach(&core, &base).unwrap();
+        core
+    };
+    let core = start(dir.path());
+
+    let started = Instant::now();
+    let preview = repository::preview(&core, &address).unwrap();
+    println!("prévia: {} extensões, chave {}, endereço {} ({:?})", preview.extension_count, preview.fingerprint, preview.url, started.elapsed());
+    assert_eq!((preview.name.as_str(), preview.fingerprint.as_str()), ("Keiyoushi", MIHON_KEY));
+    let added = repository::add(&core, &preview.url, &preview.fingerprint).unwrap();
+    assert_eq!(added.extension_count as usize, preview.extension_count);
+    let version = catalog_version(&core, ASTRATOONS).expect("a Astratoons está no catálogo");
+    println!("catálogo: {} extensões; Astratoons {version}", added.extension_count);
+
+    let installed = install::install(&core, &added.id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("instalada: {} {} com {} fonte(s)", installed.name, installed.version, installed.sources.len());
+    assert_eq!(installed.version, version);
+    assert!(!installed.sources.is_empty());
+    drop(core);
+
+    // Reabre a mesma pasta: o repositório e a extensão continuam lá.
+    let core = start(dir.path());
+    let again = install::list(&core.db()).unwrap();
+    assert_eq!(again.iter().map(|e| (e.id.as_str(), e.version.as_str())).collect::<Vec<_>>(), [(ASTRATOONS, version.as_str())]);
+    assert_eq!(repository::sync(&core, &added.id).unwrap().status, "ok");
+    install::remove(&core, ASTRATOONS).unwrap();
+}
+
+/// A Astratoons 1.6.2 como estava no catálogo da pessoa (índice de 08/11/2026): o pacote saiu da release `b035310-2`.
+fn astratoons_of_november() -> Value {
+    let mut extension = astratoons("1.6.2");
+    let release = "https://github.com/keiyoushi/extensions/releases/download/b035310-2/tachiyomi-pt.astratoons-v1.6.2";
+    extension["resources"]["jarUrl"] = json!(format!("{release}.jar"));
+    extension["resources"]["apkUrl"] = json!(format!("{release}.apk"));
+    extension
+}
+
+fn real_core(dir: &std::path::Path, base: &str) -> Core {
+    let mut core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
+    core.net = Arc::new(Net::new(true));
+    let component = dir.join("suwayomi").join(suwayomi::VERSION);
+    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+        std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
+        std::fs::write(component.join(file), b"falso").unwrap();
+    }
+    suwayomi::attach(&core, base).unwrap();
+    core
+}
+
+// O estado de quem usava o 0.14.0: endereço do `repo.json` (apagado) e catálogo de novembro, com a Astratoons 1.6.2.
+// Rode com `PRANCHA_SUWAYOMI_URL=http://127.0.0.1:4567 cargo test --test extensions real_repository_saved -- --ignored --nocapture`.
+// PRANCHA_KEIYOUSHI_FOLDER troca a pasta (padrão: https://github.com/keiyoushi/extensions/raw/repo).
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_repository_saved_by_0_14_recovers_and_installs_through_a_real_suwayomi() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let folder = std::env::var("PRANCHA_KEIYOUSHI_FOLDER").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo".into());
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+    let id = stored_like_0_14_at(&core, &format!("{folder}/repo.json"), &format!("{folder}/index.json"), &[astratoons_of_november()]);
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some("1.6.2"));
+
+    // Direto em Instalar, como na captura de tela: sem sincronizar antes.
+    let installed = install::install(&core, &id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    let info = repository::get(&core.db(), &id).unwrap();
+    println!("instalada: {} {} com {} fonte(s); repositório agora em {} com {} extensões", installed.name, installed.version, installed.sources.len(), info.url, info.extension_count);
+    assert_eq!((info.status.as_str(), info.url.as_str()), ("ok", format!("{folder}/index.pb").as_str()));
+    assert_eq!(catalog_version(&core, ASTRATOONS).as_deref(), Some(installed.version.as_str()), "o catálogo e a instalação dizem a mesma versão");
+    assert_ne!(installed.version, "1.6.2");
+    assert!(!installed.sources.is_empty());
+    install::remove(&core, ASTRATOONS).unwrap();
+}
+
+// Os dois tipos de repositório lado a lado, com a rede de verdade: o de demonstração do Prancha (WASM assinado) e o Keiyoushi.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi no ar"]
+fn real_native_and_mihon_repositories_work_side_by_side() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let keiyoushi = std::env::var("PRANCHA_KEIYOUSHI_URL").unwrap_or_else(|_| "https://github.com/keiyoushi/extensions/raw/repo/index.pb".into());
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+
+    let demo = repository::preview(&core, "https://raw.githubusercontent.com/CAKeysama/prancha/main/extensions/demo-repo/prancha-repo.json").unwrap();
+    let demo = repository::add(&core, &demo.url, &demo.fingerprint).unwrap();
+    let mihon = repository::preview(&core, &keiyoushi).unwrap();
+    let mihon = repository::add(&core, &mihon.url, &mihon.fingerprint).unwrap();
+    let all = repository::sync_all(&core).unwrap();
+    println!("{}", all.iter().map(|r| format!("{} {} {} extensões", r.name, r.status, r.extension_count)).collect::<Vec<_>>().join("; "));
+    assert!(all.iter().all(|r| r.status == "ok" && r.last_error.is_none()));
+
+    let acervo = install::install(&core, &demo.id, "prancha.demonstracao.acervo").unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    let popular = sources::popular(&core, &acervo.id, &acervo.sources[0].id, 1, None, None).unwrap();
+    println!("demonstração: {} {}, {} obra(s) na primeira página", acervo.name, acervo.version, popular.results.len());
+    assert!(!popular.results.is_empty());
+    let astratoons = install::install(&core, &mihon.id, ASTRATOONS).unwrap_or_else(|e| panic!("{}: {e}", e.code()));
+    println!("Keiyoushi: {} {}", astratoons.name, astratoons.version);
+    assert_eq!(install::list(&core.db()).unwrap().len(), 2);
+    install::remove(&core, ASTRATOONS).unwrap();
+    install::remove(&core, &acervo.id).unwrap();
+}
+
+// O pacote que sumiu da release continua dando 404, agora com a causa certa e sem registro falso.
+// Use um Suwayomi limpo (sem a loja do Keiyoushi), em PRANCHA_SUWAYOMI_URL.
+#[test]
+#[ignore = "depende da internet e de um Suwayomi limpo no ar"]
+fn real_suwayomi_reports_a_removed_package_as_404() {
+    let base = std::env::var("PRANCHA_SUWAYOMI_URL").expect("PRANCHA_SUWAYOMI_URL");
+    let dir = tempfile::tempdir().unwrap();
+    let core = real_core(dir.path(), &base);
+    let site = mihon_store::Site::new();
+    site.put("/index.pb", mihon_store::store_pb(&[astratoons_of_november()]));
+    let added = repository::add(&core, &site.url("/index.pb"), MIHON_KEY).unwrap();
+
+    for _ in 0..2 {
+        let error = install::install(&core, &added.id, ASTRATOONS).unwrap_err();
+        println!("{}: {error}", error.code());
+        assert_eq!(error.code(), "extension_download");
+        assert!(error.to_string().contains("404"), "{error}");
+        assert!(install::list(&core.db()).unwrap().is_empty(), "nada fica registrado");
+    }
 }
