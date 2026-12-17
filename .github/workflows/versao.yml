@@ -1,7 +1,8 @@
 name: Versão
 
-# Toda mudança na main sai como versão nova. No PR, confere se os commits estão rotulados e se a versão subiu do jeito que eles pedem.
-# Na main, avisa se algo entrou sem versão nova, porque isso não é publicado. Ver docs/RELEASING.md.
+# Todo PR na main traz versão nova, que sai depois no early-access e no live. No PR, confere se os commits estão rotulados e se
+# a versão subiu do jeito que eles pedem. Na main, avisa se algo entrou sem versão nova, porque isso não tem como ser publicado.
+# Ver docs/RELEASING.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]

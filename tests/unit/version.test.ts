@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error script em JS puro, sem tipos
-import { bumpLevel, compareVersions, newestReleased, nextVersion, parseCommit, review, versionsIn, withChangelogEntry, withVersion } from "../../scripts/version.mjs";
+import { bumpLevel, compareVersions, newestReleased, nextVersion, parseCommit, review, versionsIn, withChangelogEntry, withPreview, withVersion } from "../../scripts/version.mjs";
 
 const files = {
   "package.json": '{\n  "name": "prancha",\n  "version": "1.2.3",\n  "devDependencies": { "x": "1.2.3" }\n}\n',
@@ -104,5 +104,20 @@ describe("verificação do PR", () => {
     const changelog = withChangelogEntry(entry("1.2.3"), "1.3.0", "2026-11-10");
     const result = review({ ...base, changelog, commits: [{ sha: "a".repeat(40), message: "feat: algo" }] });
     expect(result.problems.join()).toMatch(/modelo|sem itens/);
+  });
+});
+
+describe("prévia", () => {
+  const conf = JSON.stringify({ version: "0.15.0", bundle: { windows: { wix: { language: "pt-BR" } } } }, null, 2);
+
+  it("põe o número da prévia no aplicativo e um número só de dígitos no MSI", () => {
+    const next = JSON.parse(withPreview(conf, "0.15.0-ea.2"));
+    expect(next.version).toBe("0.15.0-ea.2");
+    expect(next.bundle.windows.wix).toEqual({ language: "pt-BR", version: "0.15.0.2" });
+  });
+
+  it("recusa um formato estranho ou uma prévia de outra versão", () => {
+    expect(() => withPreview(conf, "0.15.0-beta.1")).toThrow("fora do formato");
+    expect(() => withPreview(conf, "0.16.0-ea.1")).toThrow("não é da versão do projeto (0.15.0)");
   });
 });
