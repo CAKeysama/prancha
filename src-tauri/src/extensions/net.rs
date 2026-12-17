@@ -78,6 +78,8 @@ pub struct Response {
     /// `Retry-After` em segundos, quando o servidor pede para esperar. A forma com data é ignorada.
     pub retry_after: Option<Duration>,
     pub body: Vec<u8>,
+    /// Só numa resposta de erro: o corpo passou do limite e só o começo foi guardado.
+    pub truncated: bool,
 }
 
 impl Response {
@@ -355,18 +357,27 @@ async fn read_response(builder: reqwest::RequestBuilder, url: String, check_type
     }
     let etag = response.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
     let retry_after = response.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).map(Duration::from_secs);
-    if response.content_length().is_some_and(|n| n > max) {
+    // Uma resposta de erro não é o arquivo pedido: o que conta é o status. Uma página de erro grande (a do GitHub tem uns 220 KB)
+    // não pode esconder um 404 atrás de "maior que o limite". O corpo continua limitado: só o começo é guardado.
+    let is_error = !status.is_success() && status != StatusCode::NOT_MODIFIED;
+    if !is_error && response.content_length().is_some_and(|n| n > max) {
         return Err(NetError::TooLarge);
     }
     let mut body = Vec::new();
+    let mut truncated = false;
     while let Some(chunk) = response.chunk().await.map_err(|e| if e.is_timeout() { NetError::Timeout } else { NetError::Network(root_cause(&e)) })? {
         // O tamanho declarado não vale como garantia: o limite é contado sobre o que chega.
         if body.len() as u64 + chunk.len() as u64 > max {
-            return Err(NetError::TooLarge);
+            if !is_error {
+                return Err(NetError::TooLarge);
+            }
+            body.extend_from_slice(&chunk[..(max as usize).saturating_sub(body.len())]);
+            truncated = true;
+            break;
         }
         body.extend_from_slice(&chunk);
     }
-    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, retry_after, body })))
+    Ok((status, None, Some(Response { status: status.as_u16(), url, content_type, etag, retry_after, body, truncated })))
 }
 
 /// A causa mais específica, sem o endereço completo que o `reqwest` repete em cada nível.

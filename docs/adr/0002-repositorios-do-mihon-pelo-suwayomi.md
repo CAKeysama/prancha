@@ -43,4 +43,5 @@ Sem o KCEF, extensões que dependem de um navegador embutido falham com um erro.
 
 - Atualizar o Suwayomi é trocar três constantes em `suwayomi.rs`, conferir `USER_AGENT` com o `NetworkHelper.kt` da versão nova e rodar o teste `a_real_keiyoushi_extension_goes_from_the_link_to_an_image`.
 - Só o formato com `repo.json` e `index.json` é entendido. Repositórios só com `index.min.json` continuam recebendo a mensagem do Mihon.
+- Atualização de 17/12/2026: o Keiyoushi apagou o `repo.json` e o `index.min.json` em 16/12/2026. O Prancha passou a ler a loja v2 do Mihon (`index.pb`, protobuf com gzip, ou a mesma loja em JSON), como o Mihon e o Suwayomi. Detalhes em [COMPATIBILITY.md](../extensions/COMPATIBILITY.md).
 - O código do Suwayomi não vem no pacote do Prancha: é baixado depois, do projeto original, e por isso não entra em `src/generated/licenses.json`.

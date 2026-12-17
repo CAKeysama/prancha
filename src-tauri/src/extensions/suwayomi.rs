@@ -381,10 +381,15 @@ fn call_error(error: NetError) -> AppError {
 
 impl Client {
     fn graphql<T: DeserializeOwned>(&self, field: &str, query: &str, variables: Value, cancel: Option<&Cancel>) -> AppResult<T> {
+        self.graphql_with(field, query, variables, cancel, source_error)
+    }
+
+    /// Como `graphql`, com o erro devolvido pelo servidor descrito por quem chama.
+    fn graphql_with<T: DeserializeOwned>(&self, field: &str, query: &str, variables: Value, cancel: Option<&Cancel>, on_error: impl FnOnce(&str) -> AppError) -> AppResult<T> {
         let body = serde_json::to_vec(&json!({ "query": query, "variables": variables })).map_err(|e| failed("source_data", e.to_string()))?;
         let request = self.http.post(format!("{}/api/graphql", self.base)).basic_auth(USER, Some(&self.password)).header(CONTENT_TYPE, "application/json").body(body);
         let response = net::send_local(request, Limits { max_bytes: MAX_REPLY_BYTES, timeout: CALL_TIMEOUT }, cancel).map_err(call_error)?;
-        read_reply(&response.body, field)
+        read_reply_with(&response.body, field, on_error)
     }
 
     fn image(&self, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
@@ -395,10 +400,16 @@ impl Client {
     }
 }
 
+#[cfg(test)]
 fn read_reply<T: DeserializeOwned>(body: &[u8], field: &str) -> AppResult<T> {
+    read_reply_with(body, field, source_error)
+}
+
+fn read_reply_with<T: DeserializeOwned>(body: &[u8], field: &str, on_error: impl FnOnce(&str) -> AppError) -> AppResult<T> {
     let mut reply: Value = serde_json::from_slice(body).map_err(|e| failed("source_data", format!("Resposta inválida do componente: {e}.")))?;
     if let Some(message) = reply["errors"][0]["message"].as_str() {
-        return Err(source_error(message));
+        log::warn!("suwayomi: {field}: {}", message.lines().next().unwrap_or(message));
+        return Err(on_error(message));
     }
     serde_json::from_value(reply["data"][field].take()).map_err(|e| failed("source_data", format!("Resposta inesperada do componente: {e}.")))
 }
@@ -409,10 +420,15 @@ fn source_error(message: &str) -> AppError {
     if message.to_lowercase().contains("cloudflare") {
         return failed("source_protected", "Este site pede uma verificação anti-robô que não passou sozinha. Faça a verificação no site.".to_string());
     }
+    failed("source_error", format!("A fonte respondeu com erro: {}", error_sentence(message)))
+}
+
+/// Só a frase do erro, sem a pilha do Java nem o prefixo do GraphQL.
+fn error_sentence(message: &str) -> String {
     let line = message.lines().next().unwrap_or(message);
     let line = line.split_once(" java.").map_or(line, |(sentence, _)| sentence);
     let sentence = line.strip_prefix("Exception while fetching data").and_then(|rest| rest.split_once(") : ")).map_or(line, |(_, sentence)| sentence);
-    failed("source_error", format!("A fonte respondeu com erro: {}", sentence.trim().chars().take(MAX_MESSAGE_CHARS).collect::<String>()))
+    sentence.trim().chars().take(MAX_MESSAGE_CHARS).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -440,7 +456,16 @@ struct ExtensionReply {
 #[serde(rename_all = "camelCase")]
 struct ExtensionRow {
     is_installed: bool,
+    #[serde(default)]
+    version_name: Option<String>,
     source: SourceNodes,
+}
+
+/// O que o componente instalou de fato.
+pub struct BridgeInstall {
+    pub sources: Vec<SourceInfo>,
+    /// A versão que o Suwayomi baixou da loja dele, que pode ser mais nova que a do catálogo do Prancha.
+    pub version: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -474,23 +499,47 @@ fn to_source(row: SourceRow) -> SourceInfo {
     }
 }
 
+/// O componente não conseguiu ler o repositório. A requisição é dele, e não da fonte.
+fn repository_error(repository_url: &str) -> impl FnOnce(&str) -> AppError + '_ {
+    move |message| failed("extension_repository", format!("O componente das extensões não conseguiu ler o repositório em {repository_url}: {}.", error_sentence(message)))
+}
+
+/// A loja foi lida, mas o pacote não veio ou não pôde ser carregado.
+fn package_error(message: &str) -> AppError {
+    let sentence = error_sentence(message);
+    if sentence.contains("HTTP error") {
+        failed("extension_download", format!("O pacote da extensão não pôde ser baixado do repositório ({sentence}). Atualize o repositório e tente de novo."))
+    } else {
+        failed("extension_install", format!("O componente não conseguiu instalar esta extensão: {sentence}."))
+    }
+}
+
 /// Instala ou atualiza, confere se o repositório lido pelo servidor é o que a pessoa aprovou e devolve as fontes.
-pub fn install_extension(core: &Core, repository_url: &str, fingerprint: &str, extension_id: &str, updating: bool) -> AppResult<Vec<SourceInfo>> {
+pub fn install_extension(core: &Core, repository_url: &str, fingerprint: &str, extension_id: &str, updating: bool) -> AppResult<BridgeInstall> {
     ensure_component(core)?;
     let client = client(core)?;
-    let store: StoreReply = client.graphql("addExtensionStore", "mutation($u:String!){addExtensionStore(input:{indexUrl:$u}){extensionStore{signingKey}}}", json!({ "u": repository_url }), None)?;
+    log::info!("suwayomi: instalando {extension_id} pela loja {repository_url}");
+    let store: StoreReply = client.graphql_with(
+        "addExtensionStore",
+        "mutation($u:String!){addExtensionStore(input:{indexUrl:$u}){extensionStore{signingKey}}}",
+        json!({ "u": repository_url }),
+        None,
+        repository_error(repository_url),
+    )?;
     if store.extension_store.signing_key.as_deref() != Some(fingerprint) {
         return Err(failed("extension_provenance", "A chave deste repositório mudou. Atualize o repositório e revise a chave nova antes de instalar."));
     }
-    client.graphql::<Value>("fetchExtensions", "mutation{fetchExtensions(input:{}){extensions{pkgName}}}", json!({}), None)?;
-    let reply: ExtensionReply = client.graphql(
+    client.graphql_with::<Value>("fetchExtensions", "mutation{fetchExtensions(input:{}){extensions{pkgName}}}", json!({}), None, repository_error(repository_url))?;
+    let reply: ExtensionReply = client.graphql_with(
         "updateExtension",
-        "mutation($p:String!,$i:Boolean,$u:Boolean){updateExtension(input:{id:$p,patch:{install:$i,update:$u}}){extension{isInstalled source{nodes{id name lang contentWarning supportsLatest}}}}}",
+        "mutation($p:String!,$i:Boolean,$u:Boolean){updateExtension(input:{id:$p,patch:{install:$i,update:$u}}){extension{isInstalled versionName source{nodes{id name lang contentWarning supportsLatest}}}}}",
         json!({ "p": extension_id, "i": !updating, "u": updating }),
         None,
+        package_error,
     )?;
     let extension = reply.extension.filter(|e| e.is_installed).ok_or_else(|| failed("extension_install", "O componente não conseguiu instalar esta extensão."))?;
-    Ok(extension.source.nodes.into_iter().map(to_source).collect())
+    log::info!("suwayomi: {extension_id} instalada, versão {}", extension.version_name.as_deref().unwrap_or("?"));
+    Ok(BridgeInstall { sources: extension.source.nodes.into_iter().map(to_source).collect(), version: extension.version_name })
 }
 
 /// Tira o Java da memória. Os arquivos ficam, e o próximo uso inicia de novo.

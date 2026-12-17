@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::mihon_store::{self, DecodeError, Document};
 use super::net::{Access, Limits, Net, NetError, Request, Response};
 use super::{signing, suwayomi};
 use crate::core::Core;
@@ -24,7 +25,11 @@ pub const MIHON_MESSAGE: &str = "Este repositório distribui extensões para Mih
 
 const SCHEMA_VERSION: u64 = 1;
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+/// Vale para o índice assinado e para a loja do Mihon, contado depois de descomprimir.
+/// O Keiyoushi de 17/12/2026 tem 1731 extensões: 0,9 MB em protobuf (128 KB em gzip) e 1,8 MB em JSON.
+pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+/// O endereço que o Mihon e o Keiyoushi divulgam para a loja de extensões.
+const MIHON_STORE_FILE: &str = "index.pb";
 const MAX_SIGNATURE_BYTES: u64 = 1024;
 const MAX_ICON_CHARS: usize = 44 * 1024; // 32 KB em base64
 pub const MAX_TEXT_CHARS: usize = 2000;
@@ -47,6 +52,9 @@ struct Manifest {
     website: Option<String>,
     index_url: String,
     public_key: String,
+    /// A loja do Mihon já traz a lista: o catálogo vem do mesmo download.
+    #[serde(skip)]
+    catalog: Option<Fetched>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,56 +116,6 @@ impl Key {
     }
 }
 
-#[derive(Deserialize)]
-struct MihonRepo {
-    meta: MihonMeta,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MihonMeta {
-    name: String,
-    #[serde(default)]
-    website: Option<String>,
-    signing_key_fingerprint: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MihonIndex {
-    extension_list: MihonList,
-}
-
-#[derive(Deserialize)]
-struct MihonList {
-    extensions: Vec<Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MihonExtension {
-    name: String,
-    package_name: String,
-    version_name: String,
-    #[serde(default)]
-    content_warning: String,
-    resources: MihonResources,
-    sources: Vec<MihonSource>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MihonResources {
-    jar_url: String,
-}
-
-#[derive(Deserialize)]
-struct MihonSource {
-    id: String,
-    name: String,
-    language: String,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EntrySource {
@@ -189,10 +147,14 @@ fn mihon() -> AppError {
     AppError::user("repo_mihon", MIHON_MESSAGE)
 }
 
-fn network_error(error: NetError) -> AppError {
+fn megabytes(bytes: u64) -> String {
+    if bytes < 1024 * 1024 { format!("{} KB", bytes / 1024) } else { format!("{} MB", bytes / (1024 * 1024)) }
+}
+
+fn network_error(error: NetError, url: &str, max_bytes: u64) -> AppError {
     match error {
         NetError::Blocked(why) => AppError::user("repo_blocked", format!("Endereço não permitido: {why}.")),
-        NetError::TooLarge => invalid("O arquivo é maior que o limite permitido."),
+        NetError::TooLarge => invalid(format!("O arquivo {url} passa do limite de {} para este tipo de arquivo.", megabytes(max_bytes))),
         NetError::Cancelled => AppError::user("cancelled", "Operação cancelada."),
         NetError::Timeout => AppError::user("repo_network", "O servidor demorou demais para responder."),
         NetError::Network(why) => {
@@ -351,7 +313,22 @@ fn parse_utc(text: &str) -> Option<i64> {
 // ---------------------------------------------------------------------------
 
 fn fetch(net: &Net, url: &str, max_bytes: u64, etag: Option<&str>) -> AppResult<Response> {
-    net.get(url, Access::Public, Limits { max_bytes, timeout: REQUEST_TIMEOUT }, Request { etag, ..Default::default() }).map_err(network_error)
+    let response = net.get(url, Access::Public, Limits { max_bytes, timeout: REQUEST_TIMEOUT }, Request { etag, ..Default::default() }).map_err(|e| network_error(e, url, max_bytes))?;
+    log::debug!("repositório: GET {url} -> {} ({} bytes)", response.status, response.body.len());
+    Ok(response)
+}
+
+/// O servidor respondeu, mas não com o arquivo.
+fn status_error(url: &str, status: u16) -> AppError {
+    log::warn!("repositório: GET {url} respondeu HTTP {status}");
+    AppError::user("repo_missing", format!("O repositório respondeu HTTP {status} em {url}."))
+}
+
+fn store_error(url: &str, error: DecodeError) -> AppError {
+    match error {
+        DecodeError::TooLarge => invalid(format!("O arquivo {url} passa do limite de {} depois de descomprimido.", megabytes(MAX_INDEX_BYTES))),
+        DecodeError::Invalid(why) => invalid(format!("O arquivo {url} não é válido: {why}.")),
+    }
 }
 
 fn parse_address(address: &str) -> AppResult<Url> {
@@ -374,75 +351,194 @@ fn names_a_mihon_file(url: &Url) -> bool {
     path.ends_with(".apk") || path.ends_with("/index.min.json") || path.ends_with("/index.pb")
 }
 
-/// `repo.json` do Mihon (`{"meta": {...}}`) ou `index.min.json` (lista com `pkg` e `apk`).
+/// `repo.json` do Mihon (`{"meta": {...}}`), a loja nova em JSON (`signingKey` e a lista) ou `index.min.json` (lista com `pkg` e `apk`).
 fn is_mihon_document(value: &Value) -> bool {
     match value {
         Value::Array(items) => items.first().is_some_and(|item| item.get("pkg").is_some() && item.get("apk").is_some()),
-        Value::Object(fields) => !fields.contains_key("schemaVersion") && fields.get("meta").is_some_and(|meta| meta.get("name").is_some()),
+        Value::Object(fields) => {
+            !fields.contains_key("schemaVersion")
+                && (fields.get("meta").is_some_and(|meta| meta.get("name").is_some())
+                    || (fields.contains_key("signingKey") && (fields.contains_key("extensionList") || fields.contains_key("extensionListUrl"))))
+        }
         _ => false,
     }
 }
 
-/// Um endereço-base sem `prancha-repo.json` ainda pode ser de um repositório do Mihon.
-fn base_is_mihon(net: &Net, base: &Url) -> bool {
-    let is_mihon = |file: &str| {
-        let Some(url) = sibling(base, file) else { return false };
-        match fetch(net, url.as_str(), MAX_MANIFEST_BYTES, None) {
-            Ok(response) => response.is_success() && serde_json::from_slice::<Value>(&response.body).is_ok_and(|value| is_mihon_document(&value)),
-            Err(_) => false,
-        }
-    };
-    is_mihon("repo.json") || is_mihon("index.min.json")
+/// A pasta de um arquivo.
+fn folder_of(url: &Url) -> Url {
+    let mut folder = url.clone();
+    if let Ok(mut segments) = folder.path_segments_mut() {
+        segments.pop();
+    }
+    folder
 }
 
-/// O `repo.json` de um repositório do Mihon, visto como o manifesto que o resto do fluxo já entende.
-/// shortcut: só lê `index.json`, o formato do Keiyoushi; quem só tem `index.min.json` recebe a mensagem do Mihon. Trocar se aparecer outro repositório em uso.
-fn mihon_manifest(net: &Net, address: &Url) -> AppResult<(String, Manifest, Key)> {
-    let path = address.path().to_ascii_lowercase();
-    if path.ends_with(".apk") {
+fn is_legacy_mihon_file(url: &Url) -> bool {
+    let path = url.path().to_ascii_lowercase();
+    path.ends_with("/repo.json") || path.ends_with("/index.min.json")
+}
+
+/// Endereço guardado antes da loja v2 (`repo.json` ou `index.min.json`). O componente das extensões não lê mais esses arquivos
+/// quando o repositório os apaga, então a instalação sincroniza antes para levar o endereço atual.
+pub fn is_legacy_mihon_address(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| is_legacy_mihon_file(&url))
+}
+
+/// Onde procurar a loja, na ordem. O primeiro que existir vale.
+///
+/// O Keiyoushi apagou o `repo.json` e o `index.min.json` em 16/12/2026 (commit 37b9fa6 do branch `repo`). O último `repo.json`
+/// publicado apontava, em `index_v2`, para o `index.pb` da mesma pasta, que é o endereço divulgado desde então. Quem guardou o
+/// endereço antigo segue para a loja da mesma pasta, e a chave fixada continua sendo conferida antes de qualquer troca.
+fn mihon_candidates(address: &Url) -> Vec<Url> {
+    let path = address.path();
+    let is_folder = path.ends_with('/') || !path.rsplit('/').next().unwrap_or_default().contains('.');
+    if is_legacy_mihon_file(address) {
+        let folder = folder_of(address);
+        [sibling(&folder, "repo.json"), sibling(&folder, MIHON_STORE_FILE)].into_iter().flatten().collect()
+    } else if is_folder {
+        [sibling(address, MIHON_STORE_FILE), sibling(address, "repo.json")].into_iter().flatten().collect()
+    } else {
+        vec![address.clone()]
+    }
+}
+
+/// Procura a loja de um repositório do Mihon. `None` quando nenhum arquivo do Mihon existe no endereço.
+/// `first` é a resposta do primeiro candidato, quando quem chamou já a baixou.
+fn find_mihon(net: &Net, address: &Url, mut first: Option<Response>) -> AppResult<Option<(String, Manifest, Key)>> {
+    if address.path().to_ascii_lowercase().ends_with(".apk") {
         return Err(mihon());
     }
-    let mut base = address.clone();
-    if names_a_mihon_file(address) || path.ends_with("/repo.json") {
-        base.path_segments_mut().map_err(|()| mihon())?.pop();
+    let candidates = mihon_candidates(address);
+    for (at, candidate) in candidates.iter().enumerate() {
+        let response = match first.take() {
+            Some(response) if at == 0 => response,
+            _ => fetch(net, candidate.as_str(), MAX_INDEX_BYTES, None)?,
+        };
+        if matches!(response.status, 404 | 410) {
+            log::info!("repositório do Mihon: {candidate} respondeu HTTP {}", response.status);
+            continue;
+        }
+        if !response.is_success() {
+            return Err(status_error(candidate.as_str(), response.status));
+        }
+        return read_mihon_document(net, candidate, &response).map(Some);
     }
-    let url = sibling(&base, "repo.json").ok_or_else(mihon)?;
-    let index_url = sibling(&base, "index.json").ok_or_else(mihon)?;
-    let response = fetch(net, url.as_str(), MAX_MANIFEST_BYTES, None)?;
-    let repo: MihonRepo = serde_json::from_slice(&response.body).ok().filter(|_| response.is_success()).ok_or_else(mihon)?;
-    let MihonMeta { name, website, signing_key_fingerprint: fingerprint } = repo.meta;
-    if !is_sha256_hex(&fingerprint) || !short_text(&name, 120) || !check_public_url(net, index_url.as_str()) {
-        return Err(mihon());
-    }
-    let manifest = Manifest {
-        // Pelo endereço, e não pela chave: se a chave mudar, continua sendo o mesmo repositório, e a pessoa revisa a nova.
-        id: format!("mihon-{}", &signing::sha256_hex(base.as_str().trim_end_matches('/').as_bytes())[..16]),
-        name,
-        description: None,
-        website: website.filter(|w| Url::parse(w).is_ok_and(|u| u.scheme() == "https")),
-        index_url: index_url.to_string(),
-        public_key: fingerprint.clone(),
+    // Só a lista antiga, sem chave nem pacotes para o Suwayomi.
+    let only_old_list = sibling(&if is_legacy_mihon_file(address) { folder_of(address) } else { address.clone() }, "index.min.json")
+        .and_then(|url| fetch(net, url.as_str(), MAX_INDEX_BYTES, None).ok())
+        .is_some_and(|r| r.is_success() && serde_json::from_slice::<Value>(&r.body).is_ok_and(|v| is_mihon_document(&v)));
+    if only_old_list { Err(mihon()) } else { Ok(None) }
+}
+
+fn read_mihon_document(net: &Net, url: &Url, response: &Response) -> AppResult<(String, Manifest, Key)> {
+    let document = match mihon_store::decode_document(&response.body, MAX_INDEX_BYTES) {
+        Ok(document) => document,
+        // A lista antiga (`[...]`) não tem a chave do repositório.
+        Err(DecodeError::Invalid(_)) if response.body.first() == Some(&b'[') => return Err(mihon()),
+        Err(error) => return Err(store_error(url.as_str(), error)),
     };
-    Ok((url.to_string(), manifest, Key::Mihon(fingerprint)))
+    match document {
+        Document::Store(store) => store_manifest(net, url, store, response.etag.clone()),
+        Document::Legacy(legacy) => match legacy.index_v2 {
+            Some(index_v2) => {
+                let store_url = url.join(&index_v2).map_err(|_| invalid(format!("O repo.json aponta para um endereço inválido: {index_v2}.")))?;
+                log::info!("repositório do Mihon: {url} aponta para a loja {store_url}");
+                let response = fetch(net, store_url.as_str(), MAX_INDEX_BYTES, None)?;
+                if !response.is_success() {
+                    return Err(status_error(store_url.as_str(), response.status));
+                }
+                match mihon_store::decode_document(&response.body, MAX_INDEX_BYTES).map_err(|e| store_error(store_url.as_str(), e))? {
+                    Document::Store(store) => store_manifest(net, &store_url, store, response.etag.clone()),
+                    Document::Legacy(_) => Err(invalid(format!("O index_v2 de {url} aponta para outro repo.json."))),
+                }
+            }
+            None => legacy_manifest(net, url, legacy),
+        },
+    }
+}
+
+/// Pelo endereço, e não pela chave: se a chave mudar, continua sendo o mesmo repositório, e a pessoa revisa a nova.
+fn mihon_id(store_url: &Url) -> String {
+    format!("mihon-{}", &signing::sha256_hex(folder_of(store_url).as_str().trim_end_matches('/').as_bytes())[..16])
+}
+
+fn check_mihon_identity(net: &Net, name: &str, fingerprint: &str, index_url: &Url) -> AppResult<()> {
+    if !is_sha256_hex(fingerprint) || !short_text(name, 120) || !check_public_url(net, index_url.as_str()) {
+        return Err(mihon());
+    }
+    Ok(())
+}
+
+fn https_only(website: Option<String>) -> Option<String> {
+    website.filter(|w| Url::parse(w).is_ok_and(|u| u.scheme() == "https"))
+}
+
+/// A loja do Mihon vista como o manifesto que o resto do fluxo já entende.
+fn store_manifest(net: &Net, store_url: &Url, store: mihon_store::Store, etag: Option<String>) -> AppResult<(String, Manifest, Key)> {
+    let index_url = match &store.extension_list_url {
+        Some(list) => store_url.join(list).map_err(|_| invalid(format!("A loja aponta para uma lista com endereço inválido: {list}.")))?,
+        None => store_url.clone(),
+    };
+    check_mihon_identity(net, &store.name, &store.signing_key, &index_url)?;
+    let catalog = store.extensions.map(|extensions| Fetched { generated_at: now_ms(), etag, entries: mihon_entries(extensions) });
+    let manifest = Manifest {
+        id: mihon_id(store_url),
+        name: store.name,
+        description: None,
+        website: https_only(store.website),
+        index_url: index_url.to_string(),
+        public_key: store.signing_key.clone(),
+        catalog,
+    };
+    Ok((store_url.to_string(), manifest, Key::Mihon(store.signing_key)))
+}
+
+/// `repo.json` sem `index_v2`: o formato do Keiyoushi até agosto de 2026, com a loja em JSON no `index.json` da mesma pasta.
+fn legacy_manifest(net: &Net, url: &Url, legacy: mihon_store::Legacy) -> AppResult<(String, Manifest, Key)> {
+    let index_url = sibling(&folder_of(url), "index.json").ok_or_else(mihon)?;
+    check_mihon_identity(net, &legacy.name, &legacy.fingerprint, &index_url)?;
+    let manifest = Manifest {
+        id: mihon_id(url),
+        name: legacy.name,
+        description: None,
+        website: https_only(legacy.website),
+        index_url: index_url.to_string(),
+        public_key: legacy.fingerprint.clone(),
+        catalog: None,
+    };
+    Ok((url.to_string(), manifest, Key::Mihon(legacy.fingerprint)))
 }
 
 fn fetch_manifest(net: &Net, address: &str) -> AppResult<(String, Manifest, Key)> {
     let url = parse_address(address)?;
     if names_a_mihon_file(&url) {
-        return mihon_manifest(net, &url);
+        return find_mihon(net, &url, None)?.ok_or_else(|| status_error(url.as_str(), 404));
     }
     let direct = url.path().to_ascii_lowercase().ends_with(".json");
     let target = if direct { url.clone() } else { sibling(&url, MANIFEST_FILE).ok_or_else(|| invalid("Esse endereço não é válido."))? };
-    let response = fetch(net, target.as_str(), MAX_MANIFEST_BYTES, None)?;
+    // Um JSON qualquer pode ser a loja do Mihon, com a lista inteira dentro: o limite do manifesto só vale depois de saber o que é.
+    let response = fetch(net, target.as_str(), if direct { MAX_INDEX_BYTES } else { MAX_MANIFEST_BYTES }, None)?;
     if !response.is_success() {
-        if !direct && base_is_mihon(net, &url) {
-            return mihon_manifest(net, &url);
+        if direct && is_legacy_mihon_file(&url) {
+            return find_mihon(net, &url, Some(response))?.ok_or_else(|| status_error(url.as_str(), 404));
+        }
+        if !direct {
+            if let Some(found) = find_mihon(net, &url, None)? {
+                return Ok(found);
+            }
         }
         return Err(AppError::user("repo_missing", format!("Não há um {MANIFEST_FILE} nesse endereço (resposta {}).", response.status)));
     }
+    if response.body.first() == Some(&0x1f) {
+        // Conteúdo em gzip: só a loja do Mihon é publicada assim.
+        return read_mihon_document(net, &target, &response);
+    }
     let value: Value = serde_json::from_slice(&response.body).map_err(|_| invalid(format!("O {MANIFEST_FILE} não é um JSON válido.")))?;
     if is_mihon_document(&value) {
-        return mihon_manifest(net, &url);
+        return if direct { read_mihon_document(net, &target, &response) } else { find_mihon(net, &url, None)?.ok_or_else(mihon) };
+    }
+    if response.body.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(invalid(format!("O {MANIFEST_FILE} passa do limite de {}.", megabytes(MAX_MANIFEST_BYTES))));
     }
     match value.get("schemaVersion").and_then(Value::as_u64) {
         Some(SCHEMA_VERSION) => {}
@@ -463,17 +559,17 @@ fn fetch_manifest(net: &Net, address: &str) -> AppResult<(String, Manifest, Key)
     Ok((target.to_string(), manifest, Key::Signed(key)))
 }
 
+#[derive(Debug, Clone)]
 struct Fetched {
     generated_at: i64,
     etag: Option<String>,
     entries: Vec<ExtensionEntry>,
 }
 
-/// Uma extensão do índice do Mihon, ou nada. Este formato é de terceiros: um item estranho não derruba os outros.
-fn mihon_entry(value: Value) -> Option<ExtensionEntry> {
-    let extension: MihonExtension = serde_json::from_value(value).ok()?;
+/// Uma extensão da loja do Mihon, ou nada. Este formato é de terceiros: um item estranho não derruba os outros.
+fn mihon_entry(extension: mihon_store::Extension) -> Option<ExtensionEntry> {
     // `MIXED` também traz obras adultas, e o que não se conhece conta como adulto.
-    let rating = if extension.content_warning == "CONTENT_WARNING_SAFE" { "general" } else { "adult" };
+    let rating = if extension.warning == mihon_store::Warning::Safe { "general" } else { "adult" };
     let id = extension.package_name;
     let id_is_valid = (1..=128).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
     if !id_is_valid || !short_text(&extension.name, 120) || semver::Version::parse(&extension.version_name).is_err() {
@@ -499,7 +595,8 @@ fn mihon_entry(value: Value) -> Option<ExtensionEntry> {
         api_version: API_VERSION.into(),
         min_app_version: env!("CARGO_PKG_VERSION").into(),
         max_app_version: None,
-        artifact_url: extension.resources.jar_url,
+        // Só informativo: quem baixa é o Suwayomi, pela loja dele.
+        artifact_url: extension.jar_url.unwrap_or(extension.apk_url),
         size: 0,
         sha256: String::new(),
         signature_url: String::new(),
@@ -511,23 +608,42 @@ fn mihon_entry(value: Value) -> Option<ExtensionEntry> {
     })
 }
 
-fn fetch_mihon_index(net: &Net, index_url: &str, etag: Option<&str>) -> AppResult<Option<Fetched>> {
+fn mihon_entries(extensions: Vec<mihon_store::Extension>) -> Vec<ExtensionEntry> {
+    let total = extensions.len();
+    let mut seen = HashSet::new();
+    let entries: Vec<ExtensionEntry> = extensions.into_iter().filter_map(mihon_entry).filter(|entry| seen.insert(entry.id.clone())).collect();
+    if entries.len() < total {
+        log::info!("loja do Mihon: {} de {total} extensões ficaram de fora por dados inválidos ou repetidos", total - entries.len());
+    }
+    entries
+}
+
+/// A lista de um repositório do Mihon: a própria loja, quando o índice é ela, ou a lista separada (`extensionListUrl`).
+fn fetch_mihon_index(net: &Net, store_url: &str, index_url: &str, etag: Option<&str>) -> AppResult<Option<Fetched>> {
     let response = fetch(net, index_url, MAX_INDEX_BYTES, etag)?;
     if response.status == 304 {
         return Ok(None);
     }
-    let index: MihonIndex = serde_json::from_slice(&response.body).ok().filter(|_| response.is_success()).ok_or_else(mihon)?;
-    let mut seen = HashSet::new();
-    let entries = index.extension_list.extensions.into_iter().filter_map(mihon_entry).filter(|entry| seen.insert(entry.id.clone())).collect();
-    Ok(Some(Fetched { generated_at: now_ms(), etag: response.etag, entries }))
+    if !response.is_success() {
+        return Err(status_error(index_url, response.status));
+    }
+    let extensions = if index_url == store_url {
+        match mihon_store::decode_document(&response.body, MAX_INDEX_BYTES).map_err(|e| store_error(index_url, e))? {
+            Document::Store(mihon_store::Store { extensions: Some(extensions), .. }) => extensions,
+            _ => return Err(invalid(format!("O arquivo {index_url} não traz a lista de extensões."))),
+        }
+    } else {
+        mihon_store::decode_list(&response.body, MAX_INDEX_BYTES).map_err(|e| store_error(index_url, e))?
+    };
+    Ok(Some(Fetched { generated_at: now_ms(), etag: response.etag, entries: mihon_entries(extensions) }))
 }
 
 /// Índice validado por inteiro: uma única entrada errada recusa o arquivo todo.
 /// `None` quando o servidor responde que nada mudou.
-fn fetch_index(net: &Net, key: &Key, repository_id: &str, index_url: &str, etag: Option<&str>) -> AppResult<Option<Fetched>> {
+fn fetch_index(net: &Net, key: &Key, repository_id: &str, url: &str, index_url: &str, etag: Option<&str>) -> AppResult<Option<Fetched>> {
     let key = match key {
         Key::Signed(key) => key,
-        Key::Mihon(_) => return fetch_mihon_index(net, index_url, etag),
+        Key::Mihon(_) => return fetch_mihon_index(net, url, index_url, etag),
     };
     let response = fetch(net, index_url, MAX_INDEX_BYTES, etag)?;
     if response.status == 304 {
@@ -648,8 +764,8 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<RepositoryInfo> {
 
 /// Consulta o endereço sem gravar nada. Nada aqui é prova de confiança: é o que a pessoa vai avaliar.
 pub fn preview(core: &Core, address: &str) -> AppResult<RepositoryPreview> {
-    let (url, manifest, key) = fetch_manifest(&core.net, address)?;
-    let fetched = fetch_index(&core.net, &key, &manifest.id, &manifest.index_url, None)?.ok_or_else(|| invalid("O índice não pôde ser lido."))?;
+    let (url, mut manifest, key) = fetch_manifest(&core.net, address)?;
+    let fetched = read_catalog(&core.net, &key, &url, &mut manifest, None)?.ok_or_else(|| invalid("O índice não pôde ser lido."))?;
     let already_added = core.db().query_row("SELECT 1 FROM source_repositories WHERE id = ?1 OR url = ?2", [&manifest.id, &url], |_| Ok(())).optional()?.is_some();
     Ok(RepositoryPreview {
         url,
@@ -667,12 +783,12 @@ pub fn preview(core: &Core, address: &str) -> AppResult<RepositoryPreview> {
 
 /// Fixa a chave que a pessoa revisou. Se o endereço passou a anunciar outra, nada é gravado.
 pub fn add(core: &Core, address: &str, confirmed_fingerprint: &str) -> AppResult<RepositoryInfo> {
-    let (url, manifest, key) = fetch_manifest(&core.net, address)?;
+    let (url, mut manifest, key) = fetch_manifest(&core.net, address)?;
     let fingerprint = key.fingerprint();
     if fingerprint != confirmed_fingerprint {
         return Err(AppError::user("repo_fingerprint", "A chave deste repositório mudou desde a revisão. Revise de novo antes de confiar."));
     }
-    let fetched = fetch_index(&core.net, &key, &manifest.id, &manifest.index_url, None)?.ok_or_else(|| invalid("O índice não pôde ser lido."))?;
+    let fetched = read_catalog(&core.net, &key, &url, &mut manifest, None)?.ok_or_else(|| invalid("O índice não pôde ser lido."))?;
     let mut conn = core.db();
     let exists = conn.query_row("SELECT 1 FROM source_repositories WHERE id = ?1 OR url = ?2", [&manifest.id, &url], |_| Ok(())).optional()?.is_some();
     if exists {
@@ -684,7 +800,7 @@ pub fn add(core: &Core, address: &str, confirmed_fingerprint: &str) -> AppResult
         "INSERT INTO source_repositories (id, url, name, description, website, index_url, public_key, key_fingerprint, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![manifest.id, url, manifest.name, manifest.description, manifest.website, manifest.index_url, manifest.public_key, fingerprint, now],
     )?;
-    store_catalog(&tx, &manifest, &fetched, now)?;
+    store_catalog(&tx, &manifest.id, &url, &manifest, &fetched, now)?;
     tx.commit()?;
     get(&conn, &manifest.id)
 }
@@ -720,20 +836,37 @@ pub fn set_enabled(conn: &Connection, id: &str, enabled: bool) -> AppResult<Repo
 // Sincronização
 // ---------------------------------------------------------------------------
 
+/// O catálogo que veio com a loja do Mihon, ou o índice baixado agora.
+fn read_catalog(net: &Net, key: &Key, url: &str, manifest: &mut Manifest, etag: Option<&str>) -> AppResult<Option<Fetched>> {
+    match manifest.catalog.take() {
+        Some(fetched) => Ok(Some(fetched)),
+        None => fetch_index(net, key, &manifest.id, url, &manifest.index_url, etag),
+    }
+}
+
+/// O endereço passa a ser o que o repositório divulga hoje, se nenhum outro da lista já usa esse endereço.
+fn move_address(conn: &Connection, id: &str, url: &str) -> AppResult<()> {
+    let moved = conn.execute("UPDATE source_repositories SET url = ?2 WHERE id = ?1 AND url <> ?2 AND NOT EXISTS (SELECT 1 FROM source_repositories WHERE url = ?2 AND id <> ?1)", params![id, url])?;
+    if moved > 0 {
+        log::info!("repositório {id}: endereço atualizado para {url}");
+    }
+    Ok(())
+}
+
 /// Troca o catálogo de uma vez: um índice recusado nunca chega aqui.
-fn store_catalog(conn: &Connection, manifest: &Manifest, fetched: &Fetched, now: i64) -> AppResult<()> {
-    conn.execute("DELETE FROM repository_extensions WHERE repository_id = ?1", [&manifest.id])?;
+fn store_catalog(conn: &Connection, id: &str, url: &str, manifest: &Manifest, fetched: &Fetched, now: i64) -> AppResult<()> {
+    conn.execute("DELETE FROM repository_extensions WHERE repository_id = ?1", [id])?;
     let mut insert = conn.prepare("INSERT INTO repository_extensions (repository_id, extension_id, name, version, entry) VALUES (?1, ?2, ?3, ?4, ?5)")?;
     for entry in &fetched.entries {
         let json = serde_json::to_string(entry).map_err(|e| invalid(e.to_string()))?;
-        insert.execute(params![manifest.id, entry.id, entry.name, entry.version, json])?;
+        insert.execute(params![id, entry.id, entry.name, entry.version, json])?;
     }
     conn.execute(
         "UPDATE source_repositories SET name = ?2, description = ?3, website = ?4, index_url = ?5, status = 'ok', last_error = NULL, pending_public_key = NULL,
             last_sync_at = ?6, last_success_at = ?6, index_generated_at = ?7, index_etag = ?8, extension_count = ?9 WHERE id = ?1",
-        params![manifest.id, manifest.name, manifest.description, manifest.website, manifest.index_url, now, fetched.generated_at, fetched.etag, fetched.entries.len() as i64],
+        params![id, manifest.name, manifest.description, manifest.website, manifest.index_url, now, fetched.generated_at, fetched.etag, fetched.entries.len() as i64],
     )?;
-    Ok(())
+    move_address(conn, id, url)
 }
 
 fn sync_inner(core: &Core, id: &str) -> AppResult<()> {
@@ -742,11 +875,12 @@ fn sync_inner(core: &Core, id: &str) -> AppResult<()> {
         [id],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?)),
     )?;
-    let (_, manifest, announced) = fetch_manifest(&core.net, &url)?;
-    if manifest.id != id {
+    let (current_url, mut manifest, announced) = fetch_manifest(&core.net, &url)?;
+    let pinned_key = Key::parse(&pinned).ok_or_else(|| invalid("A chave registrada não é válida."))?;
+    // No Mihon o identificador é do Prancha, tirado do endereço: quem identifica o repositório é a chave fixada.
+    if !matches!(pinned_key, Key::Mihon(_)) && manifest.id != id {
         return Err(invalid("O manifesto agora declara outro repositório."));
     }
-    let pinned_key = Key::parse(&pinned).ok_or_else(|| invalid("A chave registrada não é válida."))?;
     if announced != pinned_key {
         let message = "A chave deste repositório mudou. A sincronização foi interrompida até você revisar a chave nova.";
         core.db().execute(
@@ -758,16 +892,17 @@ fn sync_inner(core: &Core, id: &str) -> AppResult<()> {
     // Um ETag só vale para o índice de onde veio.
     let etag = etag.filter(|_| index_url == manifest.index_url);
     let now = now_ms();
-    let Some(fetched) = fetch_index(&core.net, &pinned_key, id, &manifest.index_url, etag.as_deref())? else {
-        core.db().execute("UPDATE source_repositories SET status = 'ok', last_error = NULL, pending_public_key = NULL, last_sync_at = ?2, last_success_at = ?2 WHERE id = ?1", params![id, now])?;
-        return Ok(());
+    let Some(fetched) = read_catalog(&core.net, &pinned_key, &current_url, &mut manifest, etag.as_deref())? else {
+        let conn = core.db();
+        conn.execute("UPDATE source_repositories SET status = 'ok', last_error = NULL, pending_public_key = NULL, last_sync_at = ?2, last_success_at = ?2 WHERE id = ?1", params![id, now])?;
+        return move_address(&conn, id, &current_url);
     };
     if last_generated.is_some_and(|last| fetched.generated_at < last) {
         return Err(AppError::user("repo_stale", "O índice recebido é mais antigo que o último aceito e foi recusado."));
     }
     let mut conn = core.db();
     let tx = conn.transaction()?;
-    store_catalog(&tx, &manifest, &fetched, now)?;
+    store_catalog(&tx, id, &current_url, &manifest, &fetched, now)?;
     tx.commit()?;
     Ok(())
 }
@@ -930,6 +1065,10 @@ mod tests {
         }
     }
 
+    fn entry_of(value: Value) -> Option<ExtensionEntry> {
+        mihon_store::extension_from_json(&value).and_then(mihon_entry)
+    }
+
     // Cópia de uma entrada real do índice do Keiyoushi.
     fn keiyoushi_entry() -> Value {
         serde_json::from_str(
@@ -940,7 +1079,7 @@ mod tests {
 
     #[test]
     fn a_real_keiyoushi_entry_becomes_a_catalog_entry() {
-        let entry = mihon_entry(keiyoushi_entry()).unwrap();
+        let entry = entry_of(keiyoushi_entry()).unwrap();
         assert_eq!(entry.id, "eu.kanade.tachiyomi.extension.all.webtoons");
         assert_eq!(entry.version, "1.6.3");
         assert_eq!(entry.runtime, suwayomi::RUNTIME);
@@ -951,17 +1090,17 @@ mod tests {
 
     #[test]
     fn only_entries_marked_safe_count_as_safe() {
-        assert_eq!(mihon_entry(keiyoushi_entry()).unwrap().content_rating, "general");
+        assert_eq!(entry_of(keiyoushi_entry()).unwrap().content_rating, "general");
         for warning in ["CONTENT_WARNING_MIXED", "CONTENT_WARNING_NSFW", "CONTENT_WARNING_NOVO", ""] {
             let mut entry = keiyoushi_entry();
             entry["contentWarning"] = warning.into();
-            let entry = mihon_entry(entry).unwrap();
+            let entry = entry_of(entry).unwrap();
             assert_eq!(entry.content_rating, "adult", "{warning}");
             assert!(entry.sources.iter().all(|source| source.content_rating == "adult"), "{warning}");
         }
         let mut entry = keiyoushi_entry();
         entry.as_object_mut().unwrap().remove("contentWarning");
-        assert!(mihon_entry(entry).is_none_or(|entry| entry.content_rating == "adult"));
+        assert!(entry_of(entry).is_none_or(|entry| entry.content_rating == "adult"));
     }
 
     #[test]
@@ -969,7 +1108,7 @@ mod tests {
         let changed = |field: &str, value: Value| {
             let mut entry = keiyoushi_entry();
             entry[field] = value;
-            mihon_entry(entry)
+            entry_of(entry)
         };
         assert!(changed("packageName", "a/../b".into()).is_none());
         assert!(changed("versionName", "1.6".into()).is_none());
