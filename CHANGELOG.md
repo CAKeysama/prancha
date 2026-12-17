@@ -3,6 +3,16 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.14.2] - 2026-12-17
+
+Correção para extensões do Mihon que usam funções do Android que o componente das extensões não tem no computador, como a ToonLivre.
+
+### Correções
+
+- **ToonLivre e o erro "Stub!"**: a extensão ToonLivre (Keiyoushi) falhava em populares, recentes e busca com "A fonte respondeu com erro: Stub!". Ela usa uma função do Android para escolher o idioma dos pedidos, e o componente das extensões só tinha uma casca vazia dessa função. O Prancha agora traz essa função, e a extensão volta a falar com o site.
+- **Erro de rede confundido com verificação anti-robô**: falhas de conexão com o site de uma fonte apareciam como "Este site pede uma verificação anti-robô". Agora a mensagem só aparece quando o site de fato pediu a verificação; nos outros casos, o erro real é mostrado.
+- **Mensagem para funções do Android que faltam**: quando uma extensão usar outra função do Android que o componente não tem, a mensagem diz isso e qual função foi, em vez de só "Stub!".
+
 ## [0.14.1] - 2026-12-17
 
 Correção para o repositório Keiyoushi, que mudou de formato em 16/12/2026: o catálogo volta a atualizar e as extensões voltam a instalar.
