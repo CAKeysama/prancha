@@ -1,4 +1,4 @@
-// Gera src-tauri/suwayomi-compat/prancha-compat.jar, as classes do Android que o Prancha acrescenta ao Suwayomi.
+// Gera crates/prancha-core/suwayomi-compat/prancha-compat.jar, as classes do Android que o Prancha acrescenta ao Suwayomi.
 // Uso: node scripts/build-suwayomi-compat.mjs   (precisa de um JDK 17 ou mais novo: javac e jar)
 //
 // O Suwayomi traz várias classes do Android só como "casca" (todo método lança RuntimeException("Stub!")). O que estiver
@@ -11,7 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DIR = join(ROOT, 'src-tauri', 'suwayomi-compat');
+const DIR = join(ROOT, 'crates', 'prancha-core', 'suwayomi-compat');
 const OUT = join(DIR, 'prancha-compat.jar');
 // Data fixa: o mesmo código gera o mesmo jar.
 const DATE = '2026-01-01T00:00:00Z';
