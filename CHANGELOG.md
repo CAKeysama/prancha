@@ -48,6 +48,20 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 - Uma pasta apagada em outro aparelho que tem HQs deste aparelho continua aqui; só as obras das fontes saem dela. Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList: só o aparelho onde o capítulo foi lido avisa o MAL.
 - A migração do banco da sincronização passa a ser a de número 16, depois das que a 0.14 trouxe. Quem instalou um APK de teste anterior com a conta precisa desinstalar antes de instalar este.
 
+## [0.14.3] - 2026-12-17
+
+Novo caminho das versões: o código é montado na `main`, sai primeiro como prévia (acesso antecipado) e depois como versão oficial. Nada muda no aplicativo.
+
+### Melhorias
+
+- **Prévias e versão oficial**: as versões passam por dois canais. A prévia (acesso antecipado, `0.15.0-ea.1`) sai antes para teste e não chega como atualização automática; a versão oficial sai depois e chega aos aplicativos instalados como sempre. Quem instala uma prévia recebe a versão oficial normalmente quando ela sair.
+- **Notas de versão completas**: quando uma versão oficial reúne mudanças de várias versões montadas no meio do caminho, as notas da release e a página de downloads trazem todas elas.
+
+### Observações
+
+- As verificações e a publicação ficaram mais rápidas: os testes do Windows rodam num Dev Drive, em paralelo e sem instalar o que não usam, e a publicação não repete as verificações de um código que já passou por elas.
+- O instalador passa a ser compilado com LTO thin, o que encurta bastante a publicação. O executável pode ficar um pouco maior, sem diferença perceptível de velocidade.
+
 ## [0.14.2] - 2026-12-17
 
 Correção para extensões do Mihon que usam funções do Android que o componente das extensões não tem no computador, como a ToonLivre.

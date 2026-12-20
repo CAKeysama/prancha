@@ -1,11 +1,11 @@
 // Gera o latest.json que o aplicativo lê para saber da versão nova. Vai junto dos instaladores em cada release.
-// Uso: node scripts/updater-manifest.mjs <versão> <pasta com os instaladores e os .sig>
+// Uso: node scripts/updater-manifest.mjs <versão> <pasta com os instaladores e os .sig> [--desde <última versão oficial>]
 //      node scripts/updater-manifest.mjs <versão> <pasta> --android  (acrescenta o APK ao latest.json que já está na pasta)
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, readChangelog, releaseNotes } from "./changelog.mjs";
+import { ROOT, parseArgs, readChangelog, releaseEntry, releaseNotes } from "./changelog.mjs";
 
 /** O endereço dos pacotes sai do mesmo endpoint que o aplicativo usa, para os dois nunca divergirem. */
 export function packageBaseUrl(endpoint, version) {
@@ -57,9 +57,8 @@ export function addAndroid(manifest, { read, baseUrl, apk }) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [version, dir, mode] = process.argv.slice(2);
-  const entry = readChangelog().find((e) => e.version === version);
-  if (!entry) throw new Error(`A versão ${version} não está no CHANGELOG.md.`);
+  const { positional, since } = parseArgs(process.argv.slice(2));
+  const [version, dir, mode] = positional;
   const config = JSON.parse(readFileSync(join(ROOT, "apps", "desktop", "src-tauri", "tauri.conf.json"), "utf8"));
   const baseUrl = packageBaseUrl(config.plugins.updater.endpoints[0], version);
   if (mode === "--android") {
@@ -69,6 +68,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     writeFileSync(join(dir, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     process.exit(0);
   }
+  const entry = releaseEntry(readChangelog(), version, since);
   const manifest = buildManifest({
     version,
     notes: releaseNotes(entry),

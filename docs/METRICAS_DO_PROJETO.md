@@ -87,7 +87,7 @@ O token nunca vai para o navegador nem para o app. Ele só aparece no cabeçalho
 
 ## Publicação
 
-A pasta `site/` continua sendo publicada pelo job "Site oficial na Vercel" do `pages.yml`, com `vercel deploy --prod`. A Vercel reconhece `site/api/*.mjs` como função Node.js sem nenhuma configuração extra. Como todo merge na `main` publica uma versão e o site, a página só entra no ar com o merge.
+A pasta `site/` continua sendo publicada pelo job "Site oficial na Vercel" do `pages.yml`, com `vercel deploy --prod`. A Vercel reconhece `site/api/*.mjs` como função Node.js sem nenhuma configuração extra. Mudanças na pasta `site/` entram no ar com o merge na `main`.
 
 ## Testes
 

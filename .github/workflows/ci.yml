@@ -1,5 +1,7 @@
 name: Verificações
 
+# Roda nos PRs e no push da main, onde o código é montado. O early-access e o live só recebem commits que já passaram aqui
+# (ver promover.yml), então não rodam de novo: o release.yml reaproveita o resultado do mesmo commit.
 on:
   push:
     branches: [main]
@@ -15,7 +17,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Tipos, lint e testes de interface não dependem do Rust nem do Windows: rodam no Linux, em paralelo com o backend.
+  # Tipos, lint, testes de interface e o build de produção do frontend não dependem do Rust nem do Windows: rodam no Linux,
+  # em paralelo com o backend.
   frontend:
     name: Tipos, lint e testes de interface
     runs-on: ubuntu-latest
@@ -26,10 +29,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
 
-      - run: npm ci
-      - run: npm run typecheck
+      # O node_modules inteiro, pela versão exata do package-lock.json: com ele, o npm ci (uns 40 s) não roda.
+      - id: node-modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+
+      # O build confere os tipos (tsc -b) e gera o frontend de produção, que o backend no Windows não precisa mais gerar.
+      - run: npm run build
       - run: npm run lint
       - run: npm test
       # Migração da telemetria contra um Postgres de verdade (o Ubuntu do GitHub já traz o Postgres). Ver docs/TELEMETRY.md.
@@ -44,39 +56,113 @@ jobs:
       # Sem informação de depuração, a pasta target e o cache ficam bem menores e o link no Windows é mais rápido.
       # As mensagens de falha dos testes continuam com arquivo e linha.
       CARGO_PROFILE_DEV_DEBUG: 0
+      # O lld que vem com o Rust liga os executáveis de teste bem mais rápido que o link.exe. Só nos testes: o instalador
+      # continua ligado pelo linker padrão.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
       - uses: actions/checkout@v7
 
+      # Um Dev Drive (ReFS, sem a varredura do antivírus em cada arquivo) para o código, o target e o registro do cargo:
+      # compilar no Windows é sobretudo ler e escrever milhares de arquivos pequenos.
+      - uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 16GB
+          drive-path: C:/dev_drive.vhdx
+          workspace-copy: true
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
+
+      # Sem cache do npm: aqui o Node só roda scripts do próprio repositório, sem pacotes.
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
 
       - name: Prepara o Rust
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
 
-      # Guarda só as dependências compiladas (não o código do Prancha) e só na main: os PRs leem o cache da main sem gastar minutos salvando.
+      # Guarda só as dependências compiladas (não o código do Prancha) e só na main: os PRs leem o cache da main sem gastar
+      # minutos salvando.
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            . -> target
-            extensions -> ../target/extensions-wasm
+          workspaces: ${{ env.DEV_DRIVE_WORKSPACE }} -> target
           # Muda junto com o opt-level das dependências abaixo, para não reaproveitar dependências compiladas de outro jeito.
           key: deps-opt2
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - run: npm ci
+      # As extensões de exemplo (wasm) e a ferramenta de publicação quase nunca mudam: o target delas vai inteiro para o
+      # cache, com o código delas, e os testes não as recompilam (eram uns 50 s por execução).
+      - id: rustc
+        shell: bash
+        run: echo "version=$(rustc -V | tr -dc 'A-Za-z0-9.-')" >> "$GITHUB_OUTPUT"
 
-      # O Tauri embute o frontend ao compilar: o backend precisa dele pronto. É também o build de produção do frontend.
-      - run: npm run build
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/target/extensions-wasm
+          key: extensions-wasm-${{ steps.rustc.outputs.version }}-${{ hashFiles('extensions/**', 'scripts/build-demo-repo.mjs') }}
+          restore-keys: extensions-wasm-${{ steps.rustc.outputs.version }}-
+
+      # O Tauri embute o frontend ao compilar e só precisa que a pasta exista: o frontend de produção é gerado e conferido
+      # no job do Linux. Assim este job não instala o node_modules (mais de um minuto no Windows).
+      - name: Frontend de mentira para o Tauri embutir
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        shell: bash
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html><title>Prancha</title>' > apps/desktop/dist/index.html
+
+      # O índice do crates.io já está no cache: sem consultar a rede de novo, a busca leva segundos em vez de meio minuto.
+      # Sem cache, ou com dependência nova, baixa o que faltar.
+      - name: Baixa as dependências
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        shell: bash
+        run: |
+          for manifest in Cargo.toml extensions/Cargo.toml; do
+            cargo fetch --locked --offline --manifest-path "$manifest" 2> /dev/null || cargo fetch --locked --manifest-path "$manifest"
+          done
 
       # Os testes de detecção (--test guided) e o E2E usam páginas reais, que não vão para o git: rodam localmente, antes de cada versão.
       # --workspace testa o núcleo (crates/prancha-core) e os comandos (crates/prancha-app) e compila o aplicativo de desktop.
       # As dependências saem otimizadas (o código do Prancha não): em modo debug, o Cranelift do wasmtime compila cada extensão
       # dos testes muito devagar. Só muda a velocidade, não o que é testado; elas ficam no cache e só recompilam quando mudam.
+      # Compila uma vez e roda os quatro conjuntos ao mesmo tempo: o das extensões é o mais longo, e os outros cabem dentro dele.
       - name: Testes do backend
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: bash
-        run: cargo test --workspace --lib --test backend --test content --test extensions --config 'profile.dev.package."*".opt-level=2'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          opt=(--workspace --config 'profile.dev.package."*".opt-level=2')
+          cargo test "${opt[@]}" --lib --test backend --test content --test extensions --no-run
+          mkdir -p test-logs
+          pids=()
+          for suite in --lib "--test backend" "--test content" "--test extensions"; do
+            name="${suite#--test }"; name="${name#--}"
+            # shellcheck disable=SC2086
+            cargo test "${opt[@]}" $suite > "test-logs/$name.log" 2>&1 &
+            pids+=("$!:$name")
+          done
+          failed=0
+          for entry in "${pids[@]}"; do
+            pid="${entry%%:*}"; name="${entry#*:}"
+            if wait "$pid"; then status=ok; else status=falhou; failed=1; fi
+            echo "::group::Testes: $name ($status)"
+            cat "test-logs/$name.log"
+            echo "::endgroup::"
+            [ "$status" = ok ] || echo "::error::Os testes $name falharam. Abra o grupo acima para ver qual."
+          done
+          exit "$failed"
+
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/target/extensions-wasm
+          key: extensions-wasm-${{ steps.rustc.outputs.version }}-${{ hashFiles('extensions/**', 'scripts/build-demo-repo.mjs') }}
+
+      # Já está no cache acima: sem isto, o rust-cache guardaria a mesma pasta de novo dentro do target.
+      - name: Tira as extensões do cache do rust-cache
+        if: github.ref == 'refs/heads/main'
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        shell: bash
+        run: rm -rf target/extensions-wasm
 
   # O app Android (apps/android) usa o mesmo núcleo e os mesmos comandos. Gera o APK de depuração com o SDK e o NDK
   # que já vêm no Ubuntu do GitHub, inclusive o código em C e C++ (UnRAR, SQLite, ring) e o plugin Kotlin de arquivos.
@@ -209,7 +295,7 @@ jobs:
             *) echo "::error::O MyAnimeList não respondeu como esperado (erro $status)."; exit 1 ;;
           esac
 
-  # Um nome só para a proteção da main: passa apenas quando todas as verificações passam.
+  # Um nome só para a proteção dos branches: passa apenas quando todas as verificações passam.
   checks:
     name: Tipos, lint, testes e backend
     needs: [frontend, backend, android]

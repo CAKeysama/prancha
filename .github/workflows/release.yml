@@ -1,112 +1,208 @@
 name: Publicar versão
 
-# Publica sozinho quando a versão do package.json muda na main, com a entrada no CHANGELOG.md: é o merge da versão nova.
-# Uma tag vX.Y.Z enviada à mão também publica. Rodar à mão é um ensaio: compila e guarda os instaladores, sem publicar nada.
+# Cada canal é um branch. O push no `early-access` publica uma prévia vX.Y.Z-ea.N: pré-lançamento, que não chega como
+# atualização automática. O push no `live` publica a versão oficial vX.Y.Z, que chega aos aplicativos instalados. A `main` não
+# publica nada: é onde o código é montado. O promover.yml leva a main ao early-access e o early-access ao live. Ver docs/RELEASING.md.
+# Rodar à mão sem marcar "publicar" é um ensaio em qualquer branch: compila e guarda os instaladores, sem publicar nada.
 on:
   push:
-    branches: [main]
-    tags: ["v*.*.*"]
-    # Vale só para a main: o GitHub não avalia `paths` em tags.
-    paths: [package.json]
+    branches: [early-access, live]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar de verdade (só no early-access e no live). Sem marcar, é um ensaio.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# Uma fila por commit. O GitHub guarda uma só execução esperando em cada fila, e uma nova tira a anterior: com uma fila única,
-# a tag de uma versão recém-publicada cancelou a 0.7.1, que esperava a vez. Por commit, merges seguidos publicam cada um a sua
-# versão, ao mesmo tempo, sem um cancelar o outro. A tag que a publicação cria aponta para o mesmo commit: essa segunda execução
-# espera a primeira terminar e só vê que a versão já foi publicada.
+# Uma fila por commit: promoções seguidas publicam cada uma a sua versão, ao mesmo tempo, sem uma cancelar a outra.
 concurrency:
   group: release-${{ github.sha }}
   cancel-in-progress: false
+
+env:
+  CHECK_NAME: Tipos, lint, testes e backend
 
 jobs:
   version:
     name: Conferir a versão
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
     outputs:
+      version: ${{ steps.decide.outputs.version }}
       tag: ${{ steps.decide.outputs.tag }}
+      channel: ${{ steps.decide.outputs.channel }}
+      since: ${{ steps.decide.outputs.since }}
       publish: ${{ steps.decide.outputs.publish }}
+      build: ${{ steps.decide.outputs.build }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       - uses: actions/checkout@v7
 
       - id: decide
-        name: Decide se há versão nova para publicar
+        name: Decide o canal e o número da versão
         env:
-          GH_TOKEN: ${{ github.token }}
+          PUBLICAR: ${{ github.event_name == 'push' || inputs.publicar }}
         run: |
-          tag="v$(node -p "require('./package.json').version")"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          base="$(node -p "require('./package.json').version")"
+          tags="$(git ls-remote --tags origin 'refs/tags/v*' | sed -E 's#.*refs/tags/##')"
+          # O commit de uma tag (a linha ^{} é o commit de uma tag anotada; sem ela, a própria tag).
+          commit_of() { printf '%s\n' "$(git ls-remote origin "refs/tags/$1^{}" "refs/tags/$1" | head -n 1 | cut -f1)"; }
+          # Para as notas: a maior versão oficial publicada antes desta.
+          since="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | { cat; echo "$base"; } | sort -uV | grep -B1 -x "$base" | head -n 1)"
+          [ "$since" = "$base" ] && since=""
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+          channel=ensaio
+          version="$base"
           publish=false
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          build=true
+          if [ "$PUBLICAR" != true ]; then
             echo "::notice::Ensaio: os instaladores ficam como artefato da execução e nada é publicado."
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
-              echo "::error::A tag $GITHUB_REF_NAME não corresponde à versão do projeto ($tag)."
-              exit 1
-            fi
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-              echo "::notice::A $tag já está publicada."
+          elif [ "$GITHUB_REF_NAME" = live ]; then
+            channel=live
+            if printf '%s\n' "$tags" | grep -qx "v$base"; then
+              if [ "$(commit_of "v$base")" = "$GITHUB_SHA" ]; then
+                echo "::notice::A v$base já está publicada a partir deste commit."
+                build=false
+              else
+                echo "::error::A v$base já saiu de outro commit. Suba a versão na main com \`npm run version:bump\` e promova de novo."
+                exit 1
+              fi
             else
               publish=true
             fi
-          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
-            # Este workflow só roda na main quando o package.json muda: com a tag já existente, dois PRs subiram para a mesma versão.
-            echo "::error::A $tag já existe, então esta mudança não sai como versão nova. Abra um PR com \`npm run version:bump\` para publicar o que entrou."
-            exit 1
+          elif [ "$GITHUB_REF_NAME" = early-access ]; then
+            channel=early-access
+            if printf '%s\n' "$tags" | grep -qx "v$base"; then
+              echo "::error::A v$base já saiu como versão oficial, então não cabe prévia dela. Suba a versão na main com \`npm run version:bump\` e promova de novo."
+              exit 1
+            fi
+            # Cada promoção da mesma versão ganha o número seguinte: 0.15.0-ea.1, 0.15.0-ea.2...
+            previews="$(printf '%s\n' "$tags" | grep -E "^v${base//./\\.}-ea\.[0-9]+$" || true)"
+            for tag in $previews; do
+              if [ "$(commit_of "$tag")" = "$GITHUB_SHA" ]; then
+                echo "::notice::Este commit já saiu como $tag."
+                build=false
+              fi
+            done
+            last="$(printf '%s\n' "$previews" | sed -nE 's/.*-ea\.([0-9]+)$/\1/p' | sort -n | tail -n 1)"
+            version="$base-ea.$(( ${last:-0} + 1 ))"
+            [ "$build" = true ] && publish=true
           else
-            publish=true
+            echo "::error::Só o early-access e o live publicam. Em $GITHUB_REF_NAME, rode sem marcar \"publicar\" para um ensaio."
+            exit 1
           fi
-          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Canal: $channel. Versão: $version. Notas desde: ${since:-(nenhuma)}."
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "channel=$channel"
+            echo "publish=$publish"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
 
+      # As promoções levam ao early-access e ao live um commit que já passou nas verificações da main: não precisa repetir.
+      - id: tested
+        name: Confere se este commit já passou nas verificações
+        if: steps.decide.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" \
+            --jq "[.check_runs[] | select(.name == \"$CHECK_NAME\" and .conclusion == \"success\")] | length")"
+          if [ "$passed" -gt 0 ]; then
+            echo "::notice::Este commit já passou nas verificações: elas não rodam de novo."
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Só quando o commit chegou sem passar pela main (uma correção feita direto no branch, ou um ensaio de um commit novo).
   checks:
     needs: version
-    if: needs.version.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.version.outputs.build == 'true' && needs.version.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
 
-  # Compila em paralelo com as verificações, que levam minutos: nada é publicado sem as duas passarem (ver `publish`).
+  # Compila em paralelo com as verificações, quando elas rodam: nada é publicado sem as duas passarem (ver `publish`).
   build:
     name: Gerar os instaladores
     needs: version
-    if: needs.version.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.version.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SINCE: ${{ needs.version.outputs.since }}
     steps:
       - uses: actions/checkout@v7
+
+      # O mesmo Dev Drive das verificações: o build do instalador também lê e escreve milhares de arquivos.
+      - uses: samypr100/setup-dev-drive@v4
+        with:
+          drive-size: 16GB
+          drive-path: C:/dev_drive.vhdx
+          workspace-copy: true
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
 
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
 
       - name: Prepara o Rust
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: rustup toolchain install stable --profile minimal
 
       # Guarda só as dependências compiladas em release, separadas das dos testes. O código do Prancha sempre é compilado do zero.
+      # Cada canal guarda o seu: o GitHub não deixa um branch ler o cache de outro, só o da main.
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: . -> target
+          workspaces: ${{ env.DEV_DRIVE_WORKSPACE }} -> target
           shared-key: release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/early-access' || github.ref == 'refs/heads/live' }}
 
-      - run: npm ci
+      - id: node-modules
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/node_modules
+          key: node-modules-${{ runner.os }}-devdrive-node22-${{ hashFiles('package-lock.json') }}
+
+      - if: steps.node-modules.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: npm ci
 
       # Sem o Client ID do MyAnimeList, a versão sairia com a integração escondida: confere antes de compilar.
       - name: Confere o Client ID do MyAnimeList
-        if: github.event_name != 'workflow_dispatch'
-        shell: bash
+        if: needs.version.outputs.publish == 'true'
         env:
           MAL_CLIENT_ID: ${{ vars.MAL_CLIENT_ID }}
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
           if ! printf '%s' "$MAL_CLIENT_ID" | grep -Eq '^[A-Za-z0-9]{16,64}$'; then
             echo "::error::A variável do repositório MAL_CLIENT_ID está vazia ou não tem o formato de um Client ID. Ver docs/MYANIMELIST.md."
             exit 1
           fi
 
+      # Uma prévia leva o número dela (0.15.0-ea.2) no aplicativo e no instalador, sem commit: na main a versão continua 0.15.0.
+      - name: Põe o número da prévia
+        if: contains(needs.version.outputs.version, '-')
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: node scripts/version.mjs preview "$VERSION"
+
       # Sem a chave, a compilação falha aqui: nenhuma versão sai sem assinatura. Ver docs/RELEASING.md.
       - run: npm run tauri build
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -116,9 +212,10 @@ jobs:
       # O Client ID entra no executável na compilação: confere que ele está lá.
       - name: Confere o Client ID do MyAnimeList no executável
         if: vars.MAL_CLIENT_ID != ''
-        shell: bash
         env:
           MAL_CLIENT_ID: ${{ vars.MAL_CLIENT_ID }}
+        shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
           if ! grep -qaF -- "$MAL_CLIENT_ID" target/release/prancha.exe; then
             echo "::error::O executável foi compilado sem o Client ID do MyAnimeList."
@@ -128,13 +225,13 @@ jobs:
 
       - name: Reúne os instaladores, as assinaturas e os SHA-256
         shell: bash
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         run: |
-          version="$(node -p "require('./package.json').version")"
           mkdir installers
-          for file in "target/release/bundle/nsis/Prancha_${version}_x64-setup.exe" "target/release/bundle/msi/Prancha_${version}_x64_pt-BR.msi"; do
+          for file in "target/release/bundle/nsis/Prancha_${VERSION}_x64-setup.exe" "target/release/bundle/msi/Prancha_${VERSION}_x64_pt-BR.msi"; do
             cp "$file" "$file.sig" installers/
           done
-          node scripts/updater-manifest.mjs "$version" installers
+          node scripts/updater-manifest.mjs "$VERSION" installers ${SINCE:+--desde "$SINCE"}
           cd installers
           for file in *.exe *.msi; do
             # Um instalador de verdade tem vários MB: menos que isso é build quebrado.
@@ -149,7 +246,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: instaladores
-          path: installers
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/installers
           if-no-files-found: error
 
   # O APK do Android, assinado com a chave do app. A chave fica nos segredos ANDROID_KEYSTORE_*, nunca no repositório, e
@@ -158,9 +255,11 @@ jobs:
   android:
     name: Gerar o APK do Android
     needs: version
-    if: needs.version.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     outputs:
       apk: ${{ steps.key.outputs.ready }}
     steps:
@@ -194,7 +293,7 @@ jobs:
         with:
           workspaces: . -> target
           shared-key: android-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/early-access' || github.ref == 'refs/heads/live' }}
 
       - run: npm ci
         if: steps.key.outputs.ready == 'true'
@@ -224,7 +323,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          version="$(node -p "require('./package.json').version")"
+          version="$VERSION"
           built=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
           if [ -z "$built" ]; then
             echo "::error::O build não gerou o APK de release."
@@ -251,9 +350,11 @@ jobs:
 
   publish:
     name: Publicar a release
-    # Espera as verificações, os instaladores e o APK: se qualquer um falhar, nada sai.
+    # Espera os instaladores, o APK e, quando rodam, as verificações: se qualquer um falhar, nada sai.
     needs: [version, checks, build, android]
-    if: needs.version.outputs.publish == 'true'
+    if: >-
+      always() && needs.version.outputs.publish == 'true' && needs.build.result == 'success' && needs.android.result == 'success' &&
+      (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.version.outputs.tested == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -289,7 +390,9 @@ jobs:
 
       - name: Cria a tag e a release com as notas do changelog
         env:
+          VERSION: ${{ needs.version.outputs.version }}
           TAG: ${{ needs.version.outputs.tag }}
+          SINCE: ${{ needs.version.outputs.since }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           FALLBACK_TOKEN: ${{ github.token }}
         run: |
@@ -299,16 +402,14 @@ jobs:
             echo "::warning::Sem um RELEASE_TOKEN válido, a release sai como github-actions[bot]. Ver docs/RELEASING.md."
             export GH_TOKEN="$FALLBACK_TOKEN"
           fi
-          version="${TAG#v}"
-          node scripts/changelog.mjs "$version" installers/SHA256SUMS.txt > notes.md
-          # Uma versão com sufixo (1.3.0-beta.1) nunca vira a mais recente, e por isso não chega aos aplicativos instalados.
+          node scripts/changelog.mjs "$VERSION" installers/SHA256SUMS.txt ${SINCE:+--desde "$SINCE"} > notes.md
+          # Uma prévia (0.15.0-ea.1) sai como pré-lançamento e nunca vira a mais recente, por isso não chega aos aplicativos instalados.
           preview=""
-          case "$version" in *-*) preview="--prerelease" ;; esac
-          # Sem a tag, o gh cria uma neste commit; com a tag enviada à mão, usa a que existe. Quem vira a mais recente é decidido
-          # depois, pela maior versão: publicações em paralelo podem terminar fora de ordem.
+          case "$VERSION" in *-*) preview="--prerelease" ;; esac
+          # Quem vira a mais recente é decidido depois, pela maior versão: publicações em paralelo podem terminar fora de ordem.
           gh release create "$TAG" installers/* --target "$GITHUB_SHA" --title "Prancha $TAG" --notes-file notes.md --latest=false $preview
           # Os aplicativos instalados procuram atualização na release marcada como a mais recente. Ela é sempre a maior versão
-          # publicada, mesmo quando uma versão menor termina de publicar depois de uma maior.
+          # oficial publicada, mesmo quando uma versão menor termina de publicar depois de uma maior.
           newest="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' \
             | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
           if [ -n "$newest" ]; then
@@ -317,7 +418,9 @@ jobs:
           fi
 
       # Releases criadas por um workflow não disparam outros workflows: o site e a página são atualizados de forma explícita.
+      # Só a versão oficial muda o que aparece neles.
       - name: Atualiza o site e a página de downloads
+        if: needs.version.outputs.channel == 'live'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref main

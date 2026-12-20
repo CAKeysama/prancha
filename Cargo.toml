@@ -14,8 +14,9 @@ license = "MIT"
 rust-version = "1.95"
 
 [profile.release]
-codegen-units = 1
-lto = true
+# LTO thin, com as 16 unidades de compilação padrão: o build do instalador usa todos os núcleos e leva bem menos tempo que o
+# LTO completo com uma unidade só, com diferença de velocidade imperceptível no aplicativo.
+lto = "thin"
 opt-level = 3
 strip = true
 panic = "unwind"
