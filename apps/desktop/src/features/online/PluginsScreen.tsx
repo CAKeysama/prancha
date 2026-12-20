@@ -2,22 +2,12 @@ import { useState } from "react";
 import { Compass } from "lucide-react";
 import { useNav } from "../../app/navigation";
 import { useSettings } from "../../app/settings-context";
-import { IS_ANDROID } from "../../app/platform";
-import { cn } from "../../components/cn";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
-import { Select, Switch } from "../../components/Form";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
-import type { SourcesDns } from "@prancha/shared/domain/settings";
 import { api, errorMessage } from "@prancha/shared/services/api";
-
-const DNS_LABELS: Record<SourcesDns, string> = {
-  system: "DNS do sistema",
-  adguard: "AdGuard (dns.adguard-dns.com)",
-  cloudflare: "Cloudflare (1.1.1.1)",
-  google: "Google (8.8.8.8)",
-};
+import { SiteAccessSettings } from "./SiteAccess";
 
 /** O que não é o leitor e a biblioteca fica aqui, para quem quiser. */
 export function PluginsScreen() {
@@ -60,30 +50,7 @@ export function PluginsScreen() {
             <h2 id="plugins-rede" className="mb-2 font-semibold">
               Acesso aos sites
             </h2>
-            <div className="rounded-lg border border-border bg-surface p-4">
-              {/* No Android a verificação abre numa tela do app, com o navegador do sistema, e quem passa é a pessoa. */}
-              {!IS_ANDROID && (
-                <Switch
-                  label="Passar sozinho pela verificação anti-robô"
-                  description="Quando o site de uma fonte pede a verificação (Cloudflare), o Prancha abre o site numa janela fora da tela e espera ele liberar, sem você precisar fazer nada. Se o site pedir um clique, aparece “Verificar no site”, como antes."
-                  checked={settings["sources.autoVerify"]}
-                  onChange={(value) => void update("sources.autoVerify", value)}
-                />
-              )}
-              <Select
-                label="DNS dos sites das fontes"
-                hint="Se a sua internet bloqueia ou desvia o endereço de um site de leitura, escolha um provedor público: os nomes passam a ser resolvidos por HTTPS, e a sua operadora não vê quais sites você abre. Se o provedor não responder, o Prancha usa o DNS do sistema."
-                className={cn(!IS_ANDROID && "mt-4 border-t border-border pt-4")}
-                value={settings["sources.dns"]}
-                onChange={(e) => void update("sources.dns", e.target.value as SourcesDns)}
-              >
-                {(Object.keys(DNS_LABELS) as SourcesDns[]).map((dns) => (
-                  <option key={dns} value={dns}>
-                    {DNS_LABELS[dns]}
-                  </option>
-                ))}
-              </Select>
-            </div>
+            <SiteAccessSettings />
           </section>
         )}
       </div>

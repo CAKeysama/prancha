@@ -16,17 +16,22 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import eu.kanade.tachiyomi.network.CloudflareChallenges
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.util.system.setDefaultSettings
+import eu.kanade.tachiyomi.util.system.setUserAgent
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * A tela do site para a pessoa passar pela verificação anti-robô, como a janela do Windows. Quem responde é a pessoa,
- * à mão: o Prancha não resolve por ninguém. O navegador é o do sistema, com o mesmo identificador e os mesmos cookies
- * que as extensões do Mihon usam, então a liberação vale para elas. A tela fecha sozinha quando o site libera.
+ * A tela do site para a pessoa passar pela verificação anti-robô, como a janela do Windows. Abre quando a passagem
+ * automática não deu (o site pediu um clique, ou ela está desligada). Quem responde é a pessoa, à mão. O navegador é o
+ * do sistema, com o mesmo identificador, as mesmas dicas de cliente e os mesmos cookies que as extensões do Mihon
+ * usam, então a liberação vale para elas. A tela fecha sozinha quando o site libera.
  *
- * O endereço aberto é o do pedido que o Cloudflare barrou, com o identificador do navegador daquele pedido: a página
- * inicial muitas vezes abre sem verificação nenhuma, e aí o site nunca entrega a liberação.
+ * O endereço aberto é o do pedido que o Cloudflare barrou, com o navegador e os cabeçalhos daquele pedido: a página
+ * inicial muitas vezes abre sem verificação nenhuma, e aí o site nunca entrega a liberação. Pelo mesmo motivo, a
+ * liberação antiga sai antes, como no Mihon: com ela no lugar, o site não mostra o desafio que daria uma nova.
  */
 class VerifyActivity : Activity() {
   private lateinit var web: WebView
@@ -40,6 +45,7 @@ class VerifyActivity : Activity() {
     val requested = intent.getStringExtra(URL).orEmpty()
     val challenge = CloudflareChallenges.forAddress(requested)
     url = challenge?.url ?: requested
+    url.toHttpUrlOrNull()?.let(CloudflareChallenges::forget)
     before = MihonExtensions.clearance(url)
     val bar = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -57,12 +63,10 @@ class VerifyActivity : Activity() {
       setOnClickListener { finish() }
     })
     web = WebView(this).apply {
-      settings.javaScriptEnabled = true
-      settings.domStorageEnabled = true
-      settings.userAgentString = challenge?.userAgent ?: NetworkHelper.USER_AGENT
+      setDefaultSettings()
+      setUserAgent(challenge?.userAgent ?: NetworkHelper.USER_AGENT)
       webViewClient = WebViewClient()
     }
-    CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       fitsSystemWindows = true
@@ -70,7 +74,7 @@ class VerifyActivity : Activity() {
       addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
     setContentView(root)
-    if (url.startsWith("https://") || url.startsWith("http://")) web.loadUrl(url) else finish()
+    if (url.startsWith("https://") || url.startsWith("http://")) web.loadUrl(url, challenge?.headers.orEmpty()) else finish()
     poll.postDelayed(object : Runnable {
       override fun run() {
         if (isFinishing) return

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bell, BookOpen, Info, Link2, Palette, Settings2, ShieldCheck, Volume2, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, Globe, Info, Link2, Palette, Settings2, ShieldCheck, Volume2, type LucideIcon } from "lucide-react";
 import { BellRing, ChartColumn, ChartNoAxesColumn, ChevronRight, ExternalLink, FolderOpen, HardDrive, ImageMinus, MessageSquarePlus, RefreshCw, RotateCcw, ScanSearch, Scale, Search, SearchX, Sparkles, Trash2, X } from "lucide-react";
 import { Button } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
@@ -42,6 +42,7 @@ import { AccountSettings } from "../account/AccountSettings";
 import { CopyReportButton } from "../diagnostics/Diagnostics";
 import { BackupGroup } from "../backup/Backup";
 import { WatchedFolders } from "./WatchedFolders";
+import { DNS_LABELS, SiteAccessSettings } from "../online/SiteAccess";
 import { FontChoice, SoundControls } from "./PreferenceControls";
 
 /** A opção escolhida na pesquisa, destacada por um instante. */
@@ -846,7 +847,12 @@ function PrivacySection() {
  * do alcance do gerenciador de arquivos). As atualizações aparecem: no celular, elas vêm pelo APK das releases.
  */
 const ANDROID_HIDDEN = new Set(["roda", "atalhos", "pasta", "zonas", "pastas", "diagnostico-pasta"]);
-const shown = (e: SettingEntry) => !IS_ANDROID || !ANDROID_HIDDEN.has(e.id);
+/** Os cookies dos sites só ficam no aparelho no Android: no Windows, cada verificação abre uma janela anônima. */
+const DESKTOP_HIDDEN = new Set(["cookies"]);
+const shown = (e: SettingEntry) => (IS_ANDROID ? !ANDROID_HIDDEN.has(e.id) : !DESKTOP_HIDDEN.has(e.id));
+
+/** Rede só existe com as Fontes de leitura instaladas: sem elas, nada do app abre sites de fontes. */
+const available = (settings: Settings) => (c: { id: SettingsCategory }) => c.id !== "rede" || settings["plugins.online"];
 
 const CATEGORY_ICONS: Partial<Record<SettingsCategory, LucideIcon>> = {
   aparencia: Palette,
@@ -856,6 +862,7 @@ const CATEGORY_ICONS: Partial<Record<SettingsCategory, LucideIcon>> = {
   sons: Volume2,
   armazenamento: HardDrive,
   atualizacoes: RefreshCw,
+  rede: Globe,
   integracoes: Link2,
   privacidade: ShieldCheck,
   geral: Info,
@@ -874,6 +881,7 @@ function categorySummaries(settings: Settings, appInfo: AppInfo | null): Partial
     sons: "Sons da interface e volume",
     armazenamento: "Espaço usado e caches",
     atualizacoes: appInfo ? `Versão ${appInfo.version}` : "Versão instalada e novidades",
+    rede: `${DNS_LABELS[settings["sources.dns"]]} · verificação anti-robô`,
     integracoes: "MyAnimeList",
     privacidade: "Estatísticas de uso",
     geral: "Configuração inicial · sugestões · licenças",
@@ -896,7 +904,8 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
   const [query, setQuery] = useState("");
   const [target, setTarget] = useState<string | null>(focus ?? null);
   const scroller = useRef<HTMLDivElement>(null);
-  const results = useMemo(() => searchSettings(query).filter(shown), [query]);
+  const categories = SETTINGS_CATEGORIES.filter(available(settings));
+  const results = useMemo(() => searchSettings(query).filter((e) => shown(e) && (e.place === "plugins" || available(settings)({ id: e.place }))), [query, settings]);
   const searching = query.trim().length > 0;
   useEffect(() => void api.appInfo().then(setAppInfo).catch(() => undefined), []);
 
@@ -1166,6 +1175,12 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
         </Section>
       )}
 
+      {category === "rede" && (
+        <Section id="rede" title="Rede" description="Como as Fontes de leitura chegam aos sites. As mesmas opções ficam em Plugins.">
+          <SiteAccessSettings anchor={(id, children) => <Anchor id={id}>{children}</Anchor>} />
+        </Section>
+      )}
+
       {category === "privacidade" && <PrivacySection />}
 
       {category === "geral" && (
@@ -1276,7 +1291,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
           ) : (
             <nav aria-label="Categorias das configurações" className="-mx-4 mt-2">
               <ul>
-                {SETTINGS_CATEGORIES.map((c) => {
+                {categories.map((c) => {
                   const Icon = CATEGORY_ICONS[c.id] ?? Settings2;
                   return (
                     <li key={c.id}>
@@ -1314,7 +1329,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
           />
           <nav aria-label="Categorias das configurações" className="mt-3">
             <ul className="flex flex-col gap-0.5 max-md:flex-row max-md:flex-wrap max-md:gap-1">
-              {SETTINGS_CATEGORIES.map((c) => {
+              {categories.map((c) => {
                 const current = !searching && c.id === category;
                 return (
                   <li key={c.id}>

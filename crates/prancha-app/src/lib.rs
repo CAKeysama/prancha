@@ -196,6 +196,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     {
                         let dns = library::get_setting(&core.db(), extensions::doh::SETTING).ok().flatten();
                         extensions::mihon::set_dns(dns.as_ref().and_then(|v| v.as_str()));
+                        // E a passagem automática da verificação, ligada por padrão como no Windows e no Mihon.
+                        let auto = library::get_setting(&core.db(), "sources.autoVerify").ok().flatten();
+                        extensions::mihon::set_auto_verify(auto.and_then(|v| v.as_bool()).unwrap_or(true));
                     }
                     start_telemetry(app, &core);
                     core.mal.spawn();
@@ -360,6 +363,7 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commands::series_open,
             commands::series_set_following,
             commands::source_verify,
+            commands::sources_clear_cookies,
             commands::series_library,
             commands::series_set_favorite,
             commands::series_set_collections,

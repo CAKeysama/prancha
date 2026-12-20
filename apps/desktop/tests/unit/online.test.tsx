@@ -168,11 +168,34 @@ describe("Plugins", () => {
 
   it("o DNS dos sites das fontes começa no do sistema e pode passar a um provedor por HTTPS", async () => {
     await open("Plugins");
-    const dns = await screen.findByRole("combobox", { name: "DNS dos sites das fontes" });
+    const dns = await screen.findByRole("combobox", { name: "DNS sobre HTTPS" });
     expect(dns).toHaveValue("system");
     expect(within(dns).getAllByRole("option").map((o) => o.textContent)).toEqual(["DNS do sistema", "AdGuard (dns.adguard-dns.com)", "Cloudflare (1.1.1.1)", "Google (8.8.8.8)"]);
     await userEvent.selectOptions(dns, "adguard");
     await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sources.dns")?.args.value).toBe("adguard"));
+  });
+
+  it("Configurações › Rede tem o DNS sobre HTTPS e a passagem automática, como no Mihon", async () => {
+    await open("Configurações");
+    const nav = await screen.findByRole("navigation", { name: "Categorias das configurações" });
+    await userEvent.click(within(nav).getByRole("button", { name: "Rede" }));
+    expect(await screen.findByRole("combobox", { name: "DNS sobre HTTPS" })).toHaveValue("system");
+    expect(screen.getByRole("switch", { name: /Passar sozinho pela verificação anti-robô/ })).toHaveAttribute("aria-checked", "true");
+    // Os cookies dos sites só ficam no aparelho no Android.
+    expect(screen.queryByRole("button", { name: "Limpar" })).toBeNull();
+
+    const search = screen.getByRole("searchbox", { name: "Pesquisar nas configurações" });
+    await userEvent.type(search, "dns");
+    const results = screen.getByRole("region", { name: "Resultados da pesquisa" });
+    expect(within(results).getByRole("button", { name: /^DNS sobre HTTPS/ })).toBeTruthy();
+    expect(within(results).queryByRole("button", { name: /^Limpar cookies/ })).toBeNull();
+  });
+
+  it("sem as Fontes de leitura, Configurações não tem Rede", async () => {
+    handlers.get_settings = () => ({ onboarding: { status: "completed", step: 4, comicId: null } });
+    await open("Configurações");
+    const nav = await screen.findByRole("navigation", { name: "Categorias das configurações" });
+    expect(within(nav).queryByRole("button", { name: "Rede" })).toBeNull();
   });
 
   it("remover pergunta antes, tira do menu e para o que estava rodando", async () => {
