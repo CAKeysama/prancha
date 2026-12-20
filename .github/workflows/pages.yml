@@ -1,12 +1,12 @@
 name: Site e página de downloads
 
 # Gera as páginas a partir do CHANGELOG.md e das releases publicadas. Nada é commitado de volta, então não há repetição.
-# O release.yml dispara este workflow depois de cada versão; mudanças no site entram no ar no merge.
+# O release.yml dispara este workflow depois de cada versão oficial (live); mudanças no site entram no ar no merge na main.
+# O CHANGELOG.md muda em todo PR, mas só aparece nas páginas quando a versão sai no live: não dispara sozinho.
 on:
   push:
     branches: [main]
     paths:
-      - CHANGELOG.md
       - scripts/build-downloads.mjs
       - scripts/build-site.mjs
       - scripts/changelog.mjs

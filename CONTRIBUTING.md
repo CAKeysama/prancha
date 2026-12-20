@@ -2,7 +2,7 @@
 
 ## Toda mudança é uma versão nova
 
-Cada PR que entra na `main` publica uma versão do Prancha, e o próprio PR traz a versão e as notas. O passo a passo completo está em [docs/RELEASING.md](docs/RELEASING.md).
+Cada PR que entra na `main` traz a sua versão do Prancha e as notas. A `main` é onde o código é montado e não publica nada: a versão sai como prévia quando a `main` é promovida ao `early-access`, e como oficial quando o `early-access` é promovido ao `live`. O passo a passo completo está em [docs/RELEASING.md](docs/RELEASING.md).
 
 1. Rotule cada commit e o título do PR como `tipo: descrição` ou `tipo(área): descrição`:
    - `feat:` recurso novo, sobe a **minor** (2.4.1 → 2.5.0);

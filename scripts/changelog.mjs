@@ -1,5 +1,7 @@
 // O CHANGELOG.md é a fonte única das notas: daqui saem as releases do GitHub e a página de downloads.
-// Uso: node scripts/changelog.mjs <versão> [SHA256SUMS.txt]  (escreve as notas da release na saída padrão)
+// Uso: node scripts/changelog.mjs <versão> [SHA256SUMS.txt] [--desde <última versão oficial>]  (escreve as notas da release)
+// A versão pode ser uma prévia (0.15.0-ea.2): as notas saem da entrada da 0.15.0. Com --desde, as notas reúnem também as versões
+// que ficaram entre a última oficial e esta sem sair sozinhas (a main sobe a versão em todo PR; o live publica quando promovido).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -57,6 +59,58 @@ export function assetLabel(name) {
   return name;
 }
 
+/** Compara duas versões pela parte X.Y.Z: negativo se `a` é menor, zero se iguais, positivo se `a` é maior. */
+function compareCore(a, b) {
+  const parts = (v) => v.split("-")[0].split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
+
+const SECTION_ORDER = ["Novidades", "Melhorias", "Correções", "Observações"];
+
+/**
+ * As entradas que uma publicação leva, da mais nova para a mais antiga: a da versão (sem o sufixo de prévia) e, com `since`,
+ * as versões oficiais entre `since` e ela que não saíram sozinhas. Entradas de prévia no changelog (0.15.0-ea.1) ficam de fora.
+ */
+export function entriesFor(changelog, version, since) {
+  const base = version.split("-")[0];
+  const at = changelog.findIndex((e) => e.version === base);
+  if (at < 0) return [];
+  const entries = [changelog[at]];
+  if (!since) return entries;
+  for (const older of changelog.slice(at + 1)) {
+    if (older.version.includes("-")) continue;
+    if (compareCore(older.version, since) <= 0) break;
+    entries.push(older);
+  }
+  return entries;
+}
+
+/** Junta várias entradas numa só: o resumo da mais nova e as seções somadas, na ordem de sempre. */
+export function combineEntries(entries) {
+  if (entries.length === 1) return entries[0];
+  const [newest, ...older] = entries;
+  const titles = [...SECTION_ORDER, ...entries.flatMap((e) => e.sections.map((s) => s.title))].filter((t, i, all) => all.indexOf(t) === i);
+  const sections = titles
+    .map((title) => ({ title, items: entries.flatMap((e) => e.sections.filter((s) => s.title === title).flatMap((s) => s.items)) }))
+    .filter((s) => s.items.length);
+  const list = older.map((e) => e.version);
+  const joined = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} e ${list.at(-1)}`;
+  const summary = `${newest.summary} Traz também o que entrou ${list.length === 1 ? "na versão" : "nas versões"} ${joined}, que não ${list.length === 1 ? "saiu sozinha" : "saíram sozinhas"}.`;
+  return { ...newest, summary, sections };
+}
+
+/** A entrada que vira as notas de uma publicação. Uma prévia leva o aviso de prévia e a data de hoje. */
+export function releaseEntry(changelog, version, since, today = new Date().toISOString().slice(0, 10)) {
+  const entries = entriesFor(changelog, version, since);
+  if (!entries.length) throw new Error(`A versão ${version.split("-")[0]} não está no CHANGELOG.md.`);
+  const entry = combineEntries(entries);
+  if (!version.includes("-")) return entry;
+  const summary = `Prévia (acesso antecipado) da ${entry.version}, para teste. Não chega como atualização automática: instale por cima da versão oficial. ${entry.summary}`;
+  return { ...entry, version, date: today, summary };
+}
+
 /** Notas em Markdown para a release: as seções do changelog e, quando há, os arquivos com seus SHA-256. */
 export function releaseNotes(entry, files = []) {
   const parts = [`Lançada em ${longDate(entry.date)}.`, entry.summary];
@@ -70,9 +124,17 @@ export function releaseNotes(entry, files = []) {
   return `${parts.join("\n\n")}\n`;
 }
 
+/** Separa os argumentos posicionais do `--desde <versão>`. */
+export function parseArgs(argv) {
+  const args = [...argv];
+  const at = args.indexOf("--desde");
+  const since = at >= 0 ? args.splice(at, 2)[1] : undefined;
+  return { positional: args, since: since || undefined };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [wanted, sumsFile] = process.argv.slice(2);
-  const entry = readChangelog().find((e) => e.version === wanted);
-  if (!entry) throw new Error(`A versão ${wanted} não está no CHANGELOG.md.`);
+  const { positional, since } = parseArgs(process.argv.slice(2));
+  const [wanted, sumsFile] = positional;
+  const entry = releaseEntry(readChangelog(), wanted, since);
   process.stdout.write(releaseNotes(entry, sumsFile ? parseSums(readFileSync(sumsFile, "utf8")) : []));
 }

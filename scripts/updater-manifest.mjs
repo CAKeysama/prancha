@@ -1,10 +1,10 @@
 // Gera o latest.json que o aplicativo lê para saber da versão nova. Vai junto dos instaladores em cada release.
-// Uso: node scripts/updater-manifest.mjs <versão> <pasta com os instaladores e os .sig>
+// Uso: node scripts/updater-manifest.mjs <versão> <pasta com os instaladores e os .sig> [--desde <última versão oficial>]
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, readChangelog, releaseNotes } from "./changelog.mjs";
+import { ROOT, parseArgs, readChangelog, releaseEntry, releaseNotes } from "./changelog.mjs";
 
 /** O endereço dos pacotes sai do mesmo endpoint que o aplicativo usa, para os dois nunca divergirem. */
 export function packageBaseUrl(endpoint, version) {
@@ -45,9 +45,9 @@ export function buildManifest({ version, notes, date, read, baseUrl, nsis, msi }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [version, dir] = process.argv.slice(2);
-  const entry = readChangelog().find((e) => e.version === version);
-  if (!entry) throw new Error(`A versão ${version} não está no CHANGELOG.md.`);
+  const { positional, since } = parseArgs(process.argv.slice(2));
+  const [version, dir] = positional;
+  const entry = releaseEntry(readChangelog(), version, since);
   const config = JSON.parse(readFileSync(join(ROOT, "src-tauri", "tauri.conf.json"), "utf8"));
   const manifest = buildManifest({
     version,
