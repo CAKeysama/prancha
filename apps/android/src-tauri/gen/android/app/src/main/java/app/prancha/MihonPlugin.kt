@@ -271,6 +271,13 @@ object MihonExtensions {
 
   /** O `memo` que as extensões novas guardam na obra e no capítulo, e esperam receber de volta nas chamadas seguintes. */
   private val memos by lazy { app.getSharedPreferences("mihon_memo", Context.MODE_PRIVATE) }
+
+  /**
+   * O título de cada obra que a lista ou os detalhes trouxeram. O Mihon entrega às extensões a obra inteira, do banco
+   * dele; as extensões novas do Keiyoushi (KeiSource) leem o título ao converter a obra, e uma obra sem título fazia os
+   * detalhes e os capítulos falharem com "lateinit property title has not been initialized".
+   */
+  private val titles by lazy { app.getSharedPreferences("mihon_titulos", Context.MODE_PRIVATE) }
   private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
   @Synchronized
@@ -405,13 +412,23 @@ object MihonExtensions {
   private fun recall(source: String, kind: String, url: String): JsonObject? =
     memos.getString(memoKey(source, kind, url), null)?.let { runCatching { json.decodeFromString(JsonObject.serializer(), it) }.getOrNull() }
 
+  private fun rememberTitle(source: String, url: String, title: String?) {
+    if (title.isNullOrEmpty()) return
+    val key = memoKey(source, "m", url)
+    if (titles.getString(key, null) != title) titles.edit().putString(key, title).apply()
+  }
+
   private fun manga(source: String, url: String) = SManga.create().also { m ->
     m.url = url
+    // Nunca sem título: as extensões novas o leem antes de qualquer coisa
+    m.title = titles.getString(memoKey(source, "m", url), null).orEmpty()
     recall(source, "m", url)?.let { m.memo = it }
   }
 
   private fun chapter(source: String, url: String) = SChapter.create().also { c ->
     c.url = url
+    // Como o título da obra: as extensões novas leem o nome ao converter o capítulo
+    c.name = ""
     recall(source, "c", url)?.let { c.memo = it }
   }
 
@@ -436,6 +453,7 @@ object MihonExtensions {
     found.mangas.forEach { m ->
       val url = safe { m.url } ?: return@forEach
       remember(id, "m", url, m.memo)
+      rememberTitle(id, url, safe { m.title })
       list.put(JSObject().put("url", url).put("title", safe { m.title }.orEmpty()).put("thumbnailUrl", m.thumbnail_url).put("genre", genres(m)))
     }
     return JSObject().put("mangas", list).put("hasNextPage", found.hasNextPage)
@@ -445,6 +463,7 @@ object MihonExtensions {
     val source = source(id)
     val m = runBlocking { source.getMangaUpdate(manga(id, url), emptyList(), fetchDetails = true, fetchChapters = false) }.manga
     remember(id, "m", url, m.memo)
+    rememberTitle(id, url, safe { m.title })
     return JSObject()
       .put("title", safe { m.title }.orEmpty())
       .put("author", m.author)
