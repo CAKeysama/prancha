@@ -247,10 +247,20 @@ jobs:
             echo "::warning::As bibliotecas do APK não estão alinhadas a 16 KB dentro do arquivo."
           fi
 
+      # Um APK só, com nome fixo e sem zip: o artefato baixa direto como .apk, e dá para instalar pelo navegador do celular.
+      - name: Separa o APK para o artefato
+        run: |
+          apks=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
+          if [ "$(printf '%s\n' "$apks" | wc -l)" -ne 1 ]; then
+            echo "::error::Era esperado um APK só (universal), e o build gerou: $apks"
+            exit 1
+          fi
+          cp "$apks" "$RUNNER_TEMP/prancha-android-debug.apk"
+
       - uses: actions/upload-artifact@v7
         with:
-          name: prancha-android-debug
-          path: apps/android/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: ${{ runner.temp }}/prancha-android-debug.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
