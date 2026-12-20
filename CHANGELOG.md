@@ -3,6 +3,25 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.15.1] - 2026-12-20
+
+No Android, a verificação anti-robô dos sites das fontes do Mihon passa a funcionar como no Mihon: o Prancha se apresenta como o Chrome do celular e passa sozinho pela verificação quando o site não pede um clique. O DNS sobre HTTPS ganha lugar em Configurações › Rede.
+
+### Novidades
+
+- **Passagem automática da verificação no Android**: quando o site de uma fonte do Mihon pede a verificação (Cloudflare), o Prancha abre o site escondido no navegador do celular, espera ele liberar e segue, como o Mihon faz. Se o site pedir um clique, aparece **Verificar no site**, como antes. A opção **Passar sozinho pela verificação anti-robô**, que era só do Windows, passa a valer também no celular.
+- **Configurações › Rede**: o DNS sobre HTTPS e a passagem automática da verificação ficam também nas Configurações, onde o Mihon põe as mesmas opções, e a pesquisa das configurações acha os dois (por "dns", "doh", "cloudflare"). Rede só aparece com as Fontes de leitura instaladas; as opções continuam em Plugins.
+- **Limpar cookies dos sites no Android**: em Configurações › Rede, para um site que continua pedindo a verificação mesmo depois de você passar por ela. A conta do Prancha não sai.
+
+### Correções
+
+- **Verificação anti-robô no Android**: as fontes do Mihon se apresentavam com o identificador do próprio navegador do app ("; wv"), que o Cloudflare e muitos sites tratam como app embutido e barram mesmo depois da verificação, e a tela do site anunciava outra versão do navegador nas dicas de cliente (`Sec-CH-UA`). Agora o identificador é o do Chrome do Android na versão do navegador instalado, as dicas de cliente da tela combinam com ele, e a liberação antiga do site é apagada antes de abrir a tela (com ela no lugar, o site não mostrava o desafio que daria uma nova). A tela também abre o site com os mesmos cabeçalhos do pedido barrado.
+
+### Observações
+
+- O DNS sobre HTTPS vale para as fontes, não para a tela do site: ela usa o DNS do celular, como no Mihon.
+- O nome da opção de DNS passa de "DNS dos sites das fontes" para **DNS sobre HTTPS**, como no Mihon.
+
 ## [0.15.0] - 2026-12-17
 
 O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
