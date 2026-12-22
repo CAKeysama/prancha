@@ -854,6 +854,11 @@ pub fn site_address(core: &Core, source_id: &str, series: Option<&str>, chapter:
 }
 
 /// Capas e páginas chegam pelo servidor local, com um caminho no lugar do endereço.
+/// Uma capa vinda do Suwayomi é um caminho no servidor local, que busca a imagem na fonte.
+pub fn is_cover_path(path: &str) -> bool {
+    path.starts_with("/api/v1/")
+}
+
 pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
     client(core).map_err(|e| NetError::Network(e.to_string()))?.image(path, limits, cancel)
 }

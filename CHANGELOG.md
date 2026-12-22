@@ -35,6 +35,7 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 
 ### Correções
 
+- **Capas das extensões do Mihon no Android**: as obras das fontes do Mihon apareciam só com a capa substituta, com o nome. O app descartava o endereço da capa ao guardar a obra, porque esperava o formato do computador. Agora a capa vem pela própria fonte, como no Mihon, e as obras que já estavam na biblioteca ganham a capa na próxima vez que a lista ou a obra for aberta.
 - A compilação para o Android a partir do Windows escolhia as bibliotecas do sistema pelo computador que compila, e não pelo celular; e a leitura de CBR não compilava para o Android (a função `lutimes` não existe nas versões mais antigas que o app aceita). Uma cópia corrigida do `unrar_sys` fica em `vendor/` até a correção sair no pacote.
 - No Android, um CBR escolhido pelo seletor do sistema não abria ("O arquivo não foi encontrado"): o leitor de RAR reabria o arquivo pelo caminho `/proc/self/fd/…`, que não aponta para um arquivo de verdade. A cópia do `unrar_sys` em `vendor/` passa a usar o descritor que o app já tem aberto.
 - PDFs não abriam nos celulares com o WebView anterior à versão 140 ("a.toHex is not a function"): o leitor de PDF passa a usar a versão do PDF.js compatível com navegadores mais antigos.

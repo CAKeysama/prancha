@@ -233,8 +233,8 @@ fn clean_names(names: &[String]) -> Vec<String> {
 fn safe_cover(core: &Core, extension: &Installed, url: Option<&str>) -> Option<String> {
     let url = clean(url, MAX_TEXT_CHARS)?;
     if extension.bridged {
-        // Um caminho no servidor local: é ele quem busca a imagem na fonte.
-        return url.starts_with("/api/v1/").then_some(url);
+        // Um caminho da ponte (o servidor local no Windows, o próprio app no Android): é ela quem busca a imagem na fonte.
+        return suwayomi::is_cover_path(&url).then_some(url);
     }
     let parsed = Url::parse(&url).ok()?;
     core.net.check(&parsed, Access::Hosts(&extension.grant.allowed_hosts)).ok()?;

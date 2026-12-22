@@ -383,6 +383,11 @@ static IMAGE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 
 /// Capas e páginas passam pela extensão, que sabe os cabeçalhos que o site pede. O lado Kotlin grava a imagem num
 /// arquivo, e o corpo vem de lá, sem passar a imagem inteira pela ponte.
+/// Uma capa do Mihon é `<fonte>:capa <endereço>` (ver [`cover`]): o app busca a imagem com o cliente da própria fonte.
+pub fn is_cover_path(path: &str) -> bool {
+    decode(path).ok().and_then(|(_, payload)| payload.strip_prefix("capa ")).is_some_and(|url| url.starts_with("https://") || url.starts_with("http://"))
+}
+
 pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
     let (source_id, payload) = decode(path).map_err(|e| NetError::Blocked(e.to_string()))?;
     let args = if let Some(url) = payload.strip_prefix("capa ") {
@@ -418,6 +423,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_bridge_covers_are_accepted_as_cover_paths() {
+        assert!(is_cover_path("9124545289113350724:capa https://site/capa.webp"));
+        assert!(!is_cover_path("/api/v1/manga/1/thumbnail"), "caminho do Suwayomi");
+        assert!(!is_cover_path("1:pagina {}"), "página, não capa");
+        assert!(!is_cover_path("1:capa file:///sdcard/x.jpg"));
+        assert!(!is_cover_path("abc:capa https://site/capa.jpg"));
+    }
+
+    #[test]
     fn ids_carry_the_source_in_front() {
         let id = encode("9124545289113350724", "/manga/a:b?c=1");
         assert_eq!(decode(&id).unwrap(), ("9124545289113350724", "/manga/a:b?c=1"));
@@ -443,6 +457,7 @@ mod tests {
         assert_eq!(details.authors, ["Ana", "Bia"]);
         assert!(matches!(details.status, Some(PublicationStatus::Hiatus)));
         assert_eq!(details.cover_url.as_deref(), Some("1:capa https://site/capa.jpg"));
+        assert!(is_cover_path(details.cover_url.as_deref().unwrap()), "a capa passa pela conferência de sources::safe_cover");
         assert!(details.rating.is_none(), "como no Windows, quem classifica a obra é `rating`, pelos gêneros");
         assert!(status(0).is_none() && status(3).is_none());
     }
