@@ -17,7 +17,7 @@ No Android, as telas mostram só o que importa: explicações abrem num ⓘ e os
 
 ### Correções
 
-- Emoji que vem do texto das fontes, como o olho das visualizações, vira o ícone do app que diz a mesma coisa (olho, estrela, coração, calendário…), e os outros emoji saem do texto. Vale para nomes de capítulo, sinopses das HQs baixadas, notificações, Downloads e o leitor, no Android e no Windows.
+- Emoji que vem do texto das fontes, como o olho das visualizações, vira o ícone do app que diz a mesma coisa (olho, estrela, coração, calendário…), e os outros emoji saem do texto. Vale para a página da obra (sinopse, autoria, gêneros, nomes de capítulo e grupos), as sinopses das HQs baixadas, notificações, Downloads e o leitor, no Android e no Windows.
 
 ## [0.15.0] - 2026-12-17
 
