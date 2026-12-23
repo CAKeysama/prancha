@@ -13,11 +13,13 @@ Uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.
 
 ## [0.15.1] - 2026-12-23
 
-No Android, a página da obra deixa o topo livre: as ações saem da barra fixa e ficam embaixo da capa.
+No Android, a página da obra fica enxuta: o topo só com o ⋮, as ações embaixo da capa, os capítulos só com o nome e os dados da obra atrás de **Ver mais**.
 
 ### Melhorias
 
-- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três blocos embaixo da capa, e **Continuar** ocupa a largura toda logo abaixo, como no design aprovado. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
+- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três botões só com o ícone embaixo da capa (favorito e acompanhando aparecem com o ícone preenchido), e **Continuar** ocupa a largura toda logo abaixo. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
+- **Capítulos só com o nome no Android**: tocar no capítulo abre a leitura, e marcar como lido, marcar os anteriores, baixar e selecionar ficam no toque longo, numa folha. Com algum capítulo selecionado, as caixas aparecem e o toque marca ou desmarca; o **X** ou o Voltar limpa a seleção. "Disponível online" deixa de aparecer em toda linha, e só "Baixado" e "Na biblioteca" ficam à vista. A ordem dos capítulos vira só o ícone.
+- **Dados da obra em Ver mais no Android**: a situação (em publicação, concluída…) fica à vista em cima dos botões, a sinopse mostra três linhas, e autoria, gêneros, fonte, idioma, última consulta e MyAnimeList abrem em **Ver mais**.
 
 ## [0.15.0] - 2026-12-17
 
@@ -61,6 +63,7 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 - No Android, trocar para o tema claro com o app aberto deixava a faixa atrás das barras do sistema escura, com os ícones escuros por cima; ao abrir já no tema claro, a faixa ficava lilás. Voltar de uma tela aberta por um botão de outra (como Repositórios, aberta em Extensões) voltava ao Início em vez da tela anterior.
 - **Verificação anti-robô no Android**: a tela do site abre o endereço que o Cloudflare barrou, e não a página inicial, com o mesmo navegador do pedido. Antes, o site abria sem pedir verificação nenhuma, e tocar em **Pronto** não mudava nada no app. As fontes do Mihon se apresentavam com o identificador do próprio navegador do app ("; wv"), que o Cloudflare e muitos sites tratam como app embutido e barram mesmo depois da verificação, e a tela do site anunciava outra versão do navegador nas dicas de cliente (`Sec-CH-UA`). Agora o identificador é o do Chrome do Android na versão do navegador instalado, as dicas de cliente da tela combinam com ele, e a liberação antiga do site é apagada antes de abrir a tela (com ela no lugar, o site não mostrava o desafio que daria uma nova). A tela também abre o site com os mesmos cabeçalhos do pedido barrado.
 - **Extensões novas do Keiyoushi no Android**: as fontes que usam a biblioteca nova do Keiyoushi (como Astratoons e Sagrado Império da Britannia) falhavam em Explorar, nos detalhes e nos capítulos com "lateinit property title has not been initialized". O Mihon entrega às extensões a obra com o título que ele guardou, e o Prancha entregava só o endereço. Agora o app guarda o título que a lista trouxe e o entrega junto.
+- **Dica dos controles do leitor no Android**: o cartão "Controles do leitor", que aparecia na primeira leitura depois da configuração inicial, só falava de teclas e do mouse, que o celular não tem. No Android ele não aparece mais, nem para quem ficou com ele pendente. No Windows nada muda.
 
 ### Observações
 
