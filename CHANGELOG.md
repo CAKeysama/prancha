@@ -3,6 +3,22 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.16.0] - 2026-12-23
+
+No Android, as telas mostram só o que importa: explicações abrem num ⓘ e os botões que o ícone já explica ficam só com o ícone. Emoji que vem das fontes vira ícone do app, também no Windows.
+
+### Melhorias
+
+- **Explicações num ⓘ no Android**: as explicações das Configurações (cada opção e cada seção), da Conta, do MyAnimeList, das cópias de segurança, de Plugins, dos filtros da Biblioteca e das telas vazias ficam recolhidas atrás de um ⓘ ao lado do título, e abrem com um toque. O que é estado atual, como "Silenciadas até…", a versão instalada ou a última sincronização, continua sempre à vista. A lista das Configurações mostra embaixo de cada categoria só o que está escolhido (tema e fonte, modo de leitura, versão, DNS). No Windows tudo continua escrito.
+- **Botões só com o ícone no Android**: limpar caches, exportar e restaurar backup, verificar arquivos, recriar capas, sincronizar, testar notificações, copiar relatório, atualizar extensões, ler e tentar de novo nos Downloads, as ações das notificações selecionadas e os filtros de categoria das Notificações viram botões de ícone. O nome continua para o leitor de tela.
+- **Início no Android**: o cartão de continuar mostra a obra, onde você parou e um botão de ler; tocar na capa abre a obra, no lugar do botão **Detalhes**. As seções têm só a seta no lugar de **Ver tudo**.
+- **Biblioteca no Android**: os cartões mostram a barra de onde você parou ou o ✓ de lida, sem "Parou na página…" e "Não iniciado" escritos, e o topo não repete a contagem de HQs. Grade e Lista ficam só com os ícones.
+- **Menos repetição no Android**: as Notificações não repetem "2 não lidas" no topo nem a categoria em cada aviso (o ícone já diz), e Repositórios deixa o endereço de cada um em Detalhes, no ⋮.
+
+### Correções
+
+- Emoji que vem do texto das fontes, como o olho das visualizações, vira o ícone do app que diz a mesma coisa (olho, estrela, coração, calendário…), e os outros emoji saem do texto. Vale para nomes de capítulo, sinopses das HQs baixadas, notificações, Downloads e o leitor, no Android e no Windows.
+
 ## [0.15.0] - 2026-12-17
 
 O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
