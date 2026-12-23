@@ -1,4 +1,5 @@
 import { Fragment, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { SourceText } from "../../components/SourceText";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { cn } from "../../components/cn";
 import { DEFAULT_ASPECT, spreadHeight, verticalPageWidth, webtoonWidth, type Size } from "@prancha/shared/domain/reader";
@@ -333,7 +334,7 @@ export const VerticalView = forwardRef<VerticalHandle, VerticalProps>(function V
                 {chapterTitle !== undefined && (
                   <div className="flex shrink-0 items-center gap-3 py-5 text-xs text-muted" style={{ width: w }} data-testid="chapter-start">
                     <span className="h-px flex-1 bg-border" aria-hidden />
-                    <span className="max-w-[70%] truncate">A partir daqui: {chapterTitle}</span>
+                    <span className="max-w-[70%] truncate">A partir daqui: <SourceText>{chapterTitle}</SourceText></span>
                     <span className="h-px flex-1 bg-border" aria-hidden />
                   </div>
                 )}

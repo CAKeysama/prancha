@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { SourceText } from "../../components/SourceText";
 import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CheckSquare, ChevronDown, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
@@ -156,7 +157,7 @@ const ChapterRow = memo(function ChapterRow({
       <span className="flex min-w-0 items-center gap-2">
         <span className={cn("truncate", read ? "font-normal text-muted" : "font-medium")}>
           {chapter.number && <span className="mr-2 text-muted">{chapter.number}</span>}
-          {chapter.title}
+          <SourceText>{chapter.title}</SourceText>
         </span>
         {chapter.isNew && (
           <span className="shrink-0 rounded-full border border-accent/40 px-1.5 py-px text-[11px] leading-4 font-semibold text-accent-fg" data-testid="chapter-new">
@@ -165,7 +166,9 @@ const ChapterRow = memo(function ChapterRow({
         )}
         <StateMark state={chapter.readState} />
       </span>
-      <span className={cn("block truncate text-sm text-muted", read && "text-muted/80")}>{details.join(" · ")}</span>
+      <span className={cn("block truncate text-sm text-muted", read && "text-muted/80")}>
+        <SourceText>{details.join(" · ")}</SourceText>
+      </span>
     </>
   );
   const tap = selecting ? () => selectable && actions.onSelect(chapter.id, !selected) : () => actions.onRead(chapter.id);
@@ -254,7 +257,7 @@ const ChapterRow = memo(function ChapterRow({
             <p className="flex min-w-0 items-center gap-2">
               <span className={cn("truncate", read ? "font-normal text-muted" : "font-medium")}>
                 {chapter.number && <span className="mr-2 text-muted">{chapter.number}</span>}
-                {chapter.title}
+                <SourceText>{chapter.title}</SourceText>
               </span>
               {chapter.isNew && (
                 <span className="shrink-0 rounded-full border border-accent/40 px-1.5 py-px text-[11px] leading-4 font-semibold text-accent-fg" data-testid="chapter-new">
@@ -263,7 +266,9 @@ const ChapterRow = memo(function ChapterRow({
               )}
               <StateMark state={chapter.readState} />
             </p>
-            <p className={cn("truncate text-sm text-muted", read && "text-muted/80")}>{details.join(" · ")}</p>
+            <p className={cn("truncate text-sm text-muted", read && "text-muted/80")}>
+              <SourceText>{details.join(" · ")}</SourceText>
+            </p>
             <span id={statusId} className="sr-only">
               {READ_STATE_LABELS[chapter.readState]}
               {chapter.isNew ? ", novo" : ""}
@@ -338,7 +343,7 @@ function GroupFilter({ groups, onChange }: { groups: GroupView[]; onChange: (hid
             )}
           >
             {shown ? <Check size={13} aria-hidden /> : <EyeOff size={13} aria-hidden />}
-            {groupLabel(group.name)}
+            <SourceText>{groupLabel(group.name)}</SourceText>
             <span className="text-xs font-normal opacity-80">{group.chapters}</span>
           </button>
         );
@@ -768,7 +773,11 @@ export function SeriesScreen({ id }: { id: number }) {
                 )}
               </div>
             )}
-            {view.summary && <p className={cn("mb-3 whitespace-pre-line", compact && !moreInfo && "mb-1 line-clamp-3")}>{view.summary}</p>}
+            {view.summary && (
+              <p className={cn("mb-3 whitespace-pre-line", compact && !moreInfo && "mb-1 line-clamp-3")}>
+                <SourceText>{view.summary}</SourceText>
+              </p>
+            )}
             {compact && (
               // No celular a sinopse fica em três linhas e os dados da obra ficam atrás de "Ver mais"; a situação, que
               // importa mais, fica à vista em cima dos botões.
@@ -784,9 +793,13 @@ export function SeriesScreen({ id }: { id: number }) {
               </button>
             )}
             <dl id={infoId} hidden={compact && !moreInfo}>
-              {view.author && <Fact label="Autoria">{view.author}</Fact>}
+              {view.author && <Fact label="Autoria">
+                  <SourceText>{view.author}</SourceText>
+                </Fact>}
               {view.status && !compact && <Fact label="Situação">{SERIES_STATUS_LABELS[view.status] ?? view.status}</Fact>}
-              {view.genres.length > 0 && <Fact label="Gêneros">{view.genres.join(", ")}</Fact>}
+              {view.genres.length > 0 && <Fact label="Gêneros">
+                  <SourceText>{view.genres.join(", ")}</SourceText>
+                </Fact>}
               <Fact label="Fonte">{view.sourceName ?? "Fonte não instalada"}</Fact>
               {view.language && <Fact label="Idioma">{languageName(view.language)}</Fact>}
               {view.lastCheckedAt && <Fact label="Última consulta">{formatDate(view.lastCheckedAt)}</Fact>}

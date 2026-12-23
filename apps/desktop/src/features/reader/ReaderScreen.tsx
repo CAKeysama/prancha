@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FocusEvent, type ReactNode, type SetStateAction } from "react";
+import { SourceText } from "../../components/SourceText";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -805,7 +806,15 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
           </Button>
         </span>
         <div className="min-w-0 flex-1 px-2">
-          <p className="truncate text-sm font-semibold">{chapter.title ? `${content.title} · ${chapter.title}` : content.title}</p>
+          <p className="truncate text-sm font-semibold">
+            {content.title}
+            {chapter.title && (
+              <>
+                {" · "}
+                <SourceText>{chapter.title}</SourceText>
+              </>
+            )}
+          </p>
           {/* Na rolagem contínua a página muda sem parar: anunciar cada uma só atrapalharia. A barra de progresso continua dizendo onde se está. */}
           <p className="text-xs text-muted" aria-live={continuous ? undefined : "polite"} data-testid="reader-indicator">
             {indicator}

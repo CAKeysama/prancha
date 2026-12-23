@@ -26,6 +26,18 @@ function StatusLine({ status, label, ratio, title, compact, onResume }: StatusPr
   const Icon = status === "completed" ? CircleCheck : status === "reading" ? BookOpen : CircleDashed;
   // Uma linha só: em andamento mostra onde parou (o estado fica implícito e no leitor de tela).
   const reading = status === "reading";
+  const phone = useCompact();
+  if (phone && !compact) {
+    // No celular o cartão mostra só a barra de onde parou, ou o ✓ de lido; "Não iniciado" é a falta dos dois, e o
+    // texto ("Parou na página 41 de 180") fica para o leitor de tela. Tocar no cartão já continua a leitura.
+    return (
+      <div className="min-w-0">
+        <span className="sr-only">{reading ? `${STATUS_LABELS.reading}: ${label}` : STATUS_LABELS[status]}</span>
+        {reading && ratio !== null && <ProgressBar value={ratio} label={`Progresso de ${title}`} className="mt-1" />}
+        {status === "completed" && <CircleCheck size={14} aria-hidden className="text-success" />}
+      </div>
+    );
+  }
   return (
     <div className="min-w-0">
       {reading && onResume ? (
@@ -53,11 +65,12 @@ function StatusLine({ status, label, ratio, title, compact, onResume }: StatusPr
 }
 
 function Flags({ missing, favorite, newCount = 0, shifted }: { missing: boolean; favorite: boolean; newCount?: number; shifted?: boolean }) {
+  const phone = useCompact();
   return (
     <div className={cn("pointer-events-none absolute top-1.5 right-1.5 flex items-start justify-between gap-1", shifted ? "left-9" : "left-1.5")}>
       {missing ? (
-        <span className="inline-flex items-center gap-1 rounded bg-danger-emphasis px-1.5 py-0.5 text-[11px] font-semibold text-on-emphasis">
-          <FileWarning size={12} aria-hidden /> Arquivo ausente
+        <span className="inline-flex items-center gap-1 rounded bg-danger-emphasis px-1.5 py-0.5 text-[11px] font-semibold text-on-emphasis" title="Arquivo ausente">
+          <FileWarning size={12} aria-hidden /> <span className={phone ? "sr-only" : undefined}>Arquivo ausente</span>
         </span>
       ) : newCount > 0 ? (
         <NewCount count={newCount} className="shadow-overlay" />

@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { SourceText } from "../../components/SourceText";
 import { BookPlus, Check, CircleArrowUp, Download, Library, Mail, TriangleAlert, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { IconButton } from "../../components/Button";
 import { Checkbox } from "../../components/Form";
 import { cn } from "../../components/cn";
+import { useCompact } from "../../app/platform";
 import { ACTION_LABELS, CATEGORY_LABELS, formatWhen, type AppNotification, type NotificationAction, type NotificationCategory } from "@prancha/shared/domain/notifications";
 import { coverUrl, onlineCoverUrl } from "@prancha/shared/services/urls";
 
@@ -67,6 +69,7 @@ export function NotificationItem({
   onRemove: (n: AppNotification) => void;
 }) {
   const unread = !n.readAt;
+  const phone = useCompact();
   const primary = n.actions[0];
   const secondary = variant === "page" ? n.actions.slice(1) : [];
   return (
@@ -90,14 +93,22 @@ export function NotificationItem({
           className="block w-full rounded-sm text-left outline-offset-2 disabled:cursor-default"
         >
           <span className="flex items-start gap-2">
-            <span className={cn("min-w-0 flex-1 break-words", unread ? "font-semibold text-fg" : "font-medium text-muted")}>{n.title}</span>
+            <span className={cn("min-w-0 flex-1 break-words", unread ? "font-semibold text-fg" : "font-medium text-muted")}>
+              <SourceText>{n.title}</SourceText>
+            </span>
             {/* Não lida: ponto, peso do título e texto para leitores de tela, não só a cor. */}
             {unread && <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" />}
           </span>
           {unread && <span className="sr-only">Não lida. </span>}
-          {n.body && <span className={cn("mt-0.5 block text-sm break-words", unread ? "text-fg/80" : "text-muted", variant === "popup" && "line-clamp-2")}>{n.body}</span>}
+          {n.body && (
+            <span className={cn("mt-0.5 block text-sm break-words", unread ? "text-fg/80" : "text-muted", variant === "popup" && "line-clamp-2")}>
+              <SourceText>{n.body}</SourceText>
+            </span>
+          )}
           <span className="mt-1 block text-xs text-muted">
-            {CATEGORY_LABELS[n.category]} · <time dateTime={new Date(n.createdAt).toISOString()}>{formatWhen(n.createdAt, now)}</time>
+            {/* No celular só a hora: a categoria já está no ícone e nos filtros. */}
+            <span className={phone ? "sr-only" : undefined}>{CATEGORY_LABELS[n.category]} · </span>
+            <time dateTime={new Date(n.createdAt).toISOString()}>{formatWhen(n.createdAt, now)}</time>
             {primary && <span className="sr-only">. Ação: {ACTION_LABELS[primary]}</span>}
           </span>
         </button>

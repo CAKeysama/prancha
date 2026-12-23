@@ -1,6 +1,7 @@
 // Novidades (M21): em Notificações › Capítulos novos, os capítulos que chegaram nas obras da biblioteca, por dia,
 // com ler, marcar como lido e baixar na própria linha. J e K andam pela lista; Enter abre.
 
+import { SourceText } from "../../components/SourceText";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BookOpen, Download, Newspaper, RefreshCw, X } from "lucide-react";
 import { useNav } from "../../app/navigation";
@@ -44,7 +45,9 @@ function FeedRow({ item, busy, onRead, onSetRead, onDownload, onCancel, onOpenSe
       </button>
       <button type="button" data-feed-row className="min-w-0 flex-1 rounded-md py-0.5 text-left" onClick={onRead} aria-label={`Ler ${item.seriesTitle}, ${name}`}>
         <p className="truncate text-sm text-muted">{item.seriesTitle}</p>
-        <p className={cn("truncate font-semibold", read && "font-normal text-muted")}>{name}</p>
+        <p className={cn("truncate font-semibold", read && "font-normal text-muted")}>
+          <SourceText>{name}</SourceText>
+        </p>
         <p className="truncate text-xs text-muted">
           {details.join(" · ")}
           {active && chapter.download && ` · ${DOWNLOAD_STATUS_LABELS[chapter.download.status]}`}

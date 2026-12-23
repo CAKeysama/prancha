@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TitledHint } from "../../components/Hint";
 import { Boxes, Check, MoreHorizontal, Plus, RefreshCw, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
@@ -204,12 +205,11 @@ function Recommended({ addedUrls, onAdd }: { addedUrls: string; onAdd: (address:
     <section aria-labelledby="recommended-title" className="mt-8">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h2 id="recommended-title" className="text-lg font-semibold">
-            Recomendados
-          </h2>
-          <p className="text-sm text-muted">Lista mantida pelo projeto Prancha. Adicionar sempre mostra a chave do repositório antes de você confiar.</p>
+          <TitledHint title="Recomendados" titleId="recommended-title" titleClassName="text-lg font-semibold">
+            Lista mantida pelo projeto Prancha. Adicionar sempre mostra a chave do repositório antes de você confiar.
+          </TitledHint>
         </div>
-        <Button size="sm" variant="ghost" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()}>
+        <Button phoneIconOnly size="sm" variant="ghost" icon={RefreshCw} loading={refreshing} onClick={() => void refresh()}>
           Atualizar lista
         </Button>
       </div>
@@ -229,12 +229,12 @@ function Recommended({ addedUrls, onAdd }: { addedUrls: string; onAdd: (address:
               {entry.note && <p className="mt-1 text-sm text-muted">{entry.note}</p>}
             </div>
             {entry.added ? (
-              <span className="inline-flex h-8 items-center gap-1.5 text-sm text-muted">
+              <span className="inline-flex h-8 items-center gap-1.5 text-sm text-muted max-desk:h-10" title="Adicionado">
                 <Check size={14} aria-hidden />
-                Adicionado
+                <span className="max-desk:sr-only">Adicionado</span>
               </span>
             ) : (
-              <Button icon={Plus} aria-label={`Adicionar ${entry.name}`} onClick={() => onAdd(entry.url)}>
+              <Button phoneIconOnly icon={Plus} aria-label={`Adicionar ${entry.name}`} onClick={() => onAdd(entry.url)}>
                 Adicionar
               </Button>
             )}
@@ -424,7 +424,8 @@ export function RepositoriesScreen() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{repository.name}</p>
                 <p className="truncate text-sm text-muted">{statusLine(repository)}</p>
-                <p className="truncate font-mono text-xs text-muted">{repository.url}</p>
+                {/* No celular o endereço fica em Detalhes, no ⋮. */}
+                {!phone && <p className="truncate font-mono text-xs text-muted">{repository.url}</p>}
                 {repository.status === "key_changed" ? (
                   <p role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-sm text-danger">
                     <ShieldAlert size={14} aria-hidden />A chave deste repositório mudou.

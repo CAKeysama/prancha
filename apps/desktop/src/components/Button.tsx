@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "./cn";
 import { Spinner } from "./Feedback";
 import { Tooltip } from "./Tooltip";
+import { useCompact } from "../app/platform";
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
 type Size = "sm" | "md";
@@ -33,13 +34,43 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Preenche o ícone com a cor do traço (estrela e sino ativos). */
   iconFilled?: boolean;
   onIconAnimationEnd?: () => void;
+  /**
+   * No celular, só o ícone ("tudo que der para ser só o botão fica só o botão"): o texto vira o nome acessível e
+   * o tooltip. Use quando o ícone e o lugar já dizem o que o botão faz.
+   */
+  phoneIconOnly?: boolean;
   children?: ReactNode;
 }
 
+/** O texto de um botão, para virar o nome acessível quando só o ícone aparece. */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  return "";
+}
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", icon: Icon, trailingIcon: Trailing, loading, iconClassName, iconFilled, onIconAnimationEnd, className, children, disabled, type, ...rest },
+  { variant = "secondary", size = "md", icon: Icon, trailingIcon: Trailing, loading, iconClassName, iconFilled, onIconAnimationEnd, phoneIconOnly, className, children, disabled, type, ...rest },
   ref,
 ) {
+  const phone = useCompact();
+  if (phoneIconOnly && phone && Icon) {
+    const label = rest["aria-label"] ?? textOf(children);
+    return (
+      <IconButton
+        ref={ref}
+        icon={loading ? (SpinnerIcon as unknown as LucideIcon) : Icon}
+        label={label}
+        variant={variant}
+        size={size}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
+        type={type}
+        className={className}
+        {...rest}
+      />
+    );
+  }
   return (
     <button
       ref={ref}
@@ -72,7 +103,7 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   /** Nome acessível e texto do tooltip. Obrigatório. */
   label: string;
   shortcut?: string;
-  variant?: "ghost" | "secondary";
+  variant?: Variant;
   size?: Size;
   pressed?: boolean;
   tooltipSide?: "top" | "bottom";
@@ -92,7 +123,9 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
         aria-label={label}
         aria-pressed={pressed}
         className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-md border text-muted hover:text-fg",
+          "inline-flex shrink-0 items-center justify-center rounded-md border",
+          // Os de destaque (só de ícone no celular) ficam com a cor da variante.
+          (variant === "ghost" || variant === "secondary") && "text-muted hover:text-fg",
           "transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-50",
           size === "sm" ? "size-7 max-desk:size-9" : "size-8 max-desk:size-10",
           VARIANTS[variant],
@@ -106,3 +139,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
     </Tooltip>
   );
 });
+
+/** O Spinner no lugar do ícone, para o botão só de ícone que está carregando. */
+function SpinnerIcon({ size }: { size?: number }) {
+  return <Spinner size={size} />;
+}
