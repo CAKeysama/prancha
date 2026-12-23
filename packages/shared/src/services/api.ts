@@ -258,6 +258,8 @@ export const api = {
   seriesForget: (id: number) => call<void>("series_forget", { id }),
   /** Termina quando a janela do site fecha, e diz se o site liberou. */
   sourceVerify: (site: VerifiableSite) => call<boolean>("source_verify", { ...site }),
+  /** Apaga os cookies dos sites das fontes no navegador do sistema (Android). */
+  sourcesClearCookies: () => call<void>("sources_clear_cookies"),
   comicOrigin: (id: number) => call<ComicOrigin | null>("comic_origin", { id }),
 
   downloads: (limit: number) => call<DownloadView[]>("downloads_list", { limit }),

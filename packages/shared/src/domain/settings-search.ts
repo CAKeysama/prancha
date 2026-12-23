@@ -1,7 +1,7 @@
 // Índice da pesquisa das configurações: cada opção com as palavras que alguém usaria para procurá-la,
 // não só o título que aparece na tela. Os `id`s são as âncoras `setting-<id>` da tela.
 
-export type SettingsCategory = "conta" | "aparencia" | "leitura" | "biblioteca" | "notificacoes" | "sons" | "armazenamento" | "atualizacoes" | "integracoes" | "privacidade" | "geral";
+export type SettingsCategory = "conta" | "aparencia" | "leitura" | "biblioteca" | "notificacoes" | "sons" | "armazenamento" | "atualizacoes" | "rede" | "integracoes" | "privacidade" | "geral";
 /** `plugins` aponta para a tela Plugins, onde moram as opções de leitura online. */
 export type SettingPlace = SettingsCategory | "plugins";
 
@@ -14,6 +14,7 @@ export const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategory; label: s
   { id: "sons", label: "Sons" },
   { id: "armazenamento", label: "Armazenamento" },
   { id: "atualizacoes", label: "Atualizações" },
+  { id: "rede", label: "Rede" },
   { id: "integracoes", label: "Integrações" },
   { id: "privacidade", label: "Privacidade" },
   { id: "geral", label: "Geral" },
@@ -101,6 +102,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "licencas", place: "geral", title: "Licenças de terceiros", description: "Componentes de código aberto usados pelo Prancha.", keywords: ["licença", "código aberto", "open source", "créditos"] },
   { id: "sobre", place: "geral", title: "Sobre o Prancha", description: "Versão, formatos aceitos e componentes.", keywords: ["sobre", "formatos", "versão", "informações"] },
 
+  { id: "verificacao-automatica", place: "rede", title: "Passar sozinho pela verificação anti-robô", description: "Quando o site de uma fonte pede a verificação, o navegador passa por ela sem você precisar fazer nada.", keywords: ["cloudflare", "captcha", "anti-robô", "robô", "bloqueio", "verificar no site", "fontes", "sites"] },
+  { id: "dns", place: "rede", title: "DNS sobre HTTPS", description: "Resolver os nomes dos sites das fontes por um provedor público, contra bloqueio da operadora.", keywords: ["dns", "doh", "https", "bloqueio", "operadora", "provedor", "cloudflare", "google", "adguard", "1.1.1.1", "8.8.8.8", "fontes", "sites"] },
+  { id: "cookies", place: "rede", title: "Limpar cookies dos sites", description: "Para um site que continua pedindo a verificação depois de você passar por ela.", keywords: ["cookies", "cloudflare", "verificação", "anti-robô", "sites", "fontes", "limpar"] },
   { id: "fontes-online", place: "plugins", title: "Fontes de leitura", description: "Plugin para procurar e ler obras de repositórios de extensões.", keywords: ["online", "internet", "extensões", "repositórios", "explorar", "plugin"] },
 ];
 

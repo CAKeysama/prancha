@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import android.webkit.CookieManager
-import android.webkit.WebSettings
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -23,6 +22,7 @@ import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.PranchaDns
 import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
@@ -97,6 +97,11 @@ class MihonImageArgs {
 @InvokeArg
 class MihonDnsArgs {
   var provider: String = "system"
+}
+
+@InvokeArg
+class MihonAutoVerifyArgs {
+  var enabled: Boolean = true
 }
 
 @InvokeArg
@@ -192,6 +197,30 @@ class MihonPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** "Passar sozinho pela verificação anti-robô" (`sources.autoVerify`): vale na hora, como o DNS. */
+  @Command
+  fun autoVerify(invoke: Invoke) {
+    val args = invoke.parseArgs(MihonAutoVerifyArgs::class.java)
+    CloudflareInterceptor.enabled = args.enabled
+    invoke.resolve(JSObject().put("enabled", CloudflareInterceptor.enabled))
+  }
+
+  /**
+   * Apaga os cookies dos sites, como "Limpar cookies" do Mihon: liberações vencidas ou de outro navegador fazem o site
+   * barrar as fontes de novo. A conta do Prancha não fica em cookies, então ninguém sai dela.
+   */
+  @Command
+  fun clearCookies(invoke: Invoke) {
+    // O CookieManager entrega a resposta na thread que pediu, que precisa ter um Looper: a principal tem.
+    activity.runOnUiThread {
+      val manager = CookieManager.getInstance()
+      manager.removeAllCookies { removed ->
+        manager.flush()
+        invoke.resolve(JSObject().put("removed", removed))
+      }
+    }
+  }
+
   /** Espera a pessoa sair da tela do site. A espera fica numa thread de trabalho, nunca na principal. */
   @Command
   fun verify(invoke: Invoke) {
@@ -242,6 +271,13 @@ object MihonExtensions {
 
   /** O `memo` que as extensões novas guardam na obra e no capítulo, e esperam receber de volta nas chamadas seguintes. */
   private val memos by lazy { app.getSharedPreferences("mihon_memo", Context.MODE_PRIVATE) }
+
+  /**
+   * O título de cada obra que a lista ou os detalhes trouxeram. O Mihon entrega às extensões a obra inteira, do banco
+   * dele; as extensões novas do Keiyoushi (KeiSource) leem o título ao converter a obra, e uma obra sem título fazia os
+   * detalhes e os capítulos falharem com "lateinit property title has not been initialized".
+   */
+  private val titles by lazy { app.getSharedPreferences("mihon_titulos", Context.MODE_PRIVATE) }
   private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
   @Synchronized
@@ -264,8 +300,6 @@ object MihonExtensions {
   @Synchronized
   private fun ensureLoaded() {
     if (loaded) return
-    // O mesmo navegador que a tela de verificação usa: a liberação de um site vale só para ele.
-    runCatching { NetworkHelper.USER_AGENT = WebSettings.getDefaultUserAgent(app) }
     folder().listFiles { f -> f.isFile && f.name.endsWith(".ext") }?.forEach { f ->
       try {
         load(f, null)
@@ -378,13 +412,23 @@ object MihonExtensions {
   private fun recall(source: String, kind: String, url: String): JsonObject? =
     memos.getString(memoKey(source, kind, url), null)?.let { runCatching { json.decodeFromString(JsonObject.serializer(), it) }.getOrNull() }
 
+  private fun rememberTitle(source: String, url: String, title: String?) {
+    if (title.isNullOrEmpty()) return
+    val key = memoKey(source, "m", url)
+    if (titles.getString(key, null) != title) titles.edit().putString(key, title).apply()
+  }
+
   private fun manga(source: String, url: String) = SManga.create().also { m ->
     m.url = url
+    // Nunca sem título: as extensões novas o leem antes de qualquer coisa
+    m.title = titles.getString(memoKey(source, "m", url), null).orEmpty()
     recall(source, "m", url)?.let { m.memo = it }
   }
 
   private fun chapter(source: String, url: String) = SChapter.create().also { c ->
     c.url = url
+    // Como o título da obra: as extensões novas leem o nome ao converter o capítulo
+    c.name = ""
     recall(source, "c", url)?.let { c.memo = it }
   }
 
@@ -409,6 +453,7 @@ object MihonExtensions {
     found.mangas.forEach { m ->
       val url = safe { m.url } ?: return@forEach
       remember(id, "m", url, m.memo)
+      rememberTitle(id, url, safe { m.title })
       list.put(JSObject().put("url", url).put("title", safe { m.title }.orEmpty()).put("thumbnailUrl", m.thumbnail_url).put("genre", genres(m)))
     }
     return JSObject().put("mangas", list).put("hasNextPage", found.hasNextPage)
@@ -418,6 +463,7 @@ object MihonExtensions {
     val source = source(id)
     val m = runBlocking { source.getMangaUpdate(manga(id, url), emptyList(), fetchDetails = true, fetchChapters = false) }.manga
     remember(id, "m", url, m.memo)
+    rememberTitle(id, url, safe { m.title })
     return JSObject()
       .put("title", safe { m.title }.orEmpty())
       .put("author", m.author)

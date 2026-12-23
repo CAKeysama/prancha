@@ -315,13 +315,16 @@ describe("configurações", () => {
 
   it("toda opção do índice da pesquisa existe na sua categoria", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
+    // Rede só aparece com as Fontes de leitura instaladas.
+    settings["plugins.online"] = true;
     const user = userEvent.setup();
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Configurações" }));
     const nav = await screen.findByRole("navigation", { name: "Categorias das configurações" });
     for (const category of SETTINGS_CATEGORIES) {
       await user.click(within(nav).getByRole("button", { name: category.label }));
-      for (const entry of SETTINGS_INDEX.filter((e) => e.place === category.id)) {
+      // Limpar cookies dos sites é só do Android.
+      for (const entry of SETTINGS_INDEX.filter((e) => e.place === category.id && e.id !== "cookies")) {
         expect(document.getElementById(`setting-${entry.id}`), `${category.id}/${entry.id}`).not.toBeNull();
       }
     }

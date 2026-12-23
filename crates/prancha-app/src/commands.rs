@@ -162,6 +162,12 @@ pub async fn set_setting(state: S<'_>, key: String, value: Value) -> AppResult<(
                 crate::extensions::mihon::set_dns(value.as_str());
             }
         }
+        // No Android a passagem automática roda no app, junto das extensões: troca na hora. No Windows, o solver lê a
+        // configuração a cada verificação.
+        #[cfg(target_os = "android")]
+        if key == "sources.autoVerify" {
+            crate::extensions::mihon::set_auto_verify(value.as_bool().unwrap_or(true));
+        }
         Ok(())
     })
     .await
@@ -1811,6 +1817,18 @@ pub async fn source_verify(app: AppHandle, state: S<'_>, chapter_id: Option<i64>
             None => sources::site_to_verify(core, chapter_id, series_id, source_id)?,
         };
         verify_site(&app, core, &address)
+    })
+    .await
+}
+
+/// Apaga os cookies dos sites das fontes ("Limpar cookies" do Mihon), no Android. No Windows não há o que apagar: cada
+/// janela de verificação é anônima e o servidor das fontes recebe só a liberação de cada vez.
+#[tauri::command]
+pub async fn sources_clear_cookies(state: S<'_>) -> AppResult<()> {
+    blocking(&state, |_core| {
+        #[cfg(target_os = "android")]
+        crate::extensions::mihon::clear_cookies()?;
+        Ok(())
     })
     .await
 }

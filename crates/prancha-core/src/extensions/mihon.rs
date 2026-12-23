@@ -196,6 +196,25 @@ pub fn set_dns(setting: Option<&str>) {
     }
 }
 
+/// "Passar sozinho pela verificação anti-robô" (`sources.autoVerify`), como a janela fora da tela no Windows: o lado
+/// Kotlin liga e desliga a passagem do Mihon (`CloudflareInterceptor`) na hora. Sem o plugin (testes), nada a fazer.
+pub fn set_auto_verify(enabled: bool) {
+    if HOST.get().is_none() {
+        return;
+    }
+    if let Err(e) = call("autoVerify", json!({ "enabled": enabled }), None) {
+        log::warn!("mihon: passagem automática da verificação não trocada: {e}");
+    }
+}
+
+/// Apaga os cookies dos sites no navegador do sistema, que as extensões usam ("Limpar cookies" do Mihon).
+pub fn clear_cookies() -> AppResult<()> {
+    if HOST.get().is_none() {
+        return Ok(());
+    }
+    call("clearCookies", json!({}), None).map(|_| ())
+}
+
 /// Nada fica rodando à parte para parar: as extensões estão dentro do app.
 pub fn stop(_core: &Core) {}
 
