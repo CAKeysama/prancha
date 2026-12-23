@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { SourceText } from "../../components/SourceText";
 import { BookOpen, FileSearch, FileWarning, FolderPlus, MoreHorizontal, Pencil, RotateCcw, Star, Trash2 } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { Cover } from "../../components/Cover";
@@ -264,7 +265,9 @@ export function DetailsScreen({ id }: { id: number }) {
               )}
               {comic.summaryText && (
                 <Row label="Sinopse" source={src.summary}>
-                  <span className="whitespace-pre-line">{comic.summaryText}</span>
+                  <span className="whitespace-pre-line">
+                    <SourceText>{comic.summaryText}</SourceText>
+                  </span>
                 </Row>
               )}
             </dl>

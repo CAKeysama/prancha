@@ -16,7 +16,6 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
-import dalvik.system.PathClassLoader
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -34,6 +33,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.protobuf.ProtoBuf
+import mihon.data.dalvik.DelegateLastClassLoaderCompat
 import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
@@ -354,7 +354,8 @@ object MihonExtensions {
   private fun load(path: File, fingerprint: String?): JSObject {
     val info = archive(path)
     check(info, path.name.removeSuffix(".ext"), fingerprint)
-    val loader = PathClassLoader(path.absolutePath, null, app.classLoader)
+    // Como no Mihon: a extensão usa as próprias classes antes das do app (DelegateLastClassLoaderCompat).
+    val loader = DelegateLastClassLoaderCompat(path.absolutePath, null, app.classLoader)
     val classes = info.applicationInfo?.metaData?.getString(SOURCE_CLASS)?.takeIf { it.isNotBlank() } ?: throw IOException("A extensão não diz quais são as fontes dela.")
     val found = classes.split(";").map { it.trim() }.map { if (it.startsWith(".")) info.packageName + it else it }.flatMap {
       when (val obj = Class.forName(it, false, loader).getDeclaredConstructor().newInstance()) {

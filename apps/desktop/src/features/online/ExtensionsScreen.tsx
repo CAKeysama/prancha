@@ -344,7 +344,7 @@ function Installed({ version, onChanged, onBrowse }: { version: number; onChange
       {updatable > 0 && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3" role="status">
           <p className="text-sm">{updatable === 1 ? "1 extensão tem versão nova." : `${updatable} extensões têm versão nova.`}</p>
-          <Button variant="primary" icon={RefreshCw} loading={updatingAll} onClick={() => void updateAll()}>
+          <Button phoneIconOnly variant="primary" icon={RefreshCw} loading={updatingAll} onClick={() => void updateAll()}>
             Atualizar todas
           </Button>
         </div>
@@ -365,7 +365,7 @@ function Installed({ version, onChanged, onBrowse }: { version: number; onChange
               {extension.loadError && <p className="mt-1 text-sm text-danger">{extension.loadError}</p>}
             </div>
             {extension.availableVersion && (
-              <Button icon={RefreshCw} onClick={() => void reviewUpdate(extension)}>
+              <Button phoneIconOnly icon={RefreshCw} onClick={() => void reviewUpdate(extension)}>
                 Atualizar para {extension.availableVersion}
               </Button>
             )}

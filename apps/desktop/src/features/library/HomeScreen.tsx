@@ -1,6 +1,8 @@
 import { useMemo, type ReactNode } from "react";
 import { BookOpen, ChevronRight, FolderPlus, Library, Plus } from "lucide-react";
-import { Button } from "../../components/Button";
+import { Button, IconButton } from "../../components/Button";
+import { HintText, useHint } from "../../components/Hint";
+import { useCompact } from "../../app/platform";
 import { ErrorState, ProgressBar, Spinner } from "../../components/Feedback";
 import { PageHeader } from "../../components/PageHeader";
 import { Cover } from "../../components/Cover";
@@ -20,15 +22,20 @@ import { OnlineCover } from "../online/parts";
 
 function Section({ title, to, children }: { title: string; to?: Route; children: ReactNode }) {
   const nav = useNav();
+  const phone = useCompact();
   return (
     <section aria-label={title} className="mb-8 max-desk:mb-6">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex items-center justify-between max-desk:mb-2">
         <h2 className="text-lg font-semibold">{title}</h2>
-        {to && (
-          <Button variant="ghost" size="sm" trailingIcon={ChevronRight} onClick={() => nav.navigate(to)}>
-            Ver tudo
-          </Button>
-        )}
+        {to &&
+          (phone ? (
+            // No celular só a seta: o título ao lado já diz o que ela abre.
+            <IconButton icon={ChevronRight} label={`Ver tudo: ${title}`} onClick={() => nav.navigate(to)} className="-mr-2" />
+          ) : (
+            <Button variant="ghost" size="sm" trailingIcon={ChevronRight} onClick={() => nav.navigate(to)}>
+              Ver tudo
+            </Button>
+          ))}
       </div>
       {children}
     </section>
@@ -41,6 +48,31 @@ function ResumeHero({ item }: { item: LibraryItem }) {
   const online = isSeries(item);
   const ratio = online ? seriesRatio(item) : progressRatio(item);
   const sub = online ? item.sourceName : subtitle(item);
+  const phone = useCompact();
+  const open = () => (online ? actions.openSeries(item) : actions.openDetails(item));
+  const read = () => (online ? actions.readSeries(item) : actions.read(item));
+  if (phone) {
+    // No celular, só a obra e o botão de continuar: tocar na capa ou no título abre a obra (o "Detalhes" de antes), e
+    // o título da seção não precisa ser dito, o cartão no topo já é o "continue de onde parou".
+    return (
+      <div className="mb-6 flex items-center gap-3 rounded-lg border border-border bg-surface p-3">
+        <button type="button" onClick={open} aria-label={`Abrir ${item.title}`} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <span className="block w-16 shrink-0">
+            {online ? <OnlineCover series={item} eager /> : <Cover comicId={item.id} title={item.title} kind={item.coverKind} rev={item.coverRev} error={item.coverError} eager />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-lg font-semibold">{item.title}</span>
+            {sub && <span className="block truncate text-sm text-muted">{sub}</span>}
+            <span className="mt-1.5 block text-sm">{online ? seriesProgressLabel(item) : progressLabel(item)}</span>
+            {ratio !== null && <ProgressBar value={ratio} label={`Progresso de ${item.title}`} className="mt-1.5" />}
+          </span>
+        </button>
+        <Button phoneIconOnly variant="primary" icon={BookOpen} onClick={read} disabled={!online && item.missing}>
+          Continuar leitura
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="mb-8 flex items-center gap-5 rounded-lg border border-border bg-surface p-4 max-desk:mb-6 max-desk:flex-wrap max-desk:gap-x-4 max-desk:gap-y-3 max-desk:p-3">
       <div className="w-20 shrink-0">
@@ -53,12 +85,11 @@ function ResumeHero({ item }: { item: LibraryItem }) {
         <p className="mt-2 text-sm">{online ? seriesProgressLabel(item) : progressLabel(item)}</p>
         {ratio !== null && <ProgressBar value={ratio} label={`Progresso de ${item.title}`} className="mt-1.5 max-w-sm" />}
       </div>
-      {/* No celular os botões descem para uma linha própria, com Continuar à direita, perto do polegar. */}
-      <div className="flex shrink-0 flex-col gap-2 sm:flex-row max-desk:w-full max-desk:flex-row max-desk:justify-end">
-        <Button variant="ghost" onClick={() => (online ? actions.openSeries(item) : actions.openDetails(item))}>
+      <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+        <Button variant="ghost" onClick={open}>
           Detalhes
         </Button>
-        <Button variant="primary" icon={BookOpen} onClick={() => (online ? actions.readSeries(item) : actions.read(item))} disabled={!online && item.missing}>
+        <Button variant="primary" icon={BookOpen} onClick={read} disabled={!online && item.missing}>
           Continuar leitura
         </Button>
       </div>
@@ -68,16 +99,22 @@ function ResumeHero({ item }: { item: LibraryItem }) {
 
 function EmptyHome() {
   const { pickAndImport } = useImport();
+  const info = useHint("Como adicionar quadrinhos", true);
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-14 text-center">
       <Library size={32} className="mb-4 text-accent" aria-hidden />
-      <h2 className="text-2xl font-semibold">Sua biblioteca está vazia</h2>
-      <p className="mt-2 text-base text-muted">{ADD_COMICS_HINT}</p>
+      <h2 className="text-2xl font-semibold">
+        Sua biblioteca está vazia
+        {info.toggle}
+      </h2>
+      <HintText hint={info} className="mt-2 text-base text-muted">
+        {ADD_COMICS_HINT}
+      </HintText>
       <div className="mt-6 flex flex-wrap justify-center gap-2">
-        <Button variant="primary" icon={Plus} onClick={() => void pickAndImport("files")}>
+        <Button phoneIconOnly variant="primary" icon={Plus} onClick={() => void pickAndImport("files")}>
           Adicionar quadrinhos
         </Button>
-        <Button icon={FolderPlus} onClick={() => void pickAndImport("folder")}>
+        <Button phoneIconOnly icon={FolderPlus} onClick={() => void pickAndImport("folder")}>
           Adicionar pasta
         </Button>
       </div>

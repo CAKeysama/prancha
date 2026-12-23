@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Compass } from "lucide-react";
+import { TitledHint } from "../../components/Hint";
+import { Compass, Download, Trash2 } from "lucide-react";
+import { useCompact } from "../../app/platform";
 import { useNav } from "../../app/navigation";
 import { useSettings } from "../../app/settings-context";
 import { Button } from "../../components/Button";
@@ -12,6 +14,7 @@ import { SiteAccessSettings } from "./SiteAccess";
 /** O que não é o leitor e a biblioteca fica aqui, para quem quiser. */
 export function PluginsScreen() {
   const nav = useNav();
+  const phone = useCompact();
   const toast = useToast();
   const { settings, update } = useSettings();
   const installed = settings["plugins.online"];
@@ -34,13 +37,16 @@ export function PluginsScreen() {
         <section aria-label="Fontes de leitura" className="flex items-start gap-4 rounded-lg border border-border bg-surface p-4">
           <Compass size={24} className="mt-0.5 shrink-0 text-muted" aria-hidden />
           <div className="min-w-0 flex-1">
-            <h2 className="font-semibold">Fontes de leitura</h2>
-            <p className="mt-0.5 text-sm text-muted">Procure obras em repositórios de extensões e leia capítulo por capítulo, sem baixar. Extensões são código de terceiros.</p>
+            <TitledHint title="Fontes de leitura" titleClassName="font-semibold" className="mt-0.5 text-sm text-muted">
+              Procure obras em repositórios de extensões e leia capítulo por capítulo, sem baixar. Extensões são código de terceiros.
+            </TitledHint>
           </div>
           {installed ? (
-            <Button onClick={() => setRemoving(true)}>Remover</Button>
+            <Button phoneIconOnly={phone} icon={phone ? Trash2 : undefined} onClick={() => setRemoving(true)}>
+              Remover
+            </Button>
           ) : (
-            <Button variant="primary" onClick={() => void install()}>
+            <Button phoneIconOnly={phone} icon={phone ? Download : undefined} variant="primary" onClick={() => void install()}>
               Instalar
             </Button>
           )}

@@ -4,6 +4,7 @@ import { Button, IconButton } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Sheet } from "../../components/Compact";
 import { Spinner } from "../../components/Feedback";
+import { SourceText } from "../../components/SourceText";
 import { useToast } from "../../components/Toast";
 import { useCompact } from "../../app/platform";
 import { useNav } from "../../app/navigation";
@@ -92,7 +93,7 @@ function Candidates({ series, onChoose }: { series: SeriesCard; onChoose: (c: Mi
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{c.sourceName ?? c.sourceId}</span>
                   <span className="block truncate text-sm text-muted">
-                    {c.title}
+                    <SourceText>{c.title}</SourceText>
                     {c.language && ` · ${languageName(c.language)}`}
                   </span>
                 </span>
@@ -169,7 +170,9 @@ function Confirm({ from, to, onBack, onDone }: { from: SeriesCard; to: Migration
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-semibold">{to.sourceName ?? to.sourceId}</p>
-          <p className="truncate text-sm text-muted">{to.title}</p>
+          <p className="truncate text-sm text-muted">
+            <SourceText>{to.title}</SourceText>
+          </p>
         </div>
       </div>
       <div className="mt-4 min-h-6" aria-live="polite">

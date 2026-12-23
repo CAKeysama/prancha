@@ -61,11 +61,11 @@ export function useCopyReport() {
   return { copy, busy, dialog };
 }
 
-export function CopyReportButton({ children = "Copiar relatório" }: { children?: ReactNode }) {
+export function CopyReportButton({ children = "Copiar relatório", phoneIconOnly }: { children?: ReactNode; phoneIconOnly?: boolean }) {
   const { copy, busy, dialog } = useCopyReport();
   return (
     <>
-      <Button icon={ClipboardCopy} loading={busy} onClick={() => void copy()}>
+      <Button phoneIconOnly={phoneIconOnly} icon={ClipboardCopy} loading={busy} onClick={() => void copy()}>
         {children}
       </Button>
       {dialog}

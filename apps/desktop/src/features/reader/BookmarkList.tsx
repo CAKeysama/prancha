@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SourceText } from "../../components/SourceText";
 import { BookmarkCheck, X } from "lucide-react";
 import { IconButton } from "../../components/Button";
 import { useToast } from "../../components/Toast";
@@ -90,7 +91,7 @@ export function SeriesBookmarks({ seriesId, version }: { seriesId: number; versi
       <div className="flex flex-col gap-2">
         {groupByChapter(list).map((group) => (
           <div key={group.chapterId} className="flex flex-wrap items-center gap-1.5">
-            <h3 className="mr-1 text-sm text-muted">{group.chapterTitle}</h3>
+            <h3 className="mr-1 text-sm text-muted"><SourceText>{group.chapterTitle}</SourceText></h3>
             <ul className="flex flex-wrap gap-1.5" aria-label={`Marcadores de ${group.chapterTitle}`}>
               {group.items.map((item) => (
                 <BookmarkItem

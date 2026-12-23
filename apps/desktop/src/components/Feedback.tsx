@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
+import { useHint } from "./Hint";
 
 export function Spinner({ size = 16, label, className }: { size?: number; label?: string; className?: string }) {
   return (
@@ -56,11 +57,20 @@ export function EmptyState({
   actions?: ReactNode;
   className?: string;
 }) {
+  // No celular a tela vazia mostra só o título e as ações; a explicação abre no ⓘ.
+  const info = useHint(title, Boolean(children));
   return (
     <div className={cn("mx-auto flex max-w-md flex-col items-center px-6 py-16 text-center", className)}>
       <Icon size={28} className="mb-3 text-muted" aria-hidden />
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {children && <div className="mt-1.5 text-base text-muted">{children}</div>}
+      <h2 className="text-lg font-semibold">
+        {title}
+        {info.toggle}
+      </h2>
+      {children && (
+        <div id={info.id} hidden={info.hidden} className="mt-1.5 text-base text-muted">
+          {children}
+        </div>
+      )}
       {actions && <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{actions}</div>}
     </div>
   );

@@ -5,11 +5,19 @@ e as notas das releases e a [página de downloads](https://cakeysama.github.io/p
 
 ## [0.16.0] - 2026-12-23
 
-Uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.
+No Android, as telas mostram só o que importa: explicações abrem num ⓘ e os botões que o ícone já explica ficam só com o ícone. Emoji que vem das fontes vira ícone do app, também no Windows.
 
-### Novidades
+### Melhorias
 
-- **Trocar de fonte**: no menu da obra, **Trocar de fonte** procura a mesma obra em todas as fontes e lista as que têm, com capa, título e idioma, da mais parecida para a menos. Escolhida uma, o Prancha abre a obra nessa fonte e mostra quantos capítulos ela tem, quantos lidos passam, quantos baixados passam e, se for o caso, quantos lidos não existem nela; nada muda antes de tocar em **Trocar**. Lidos, em andamento, posição, marcadores e capítulos baixados passam pelo número do capítulo (2 e 2.0 são o mesmo, 2.5 é outro) ou, sem número, pelo título. Favorito, acompanhamento, coleções, ordem dos capítulos, modo e direção do leitor e o vínculo com o MyAnimeList também vão junto, e a troca não envia nada ao MAL. Tudo acontece de uma vez: uma falha no meio não deixa as duas obras pela metade. A obra antiga sai da biblioteca, e um capítulo baixado que não existe na nova continua na biblioteca como arquivo. Com downloads da obra na fila, a troca espera eles terminarem.
+- **Explicações num ⓘ no Android**: as explicações das Configurações (cada opção e cada seção), da Conta, do MyAnimeList, das cópias de segurança, de Plugins, dos filtros da Biblioteca e das telas vazias ficam recolhidas atrás de um ⓘ ao lado do título, e abrem com um toque. O que é estado atual, como "Silenciadas até…", a versão instalada ou a última sincronização, continua sempre à vista. A lista das Configurações mostra embaixo de cada categoria só o que está escolhido (tema e fonte, modo de leitura, versão, DNS). No Windows tudo continua escrito.
+- **Botões só com o ícone no Android**: limpar caches, exportar e restaurar backup, verificar arquivos, recriar capas, sincronizar, testar notificações, copiar relatório, atualizar extensões, ler e tentar de novo nos Downloads, as ações das notificações selecionadas e os filtros de categoria das Notificações viram botões de ícone. O nome continua para o leitor de tela.
+- **Início no Android**: o cartão de continuar mostra a obra, onde você parou e um botão de ler; tocar na capa abre a obra, no lugar do botão **Detalhes**. As seções têm só a seta no lugar de **Ver tudo**.
+- **Biblioteca no Android**: os cartões mostram a barra de onde você parou ou o ✓ de lida, sem "Parou na página…" e "Não iniciado" escritos, e o topo não repete a contagem de HQs. Grade e Lista ficam só com os ícones.
+- **Menos repetição no Android**: as Notificações não repetem "2 não lidas" no topo nem a categoria em cada aviso (o ícone já diz), e Repositórios deixa o endereço de cada um em Detalhes, no ⋮.
+
+### Correções
+
+- Emoji que vem do texto das fontes, como o olho das visualizações, vira o ícone do app que diz a mesma coisa (olho, estrela, coração, calendário…), e os outros emoji saem do texto. Vale para a página da obra (sinopse, autoria, gêneros, nomes de capítulo e grupos), as sinopses das HQs baixadas, notificações, Downloads e o leitor, no Android e no Windows.
 
 ## [0.15.0] - 2026-12-17
 
@@ -57,6 +65,7 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 - **Verificação anti-robô no Android**: a tela do site abre o endereço que o Cloudflare barrou, e não a página inicial, com o mesmo navegador do pedido. Antes, o site abria sem pedir verificação nenhuma, e tocar em **Pronto** não mudava nada no app. As fontes do Mihon se apresentavam com o identificador do próprio navegador do app ("; wv"), que o Cloudflare e muitos sites tratam como app embutido e barram mesmo depois da verificação, e a tela do site anunciava outra versão do navegador nas dicas de cliente (`Sec-CH-UA`). Agora o identificador é o do Chrome do Android na versão do navegador instalado, as dicas de cliente da tela combinam com ele, e a liberação antiga do site é apagada antes de abrir a tela (com ela no lugar, o site não mostrava o desafio que daria uma nova). A tela também abre o site com os mesmos cabeçalhos do pedido barrado.
 - **Extensões novas do Keiyoushi no Android**: as fontes que usam a biblioteca nova do Keiyoushi (como Astratoons e Sagrado Império da Britannia) falhavam em Explorar, nos detalhes e nos capítulos com "lateinit property title has not been initialized". O Mihon entrega às extensões a obra com o título que ele guardou, e o Prancha entregava só o endereço. Agora o app guarda o título que a lista trouxe e o entrega junto.
 - **Dica dos controles do leitor no Android**: o cartão "Controles do leitor", que aparecia na primeira leitura depois da configuração inicial, só falava de teclas e do mouse, que o celular não tem. No Android ele não aparece mais, nem para quem ficou com ele pendente. No Windows nada muda.
+- **Capítulos das extensões do Keiyoushi no Android**: abrir um capítulo de algumas fontes falhava com "No interface method getJavaScriptWorld". As extensões trazem a própria ponte com o navegador do sistema, feita para a versão do Mihon, mas o Prancha entregava a dele, mais antiga. Agora a extensão usa as próprias classes antes das do app, como no Mihon.
 
 ### Observações
 

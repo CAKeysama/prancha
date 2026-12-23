@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Download, Pause, Play, RefreshCw, X } from "lucide-react";
+import { SourceText } from "../../components/SourceText";
+import { BookOpen, Download, Pause, Play, RefreshCw, ListX, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { EmptyState, ErrorState, ProgressBar, Spinner } from "../../components/Feedback";
 import { PageHeader } from "../../components/PageHeader";
@@ -9,7 +10,7 @@ import { DOWNLOAD_STATUS_LABELS, type DownloadView } from "@prancha/shared/domai
 import { formatBytes } from "@prancha/shared/domain/progress";
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { onDownloadChanged } from "@prancha/shared/services/events";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, useCompact } from "../../app/platform";
 
 const ACTIVE = new Set(["queued", "running", "paused"]);
 
@@ -21,6 +22,7 @@ function pagesFact(item: DownloadView): string {
 
 export function DownloadsScreen() {
   const nav = useNav();
+  const phone = useCompact();
   const toast = useToast();
   const [items, setItems] = useState<DownloadView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,9 +71,13 @@ export function DownloadsScreen() {
       title="Downloads"
       actions={
         items?.some((item) => !ACTIVE.has(item.status)) ? (
-          <Button variant="ghost" onClick={() => void act(() => api.downloadsClearFinished())}>
-            Limpar histórico
-          </Button>
+          phone ? (
+            <IconButton icon={ListX} label="Limpar histórico" onClick={() => void act(() => api.downloadsClearFinished())} />
+          ) : (
+            <Button variant="ghost" onClick={() => void act(() => api.downloadsClearFinished())}>
+              Limpar histórico
+            </Button>
+          )
         ) : undefined
       }
     />
@@ -105,7 +111,7 @@ export function DownloadsScreen() {
                     {item.seriesTitle}
                   </button>
                   <p className="truncate text-sm">
-                    {item.chapterTitle}
+                    <SourceText>{item.chapterTitle}</SourceText>
                     {item.sourceName && <span className="text-muted"> · {item.sourceName}</span>}
                   </p>
                   <p className="truncate text-sm text-muted">{facts.join(" · ")}</p>
@@ -113,12 +119,12 @@ export function DownloadsScreen() {
                   {item.error && <p className="mt-1 text-sm text-danger">{item.error}</p>}
                 </div>
                 {item.status === "completed" && item.comicId !== null && (
-                  <Button icon={BookOpen} onClick={() => nav.navigate({ name: "reader", id: item.comicId! })}>
+                  <Button phoneIconOnly icon={BookOpen} onClick={() => nav.navigate({ name: "reader", id: item.comicId! })}>
                     Ler
                   </Button>
                 )}
                 {(item.status === "failed" || item.status === "cancelled") && (
-                  <Button icon={RefreshCw} onClick={() => void act(() => api.downloadRetry(item.id))}>
+                  <Button phoneIconOnly icon={RefreshCw} onClick={() => void act(() => api.downloadRetry(item.id))}>
                     Tentar de novo
                   </Button>
                 )}

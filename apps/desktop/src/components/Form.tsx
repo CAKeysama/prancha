@@ -1,6 +1,8 @@
 import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Check } from "lucide-react";
 import { cn } from "./cn";
+import { HintText, useHint } from "./Hint";
+import { useCompact } from "../app/platform";
 
 const CONTROL =
   "w-full rounded-md border border-border-control bg-bg px-2.5 text-base text-fg placeholder:text-muted " +
@@ -78,15 +80,23 @@ export function Select({
 }: FieldProps & SelectHTMLAttributes<HTMLSelectElement> & { hideLabel?: boolean }) {
   const auto = useId();
   const inputId = id ?? auto;
+  const info = useHint(label, Boolean(hint));
   return (
     <div className={className}>
-      <label htmlFor={inputId} className={hideLabel ? "sr-only" : "mb-1 block text-sm font-medium"}>
-        {label}
-      </label>
-      <select id={inputId} className={cn(CONTROL, "h-8 pr-7 max-desk:h-10")} {...rest}>
+      <div className={hideLabel ? "sr-only" : "mb-1 flex items-center gap-1"}>
+        <label htmlFor={inputId} className="block text-sm font-medium">
+          {label}
+        </label>
+        {info.toggle}
+      </div>
+      <select id={inputId} aria-describedby={hint ? info.id : undefined} className={cn(CONTROL, "h-8 pr-7 max-desk:h-10")} {...rest}>
         {children}
       </select>
-      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      {hint && (
+        <HintText hint={info} className="mt-1 text-xs text-muted">
+          {hint}
+        </HintText>
+      )}
     </div>
   );
 }
@@ -107,6 +117,7 @@ export function Checkbox({
   hideLabel?: boolean;
 }) {
   const id = useId();
+  const info = useHint(label, Boolean(description) && !hideLabel);
   return (
     <div className="flex items-start gap-2.5">
       <span className="relative mt-0.5 inline-flex size-4 shrink-0">
@@ -116,7 +127,7 @@ export function Checkbox({
           checked={checked}
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked)}
-          aria-describedby={description ? `${id}-d` : undefined}
+          aria-describedby={description ? info.id : undefined}
           className="peer size-4 appearance-none rounded-sm border border-border-control bg-bg checked:border-accent-emphasis checked:bg-accent-emphasis focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
         />
         <Check
@@ -126,14 +137,17 @@ export function Checkbox({
           className="pointer-events-none absolute top-0.5 left-0.5 hidden text-on-emphasis peer-checked:block"
         />
       </span>
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "text-base leading-5"}>
-        {label}
+      <div className={hideLabel ? "sr-only" : "min-w-0"}>
+        <label htmlFor={id} className="text-base leading-5">
+          {label}
+        </label>
+        {info.toggle}
         {description && (
-          <span id={`${id}-d`} className="mt-0.5 block text-sm text-muted">
+          <span id={info.id} hidden={info.hidden} className="mt-0.5 block text-sm text-muted">
             {description}
           </span>
         )}
-      </label>
+      </div>
     </div>
   );
 }
@@ -165,6 +179,7 @@ export function Segmented<T extends string>({
   hideLabel,
   size = "md",
   compactLabels,
+  iconsOnly,
 }: {
   label: string;
   value: T;
@@ -174,6 +189,8 @@ export function Segmented<T extends string>({
   size?: "sm" | "md";
   /** Em janelas estreitas, mostra só os ícones (o texto continua para leitores de tela). */
   compactLabels?: boolean;
+  /** Só os ícones, em qualquer largura (o texto continua para leitores de tela e no tooltip). */
+  iconsOnly?: boolean;
 }) {
   const id = useId();
   return (
@@ -198,6 +215,7 @@ export function Segmented<T extends string>({
               aria-checked={selected}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(o.value)}
+              title={iconsOnly && Icon ? o.label : undefined}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-[5px] px-2.5 font-medium transition-colors",
                 size === "sm" ? "h-6 text-sm max-desk:h-8" : "h-7 text-base max-desk:h-9",
@@ -205,7 +223,7 @@ export function Segmented<T extends string>({
               )}
             >
               {Icon && <Icon size={14} aria-hidden />}
-              <span className={compactLabels && Icon ? "max-md:sr-only" : undefined}>{o.label}</span>
+              <span className={iconsOnly && Icon ? "sr-only" : compactLabels && Icon ? "max-md:sr-only" : undefined}>{o.label}</span>
               {selected && <span className="sr-only"> (selecionado)</span>}
             </button>
           );
@@ -227,16 +245,18 @@ export function Switch({
   onChange: (v: boolean) => void;
 }) {
   const id = useId();
+  const info = useHint(label, Boolean(description));
   return (
     <div className="flex items-start justify-between gap-4">
       <div>
         <label htmlFor={id} className="text-base font-medium">
           {label}
         </label>
+        {info.toggle}
         {description && (
-          <p id={`${id}-d`} className="text-sm text-muted">
+          <HintText hint={info} className="text-sm text-muted">
             {description}
-          </p>
+          </HintText>
         )}
       </div>
       <button
@@ -244,7 +264,7 @@ export function Switch({
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-describedby={description ? `${id}-d` : undefined}
+        aria-describedby={description ? info.id : undefined}
         onClick={() => onChange(!checked)}
         className={cn(
           "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
@@ -351,6 +371,8 @@ export function ChoiceCards<T extends string>({
   className?: string;
 }) {
   const id = useId();
+  // No celular o cartão mostra só a opção (a amostra e o nome); a descrição fica para o leitor de tela.
+  const phone = useCompact();
   return (
     <div>
       <span id={id} className={hideLabel ? "sr-only" : "mb-2 block text-sm font-medium"}>
@@ -377,7 +399,7 @@ export function ChoiceCards<T extends string>({
               <span className="flex items-start justify-between gap-2">
                 <span className="min-w-0">
                   <span className="block text-base font-medium text-fg">{o.label}</span>
-                  {o.description && <span className="mt-0.5 block text-sm text-muted">{o.description}</span>}
+                  {o.description && <span className={phone ? "sr-only" : "mt-0.5 block text-sm text-muted"}>{o.description}</span>}
                 </span>
                 <span
                   aria-hidden
