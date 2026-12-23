@@ -3,14 +3,6 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.15.1] - 2026-12-23
-
-No Android, o leitor não mostra mais a dica de teclado e mouse.
-
-### Correções
-
-- **Dica dos controles do leitor no Android**: o cartão "Controles do leitor", que aparecia na primeira leitura depois da configuração inicial, só falava de teclas e do mouse, que o celular não tem. No Android ele não aparece mais, nem para quem ficou com ele pendente. No Windows nada muda.
-
 ## [0.15.0] - 2026-12-17
 
 O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
@@ -53,6 +45,7 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 - No Android, trocar para o tema claro com o app aberto deixava a faixa atrás das barras do sistema escura, com os ícones escuros por cima; ao abrir já no tema claro, a faixa ficava lilás. Voltar de uma tela aberta por um botão de outra (como Repositórios, aberta em Extensões) voltava ao Início em vez da tela anterior.
 - **Verificação anti-robô no Android**: a tela do site abre o endereço que o Cloudflare barrou, e não a página inicial, com o mesmo navegador do pedido. Antes, o site abria sem pedir verificação nenhuma, e tocar em **Pronto** não mudava nada no app. As fontes do Mihon se apresentavam com o identificador do próprio navegador do app ("; wv"), que o Cloudflare e muitos sites tratam como app embutido e barram mesmo depois da verificação, e a tela do site anunciava outra versão do navegador nas dicas de cliente (`Sec-CH-UA`). Agora o identificador é o do Chrome do Android na versão do navegador instalado, as dicas de cliente da tela combinam com ele, e a liberação antiga do site é apagada antes de abrir a tela (com ela no lugar, o site não mostrava o desafio que daria uma nova). A tela também abre o site com os mesmos cabeçalhos do pedido barrado.
 - **Extensões novas do Keiyoushi no Android**: as fontes que usam a biblioteca nova do Keiyoushi (como Astratoons e Sagrado Império da Britannia) falhavam em Explorar, nos detalhes e nos capítulos com "lateinit property title has not been initialized". O Mihon entrega às extensões a obra com o título que ele guardou, e o Prancha entregava só o endereço. Agora o app guarda o título que a lista trouxe e o entrega junto.
+- **Dica dos controles do leitor no Android**: o cartão "Controles do leitor", que aparecia na primeira leitura depois da configuração inicial, só falava de teclas e do mouse, que o celular não tem. No Android ele não aparece mais, nem para quem ficou com ele pendente. No Windows nada muda.
 
 ### Observações
 
