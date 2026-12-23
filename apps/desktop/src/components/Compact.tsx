@@ -74,6 +74,44 @@ export function SelectChip<T extends string>({ label, value, options, onChange }
   );
 }
 
+interface ActionTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  icon: LucideIcon;
+  /** Estado ligado (favorito, acompanhando): fundo de destaque. */
+  active?: boolean;
+  /** Classe do ícone (cor, preenchimento, animação). */
+  iconClassName?: string;
+  iconFilled?: boolean;
+  onIconAnimationEnd?: () => void;
+  /** Nome acessível: o bloco mostra só o ícone. */
+  label: string;
+}
+
+/**
+ * Botão em bloco só com o ícone, para a fileira de ações da obra no celular. A regra do Gustavo: o que dá para dizer
+ * com um botão fica só no botão, sem texto; o estado (favorito, acompanhando) aparece no ícone preenchido e no fundo.
+ */
+export const ActionTile = forwardRef<HTMLButtonElement, ActionTileProps>(function ActionTile(
+  { icon: Icon, active, iconClassName, iconFilled, onIconAnimationEnd, label, className, type, ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type ?? "button"}
+      aria-label={label}
+      className={cn(
+        "flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl border",
+        "transition-[background-color,color,transform] duration-100 active:scale-[0.98] active:bg-active disabled:cursor-not-allowed disabled:opacity-60",
+        active ? "border-transparent bg-accent-subtle text-accent-fg" : "border-border bg-surface text-fg",
+        className,
+      )}
+      {...rest}
+    >
+      <Icon size={22} aria-hidden className={iconClassName} fill={iconFilled ? "currentColor" : "none"} onAnimationEnd={onIconAnimationEnd} />
+    </button>
+  );
+});
+
 /** O "⋮" da barra de topo: as ações que não cabem como ícone vão para uma folha. */
 export function OverflowMenu({ label = "Mais opções", items }: { label?: string; items: MenuEntry[] }) {
   return <Menu label={label} items={items} trigger={(p) => <IconButton {...p} icon={MoreVertical} label={label} />} />;
