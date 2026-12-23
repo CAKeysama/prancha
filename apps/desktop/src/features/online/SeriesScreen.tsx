@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CheckSquare, ChevronDown, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
@@ -120,6 +120,8 @@ const ChapterRow = memo(function ChapterRow({
   busy,
   hasPrevious,
   showGroup,
+  compact,
+  selecting,
   actions,
 }: {
   chapter: ChapterView;
@@ -127,6 +129,10 @@ const ChapterRow = memo(function ChapterRow({
   busy: boolean;
   hasPrevious: boolean;
   showGroup: boolean;
+  /** Celular: tocar abre o capítulo e as ações ficam no toque longo, para a linha mostrar só o capítulo. */
+  compact: boolean;
+  /** Celular com capítulos selecionados: as caixas aparecem e o toque marca ou desmarca. */
+  selecting: boolean;
   actions: RowActions;
 }) {
   const download = chapter.download;
@@ -138,76 +144,169 @@ const ChapterRow = memo(function ChapterRow({
   const details = [
     showGroup ? groupLabel(chapter.group) : null,
     chapter.publishedAt ? publishedDate(chapter.publishedAt) : null,
-    CHAPTER_STATE_LABELS[chapter.state],
+    // No celular, "Disponível online" em toda linha é ruído: só aparece o que difere do normal (baixado, na biblioteca).
+    compact && chapter.state === "available" ? null : CHAPTER_STATE_LABELS[chapter.state],
     started && chapter.progress ? `Página ${chapter.progress.pageIndex + 1} de ${chapter.progress.pageCount}` : null,
   ].filter(Boolean);
   const name = chapter.number ? `${chapter.number} ${chapter.title}` : chapter.title;
+  const selectable = chapter.state !== "offline" && !active;
+  const menuButton = useRef<HTMLButtonElement | null>(null);
+  const lines = (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={cn("truncate", read ? "font-normal text-muted" : "font-medium")}>
+          {chapter.number && <span className="mr-2 text-muted">{chapter.number}</span>}
+          {chapter.title}
+        </span>
+        {chapter.isNew && (
+          <span className="shrink-0 rounded-full border border-accent/40 px-1.5 py-px text-[11px] leading-4 font-semibold text-accent-fg" data-testid="chapter-new">
+            Novo
+          </span>
+        )}
+        <StateMark state={chapter.readState} />
+      </span>
+      <span className={cn("block truncate text-sm text-muted", read && "text-muted/80")}>{details.join(" · ")}</span>
+    </>
+  );
+  const tap = selecting ? () => selectable && actions.onSelect(chapter.id, !selected) : () => actions.onRead(chapter.id);
   return (
     <li
       data-testid="chapter"
       data-read-state={chapter.readState}
       data-new={chapter.isNew || undefined}
+      data-selected={(compact && selected) || undefined}
       className={cn(
         "flex items-center gap-3 border-b border-border py-2.5 last:border-b-0",
         chapter.readState === "reading" && "-mx-2 rounded-md border-transparent bg-accent-subtle px-2",
+        compact && selected && "-mx-2 rounded-md border-transparent bg-accent-subtle px-2",
       )}
+      onContextMenu={
+        compact
+          ? (e) => {
+              // No Android o toque longo chega como `contextmenu`: abre as ações do capítulo numa folha.
+              e.preventDefault();
+              if (!selecting) menuButton.current?.click();
+            }
+          : undefined
+      }
     >
-      {chapter.state !== "offline" && !active && <Checkbox label={`Selecionar ${chapter.title}`} hideLabel checked={selected} onChange={(on) => actions.onSelect(chapter.id, on)} />}
-      <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2">
-          <span className={cn("truncate", read ? "font-normal text-muted" : "font-medium")}>
-            {chapter.number && <span className="mr-2 text-muted">{chapter.number}</span>}
-            {chapter.title}
-          </span>
-          {chapter.isNew && (
-            <span className="shrink-0 rounded-full border border-accent/40 px-1.5 py-px text-[11px] leading-4 font-semibold text-accent-fg" data-testid="chapter-new">
-              Novo
+      {compact ? (
+        <>
+          {selecting && selectable && <Checkbox label={`Selecionar ${chapter.title}`} hideLabel checked={selected} onChange={(on) => actions.onSelect(chapter.id, on)} />}
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              aria-label={selecting ? `Selecionar ${name}` : `Ler ${name}`}
+              aria-describedby={statusId}
+              onClick={tap}
+              className="block w-full min-w-0 rounded-md py-1 text-left select-none [-webkit-touch-callout:none]"
+            >
+              {lines}
+            </button>
+            <span id={statusId} className="sr-only">
+              {READ_STATE_LABELS[chapter.readState]}
+              {chapter.isNew ? ", novo" : ""}
             </span>
-          )}
-          <StateMark state={chapter.readState} />
-        </p>
-        <p className={cn("truncate text-sm text-muted", read && "text-muted/80")}>{details.join(" · ")}</p>
-        <span id={statusId} className="sr-only">
-          {READ_STATE_LABELS[chapter.readState]}
-          {chapter.isNew ? ", novo" : ""}
-        </span>
-        {active && download && (
-          <div className="mt-1.5 flex max-w-sm items-center gap-2">
-            <ProgressBar value={download.pagesTotal ? download.pagesDone / download.pagesTotal : 0} label={`Download de ${chapter.title}`} />
-            <span className="shrink-0 text-xs text-muted">
-              {DOWNLOAD_STATUS_LABELS[download.status]}
-              {download.pagesTotal > 0 && ` ${download.pagesDone}/${download.pagesTotal}`}
+            {active && download && (
+              <div className="mt-1.5 flex items-center gap-2">
+                <ProgressBar value={download.pagesTotal ? download.pagesDone / download.pagesTotal : 0} label={`Download de ${chapter.title}`} />
+                <span className="shrink-0 text-xs text-muted">
+                  {DOWNLOAD_STATUS_LABELS[download.status]}
+                  {download.pagesTotal > 0 && ` ${download.pagesDone}/${download.pagesTotal}`}
+                </span>
+              </div>
+            )}
+            {failed && download?.error && <p className="mt-1 text-sm text-danger">{download.error}</p>}
+          </div>
+          <Menu
+            label={`Ações de ${name}`}
+            items={[
+              read
+                ? { label: "Marcar como não lido", icon: UnreadTicks, disabled: busy, onSelect: () => actions.onSetRead(chapter.id, false) }
+                : { label: "Marcar como lido", icon: ReadTicks, disabled: busy, onSelect: () => actions.onSetRead(chapter.id, true) },
+              { label: "Marcar anteriores como lidos", icon: ReadPrevious, disabled: busy || !hasPrevious, onSelect: () => actions.onReadPrevious(chapter.id) },
+              ...(active && download
+                ? [{ label: "Cancelar download", icon: X, onSelect: () => actions.onCancel(chapter.id, download.id) }]
+                : chapter.state !== "offline"
+                  ? [{ label: failed ? "Tentar baixar de novo" : "Baixar", icon: failed ? RefreshCw : Download, onSelect: () => actions.onDownload(chapter.id) }]
+                  : []),
+              ...(selectable ? [{ label: "Selecionar", icon: CheckSquare, onSelect: () => actions.onSelect(chapter.id, true) }] : []),
+            ]}
+            trigger={(p) => (
+              <button
+                {...p}
+                ref={(el) => {
+                  p.ref(el);
+                  menuButton.current = el;
+                }}
+                type="button"
+                hidden
+                tabIndex={-1}
+                aria-label={`Ações de ${name}`}
+              />
+            )}
+          />
+        </>
+      ) : (
+        <>
+          {chapter.state !== "offline" && !active && <Checkbox label={`Selecionar ${chapter.title}`} hideLabel checked={selected} onChange={(on) => actions.onSelect(chapter.id, on)} />}
+          <div className="min-w-0 flex-1">
+            <p className="flex min-w-0 items-center gap-2">
+              <span className={cn("truncate", read ? "font-normal text-muted" : "font-medium")}>
+                {chapter.number && <span className="mr-2 text-muted">{chapter.number}</span>}
+                {chapter.title}
+              </span>
+              {chapter.isNew && (
+                <span className="shrink-0 rounded-full border border-accent/40 px-1.5 py-px text-[11px] leading-4 font-semibold text-accent-fg" data-testid="chapter-new">
+                  Novo
+                </span>
+              )}
+              <StateMark state={chapter.readState} />
+            </p>
+            <p className={cn("truncate text-sm text-muted", read && "text-muted/80")}>{details.join(" · ")}</p>
+            <span id={statusId} className="sr-only">
+              {READ_STATE_LABELS[chapter.readState]}
+              {chapter.isNew ? ", novo" : ""}
+            </span>
+            {active && download && (
+              <div className="mt-1.5 flex max-w-sm items-center gap-2">
+                <ProgressBar value={download.pagesTotal ? download.pagesDone / download.pagesTotal : 0} label={`Download de ${chapter.title}`} />
+                <span className="shrink-0 text-xs text-muted">
+                  {DOWNLOAD_STATUS_LABELS[download.status]}
+                  {download.pagesTotal > 0 && ` ${download.pagesDone}/${download.pagesTotal}`}
+                </span>
+              </div>
+            )}
+            {failed && download?.error && <p className="mt-1 text-sm text-danger">{download.error}</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label={`Ações de leitura de ${name}`}>
+            {read ? (
+              <IconButton icon={UnreadTicks} label="Marcar como não lido" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} disabled={busy} onClick={() => actions.onSetRead(chapter.id, false)} />
+            ) : (
+              <IconButton icon={ReadTicks} label="Marcar como lido" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} disabled={busy} onClick={() => actions.onSetRead(chapter.id, true)} />
+            )}
+            <IconButton
+              icon={ReadPrevious}
+              label="Marcar capítulos anteriores como lidos"
+              tooltipDelay={TOOLTIP_DELAY_MS}
+              aria-describedby={statusId}
+              disabled={busy || !hasPrevious}
+              onClick={() => actions.onReadPrevious(chapter.id)}
+            />
+            {/* O lugar do download existe mesmo sem botão: os ícones ficam alinhados em coluna na lista inteira. */}
+            <span className="inline-flex size-8 items-center justify-center">
+              {active && download ? (
+                <IconButton icon={X} label="Cancelar download" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} onClick={() => actions.onCancel(chapter.id, download.id)} />
+              ) : chapter.state !== "offline" ? (
+                <IconButton icon={failed ? RefreshCw : Download} label={failed ? "Tentar baixar de novo" : "Baixar capítulo"} tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} onClick={() => actions.onDownload(chapter.id)} />
+              ) : null}
             </span>
           </div>
-        )}
-        {failed && download?.error && <p className="mt-1 text-sm text-danger">{download.error}</p>}
-      </div>
-      <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label={`Ações de leitura de ${name}`}>
-        {read ? (
-          <IconButton icon={UnreadTicks} label="Marcar como não lido" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} disabled={busy} onClick={() => actions.onSetRead(chapter.id, false)} />
-        ) : (
-          <IconButton icon={ReadTicks} label="Marcar como lido" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} disabled={busy} onClick={() => actions.onSetRead(chapter.id, true)} />
-        )}
-        <IconButton
-          icon={ReadPrevious}
-          label="Marcar capítulos anteriores como lidos"
-          tooltipDelay={TOOLTIP_DELAY_MS}
-          aria-describedby={statusId}
-          disabled={busy || !hasPrevious}
-          onClick={() => actions.onReadPrevious(chapter.id)}
-        />
-        {/* O lugar do download existe mesmo sem botão: os ícones ficam alinhados em coluna na lista inteira. */}
-        <span className="inline-flex size-8 items-center justify-center">
-          {active && download ? (
-            <IconButton icon={X} label="Cancelar download" tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} onClick={() => actions.onCancel(chapter.id, download.id)} />
-          ) : chapter.state !== "offline" ? (
-            <IconButton icon={failed ? RefreshCw : Download} label={failed ? "Tentar baixar de novo" : "Baixar capítulo"} tooltipDelay={TOOLTIP_DELAY_MS} aria-describedby={statusId} onClick={() => actions.onDownload(chapter.id)} />
-          ) : null}
-        </span>
-      </div>
-      <Button icon={BookOpen} onClick={() => actions.onRead(chapter.id)}>
-        Ler
-      </Button>
+          <Button icon={BookOpen} onClick={() => actions.onRead(chapter.id)}>
+            Ler
+          </Button>
+        </>
+      )}
     </li>
   );
 });
@@ -277,6 +376,8 @@ function SimilarNotice({ report, onOpen, onDismiss }: { report: SimilarReport; o
 export function SeriesScreen({ id }: { id: number }) {
   const nav = useNav();
   const compact = useCompact();
+  const [moreInfo, setMoreInfo] = useState(false);
+  const infoId = useId();
   const toast = useToast();
   const actions = useComicActions();
   const { version } = useLibraryVersion();
@@ -289,6 +390,16 @@ export function SeriesScreen({ id }: { id: number }) {
   }, [view, id]);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const anySelected = selected.size > 0;
+  useEffect(() => {
+    // No celular, Esc e o Voltar do Android (que manda Esc quando há `data-batch-bar`) limpam a seleção.
+    if (!compact || !anySelected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelected(new Set());
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [compact, anySelected]);
   const [similarOf, setSimilarOf] = useState<{ id: number; report: SimilarReport } | null>(null);
   const [, setDismissals] = useState(0);
   // Consulta só o banco local; volta a olhar quando a biblioteca muda (guardar, favoritar, importar).
@@ -574,6 +685,7 @@ export function SeriesScreen({ id }: { id: number }) {
     searchAcrossSources(view.title);
     nav.navigate({ name: "explore" });
   };
+  const selecting = compact && selected.size > 0;
   const readLabel = view.readStatus === "reading" ? "Continuar" : view.readStatus === "completed" ? "Ler novamente" : "Começar a ler";
   const menuItems: MenuEntry[] = [
     {
@@ -639,6 +751,11 @@ export function SeriesScreen({ id }: { id: number }) {
           <div className="min-w-0 flex-1">
             {compact && (
               <div className="mb-4 space-y-3">
+                {view.status && (
+                  <p className="text-center text-sm text-muted" data-testid="series-status">
+                    {SERIES_STATUS_LABELS[view.status] ?? view.status}
+                  </p>
+                )}
                 <div role="group" aria-label={`Ações para ${view.title}`} className="flex gap-2">
                   <StateToggle tile icon={Star} motion="pop" active={view.favorite} activeText="Favorito" inactiveText="Favoritar" onToggle={() => void toggleFavorite()} testId="series-favorite" />
                   <ActionTile icon={FolderPlus} iconClassName="text-muted" onClick={() => actions.seriesCollections(view.id)}>
@@ -653,10 +770,24 @@ export function SeriesScreen({ id }: { id: number }) {
                 )}
               </div>
             )}
-            {view.summary && <p className="mb-3 whitespace-pre-line">{view.summary}</p>}
-            <dl>
+            {view.summary && <p className={cn("mb-3 whitespace-pre-line", compact && !moreInfo && "mb-1 line-clamp-3")}>{view.summary}</p>}
+            {compact && (
+              // No celular a sinopse fica em três linhas e os dados da obra ficam atrás de "Ver mais"; a situação, que
+              // importa mais, fica à vista em cima dos botões.
+              <button
+                type="button"
+                aria-expanded={moreInfo}
+                aria-controls={infoId}
+                onClick={() => setMoreInfo((open) => !open)}
+                className="-ml-1 inline-flex h-9 items-center gap-1 rounded-md px-1 text-sm font-medium text-accent-fg active:bg-active"
+              >
+                {moreInfo ? "Ver menos" : "Ver mais"}
+                <ChevronDown size={16} aria-hidden className={cn("transition-transform", moreInfo && "rotate-180")} />
+              </button>
+            )}
+            <dl id={infoId} hidden={compact && !moreInfo}>
               {view.author && <Fact label="Autoria">{view.author}</Fact>}
-              {view.status && <Fact label="Situação">{SERIES_STATUS_LABELS[view.status] ?? view.status}</Fact>}
+              {view.status && !compact && <Fact label="Situação">{SERIES_STATUS_LABELS[view.status] ?? view.status}</Fact>}
               {view.genres.length > 0 && <Fact label="Gêneros">{view.genres.join(", ")}</Fact>}
               <Fact label="Fonte">{view.sourceName ?? "Fonte não instalada"}</Fact>
               {view.language && <Fact label="Idioma">{languageName(view.language)}</Fact>}
@@ -665,14 +796,19 @@ export function SeriesScreen({ id }: { id: number }) {
             </dl>
             <SeriesBookmarks seriesId={view.id} version={version} />
 
-            <div className="mt-6 mb-1 flex flex-wrap items-center gap-2">
+            <div className="mt-6 mb-1 flex flex-wrap items-center gap-2" data-batch-bar={selecting || undefined}>
+              {selecting && <IconButton icon={X} label="Limpar seleção" onClick={() => setSelected(new Set())} className="-ml-2" />}
               <h2 className="flex-1 text-base font-semibold">
-                Capítulos
+                {selecting ? `${selected.size} ${selected.size === 1 ? "selecionado" : "selecionados"}` : "Capítulos"}
                 {refreshing && <Spinner size={14} className="ml-2 align-middle" />}
               </h2>
-              <Button size="sm" variant="ghost" icon={SortIcon} onClick={() => void toggleSort()}>
-                {view.chapterSort === "asc" ? "Do primeiro ao último" : "Do último ao primeiro"}
-              </Button>
+              {compact ? (
+                <IconButton icon={SortIcon} label={view.chapterSort === "asc" ? "Do primeiro ao último" : "Do último ao primeiro"} onClick={() => void toggleSort()} />
+              ) : (
+                <Button size="sm" variant="ghost" icon={SortIcon} onClick={() => void toggleSort()}>
+                  {view.chapterSort === "asc" ? "Do primeiro ao último" : "Do último ao primeiro"}
+                </Button>
+              )}
               {downloadable.length > 0 && (
                 <span className="relative inline-flex">
                   <IconButton
@@ -707,6 +843,8 @@ export function SeriesScreen({ id }: { id: number }) {
                   busy={busy.has(chapter.id)}
                   hasPrevious={chapter.order > firstOrder}
                   showGroup={view.groups.length > 0}
+                  compact={compact}
+                  selecting={selecting}
                   actions={rowActions}
                 />
               ))}

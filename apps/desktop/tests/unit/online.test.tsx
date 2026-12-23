@@ -1,7 +1,7 @@
 // Telas de repositórios, extensões, Explorar, obra e downloads, com o backend simulado.
 // O caminho de verdade, com extensão real e servidor local, é coberto por tests/e2e/extensions.spec.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { App } from "../../src/app/App";
@@ -858,6 +858,49 @@ describe("Obra e capítulos", () => {
       expect(screen.getByRole("button", { name: "Continuar" })).toBeTruthy();
       await userEvent.click(within(header).getByRole("button", { name: "Mais ações para Obra" }));
       expect(await screen.findByRole("menuitem", { name: /Procurar em outras fontes/ })).toBeTruthy();
+    } finally {
+      window.matchMedia = phone;
+    }
+  });
+
+  it("no celular o capítulo só mostra o nome: tocar lê, o toque longo traz as ações, e os dados da obra ficam em Ver mais", async () => {
+    const phone = window.matchMedia;
+    window.matchMedia = (query: string) => ({ ...phone(query), matches: query.includes("max-width") || phone(query).matches }) as MediaQueryList;
+    try {
+      const chapters = [chapter(1, "Um", { order: 0 }), chapter(2, "Dois", { order: 1 })];
+      handlers.series_stored = () => view(chapters, { author: "Fulana", status: "ongoing" });
+      handlers.series_open = handlers.series_stored;
+      handlers.chapters_set_read = () => [{ id: 2, seriesId: 1, readState: "read", isNew: false, completedAt: 1 }];
+      await openSeries();
+      const rows = await screen.findAllByTestId("chapter");
+      const dois = rows.find((row) => row.textContent?.includes("Dois"))!;
+      // Só o botão do capítulo: sem Ler, sem caixa de seleção e sem os ícones de ação.
+      expect(within(dois).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Ler 2 Dois"]);
+      expect(within(dois).queryByRole("checkbox")).toBeNull();
+
+      // Situação à vista; autoria só depois de Ver mais.
+      expect(screen.getByTestId("series-status").textContent).toBe("Em publicação");
+      expect(screen.getByText("Fulana")).not.toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Ver mais" }));
+      expect(screen.getByText("Fulana")).toBeVisible();
+
+      fireEvent.contextMenu(dois);
+      const sheet = await screen.findByRole("menu", { name: "Ações de 2 Dois" });
+      expect(within(sheet).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Marcar como lido", "Marcar anteriores como lidos", "Baixar", "Selecionar"]);
+      await userEvent.click(within(sheet).getByRole("menuitem", { name: "Marcar como lido" }));
+      await waitFor(() => expect(calls.find((c) => c.cmd === "chapters_set_read")?.args).toEqual({ ids: [2], read: true }));
+
+      // Selecionar mostra as caixas e o toque passa a marcar; o X limpa.
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      fireEvent.contextMenu(screen.getAllByTestId("chapter").find((row) => row.textContent?.includes("Dois"))!);
+      await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Selecionar" }));
+      expect(await screen.findByRole("heading", { name: "1 selecionado" })).toBeTruthy();
+      const um = screen.getAllByTestId("chapter").find((row) => row.textContent?.includes("Um"))!;
+      await userEvent.click(within(um).getByRole("button", { name: "Selecionar 1 Um" }));
+      expect(screen.getByRole("heading", { name: "2 selecionados" })).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: "Limpar seleção" }));
+      expect(screen.getByRole("heading", { name: "Capítulos" })).toBeTruthy();
+      expect(calls.some((c) => c.cmd === "chapter_open")).toBe(false);
     } finally {
       window.matchMedia = phone;
     }
