@@ -1,4 +1,5 @@
 // Configurações › Integrações: conectar e desconectar a conta do MyAnimeList e ver a fila de sincronização.
+import { useHint } from "../../components/Hint";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link2, LogOut, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "../../components/Button";
@@ -64,6 +65,7 @@ export function MalSettings({ anchor }: { anchor: (id: string, children: ReactNo
   const state = status?.state ?? "disconnected";
   const connected = state !== "disconnected";
   const badge = BADGE[state];
+  const about = useHint("Como funciona a integração", true);
 
   let text: string;
   if (!status) text = "Carregando…";
@@ -82,6 +84,7 @@ export function MalSettings({ anchor }: { anchor: (id: string, children: ReactNo
             <div className="min-w-56 flex-1">
               <p className="flex items-center gap-2 font-medium">
                 <Link2 size={16} aria-hidden /> MyAnimeList
+                {about.toggle}
                 <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", badge.className)} data-testid="mal-state">
                   {badge.text}
                 </span>
@@ -103,13 +106,13 @@ export function MalSettings({ anchor }: { anchor: (id: string, children: ReactNo
                 )
               )}
               {connected && busy !== "connect" && (
-                <Button variant="danger" icon={LogOut} disabled={busy !== null} loading={busy === "disconnect"} onClick={() => setConfirmDisconnect(true)}>
+                <Button phoneIconOnly variant="danger" icon={LogOut} disabled={busy !== null} loading={busy === "disconnect"} onClick={() => setConfirmDisconnect(true)}>
                   Desconectar
                 </Button>
               )}
             </div>
           </div>
-          <p className="mt-3 border-t border-border pt-3 text-sm text-muted">
+          <p id={about.id} hidden={about.hidden} className="mt-3 border-t border-border pt-3 text-sm text-muted">
             Com a conta conectada, cada obra das fontes é associada à obra do MyAnimeList ao ser aberta, e o número de capítulos lidos é atualizado quando você termina um capítulo no leitor. Abrir uma obra ou um capítulo não muda nada no MAL. O Prancha nunca marca uma obra como concluída e não diminui um progresso mais adiantado no MAL. Você entra pelo site do MyAnimeList; o Prancha não vê sua senha e guarda o acesso cifrado neste {DEVICE}.
           </p>
         </div>,
@@ -145,11 +148,11 @@ export function MalSettings({ anchor }: { anchor: (id: string, children: ReactNo
           </div>
           {connected && (
             <div className="flex flex-wrap gap-2">
-              <Button icon={RefreshCw} disabled={busy !== null || !status || (status.pending === 0 && status.failures.length === 0)} loading={busy === "retry"} onClick={() => void run("retry", api.malRetry, "Sincronizando agora")}>
+              <Button phoneIconOnly icon={RefreshCw} disabled={busy !== null || !status || (status.pending === 0 && status.failures.length === 0)} loading={busy === "retry"} onClick={() => void run("retry", api.malRetry, "Sincronizando agora")}>
                 Tentar agora
               </Button>
               {status && status.failures.length > 0 && (
-                <Button variant="ghost" icon={Trash2} disabled={busy !== null} loading={busy === "discard"} onClick={() => void run("discard", api.malDiscardFailed, "Atualizações descartadas")}>
+                <Button phoneIconOnly variant="ghost" icon={Trash2} disabled={busy !== null} loading={busy === "discard"} onClick={() => void run("discard", api.malDiscardFailed, "Atualizações descartadas")}>
                   Descartar falhas
                 </Button>
               )}

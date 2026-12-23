@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { TitledHint } from "../../components/Hint";
 import { Ban, Check, LayoutGrid, List, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
@@ -539,6 +540,7 @@ export function LibraryScreen({ preset }: { preset: LibraryPreset }) {
           <Segmented
             label="Modo de visualização"
             hideLabel
+            iconsOnly
             value={view}
             onChange={(v) => void update("library.view", v)}
             options={[
@@ -546,8 +548,9 @@ export function LibraryScreen({ preset }: { preset: LibraryPreset }) {
               { value: "list", label: "Lista", icon: List },
             ]}
           />
-          <p className="mt-4 text-sm font-medium">Filtrar</p>
-          <p className="text-xs text-muted">Um toque inclui, outro exclui, o terceiro tira o filtro.</p>
+          <TitledHint title="Filtrar" titleClassName="mt-4 text-sm font-medium" className="text-xs text-muted">
+            Um toque inclui, outro exclui, o terceiro tira o filtro.
+          </TitledHint>
           {(allowStatus || allowFavorites) && (
             <ChipRow label="Estado de leitura e favoritos" className="mt-1">
               {allowStatus &&

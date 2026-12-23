@@ -1,5 +1,6 @@
 // Cópias de segurança: exportar, restaurar (de arquivo, de cópia automática ou arrastando o arquivo para a janela)
 // e o aviso depois de uma restauração. A troca dos dados acontece no backend, na abertura seguinte.
+import { HintText, TitledHint, useHint } from "../../components/Hint";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArchiveRestore, DatabaseBackup, FolderOpen, RotateCcw, TriangleAlert } from "lucide-react";
 import { Button } from "../../components/Button";
@@ -187,6 +188,7 @@ export function BackupNotice() {
 /** Grupo "Cópias de segurança" em Configurações › Armazenamento. */
 export function BackupGroup({ anchor }: { anchor: (id: string, children: ReactNode) => ReactNode }) {
   const toast = useToast();
+  const info = useHint("Cópias de segurança", true);
   const [copies, setCopies] = useState<BackupCopy[] | null>(null);
   const [exporting, setExporting] = useState(false);
   const refresh = () => void api.backupList().then(setCopies).catch(() => setCopies([]));
@@ -215,24 +217,24 @@ export function BackupGroup({ anchor }: { anchor: (id: string, children: ReactNo
       <div>
         <h3 id="settings-backup-title" className="font-semibold">
           Cópias de segurança
+          {info.toggle}
         </h3>
-        <p className="text-sm text-muted">
+        <HintText hint={info} className="text-sm text-muted">
           Biblioteca, progresso, estados de leitura, coleções, Leitura Guiada, obras online, repositórios e extensões. Arquivos de HQ e capítulos baixados não entram no
           backup: guarde essas pastas à parte.
-        </p>
+        </HintText>
       </div>
       {anchor(
         "backup-exportar",
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
           <div className="min-w-56 flex-1">
-            <p className="font-medium">Backup em arquivo</p>
-            <p className="text-sm text-muted">Um arquivo .prancha-backup para guardar ou levar a outro computador. A conta do MyAnimeList e a telemetria não vão junto.</p>
+            <TitledHint title="Backup em arquivo">Um arquivo .prancha-backup para guardar ou levar a outro computador. A conta do MyAnimeList e a telemetria não vão junto.</TitledHint>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
-            <Button icon={DatabaseBackup} loading={exporting} onClick={() => void exportBackup()}>
+            <Button phoneIconOnly icon={DatabaseBackup} loading={exporting} onClick={() => void exportBackup()}>
               Exportar backup…
             </Button>
-            <Button icon={FolderOpen} onClick={() => void pick()}>
+            <Button phoneIconOnly icon={FolderOpen} onClick={() => void pick()}>
               Restaurar de arquivo…
             </Button>
           </div>
@@ -241,8 +243,7 @@ export function BackupGroup({ anchor }: { anchor: (id: string, children: ReactNo
       {anchor(
         "backup-automaticas",
         <div>
-          <p className="font-medium">Cópias automáticas</p>
-          <p className="text-sm text-muted">Uma por dia e uma antes de cada atualização do banco ou restauração, guardadas na pasta de dados.</p>
+          <TitledHint title="Cópias automáticas">Uma por dia e uma antes de cada atualização do banco ou restauração, guardadas na pasta de dados.</TitledHint>
           {copies === null ? (
             <Spinner label="Carregando…" className="mt-2" />
           ) : copies.length === 0 ? (
@@ -257,7 +258,7 @@ export function BackupGroup({ anchor }: { anchor: (id: string, children: ReactNo
                       {formatDate(c.createdAt)} · {formatBytes(c.bytes)}
                     </p>
                   </div>
-                  <Button size="sm" icon={ArchiveRestore} aria-label={`Restaurar cópia ${KIND_LABELS[c.kind].toLowerCase()} de ${formatDate(c.createdAt)}`} onClick={() => openRestore({ kind: "auto", name: c.name })}>
+                  <Button phoneIconOnly size="sm" icon={ArchiveRestore} aria-label={`Restaurar cópia ${KIND_LABELS[c.kind].toLowerCase()} de ${formatDate(c.createdAt)}`} onClick={() => openRestore({ kind: "auto", name: c.name })}>
                     Restaurar
                   </Button>
                 </li>

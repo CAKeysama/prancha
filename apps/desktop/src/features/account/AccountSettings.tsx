@@ -1,4 +1,5 @@
 // Configurações › Conta: entrar com Google ou Discord, ver a sincronização entre aparelhos e cuidar dos dados na nuvem.
+import { TitledHint, useHint } from "../../components/Hint";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   CloudDownload,
@@ -160,6 +161,7 @@ export function AccountSettings({
 
   const state = account?.state ?? "signed_out";
   const badge = BADGE[state];
+  const about = useHint("O que a conta sincroniza", true);
   const signingIn = busy === "google" || busy === "discord";
 
   let text: string;
@@ -184,6 +186,7 @@ export function AccountSettings({
             <div className="min-w-56 flex-1">
               <p className="flex items-center gap-2 font-medium">
                 <UserRound size={16} aria-hidden /> Conta do Prancha
+                {about.toggle}
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-xs font-semibold",
@@ -205,6 +208,7 @@ export function AccountSettings({
                 </Button>
               ) : state === "signed_in" ? (
                 <Button
+                  phoneIconOnly
                   variant="danger"
                   icon={LogOut}
                   disabled={busy !== null}
@@ -244,7 +248,7 @@ export function AccountSettings({
               )}
             </div>
           </div>
-          <p className="mt-3 border-t border-border pt-3 text-sm text-muted">
+          <p id={about.id} hidden={about.hidden} className="mt-3 border-t border-border pt-3 text-sm text-muted">
             Sobem só as obras das fontes do Prancha que estão na biblioteca, o
             estado e a posição de cada capítulo, as pastas, as associações
             feitas à mão com o MyAnimeList e os repositórios e extensões
@@ -274,6 +278,7 @@ export function AccountSettings({
           </div>
           {signedIn && (
             <Button
+              phoneIconOnly
               icon={RefreshCw}
               disabled={busy !== null || sync?.running}
               loading={busy === "sync" || sync?.running}
@@ -287,13 +292,15 @@ export function AccountSettings({
       {anchor(
         "conta-aparelhos",
         <div>
-          <p className="font-medium">Aparelhos</p>
           {!signedIn ? (
-            <p className="text-sm text-muted">
+            <TitledHint title="Aparelhos">
               Os computadores e celulares da conta aparecem aqui quando você
               entra.
-            </p>
-          ) : devices === null ? (
+            </TitledHint>
+          ) : (
+            <p className="font-medium">Aparelhos</p>
+          )}
+          {!signedIn ? null : devices === null ? (
             <p className="text-sm text-muted">
               Os aparelhos aparecem depois da primeira sincronização.
             </p>
@@ -327,6 +334,7 @@ export function AccountSettings({
                     </span>
                     {!here && (
                       <Button
+                        phoneIconOnly
                         variant="ghost"
                         size="sm"
                         icon={Trash2}
@@ -348,14 +356,13 @@ export function AccountSettings({
         "conta-dados",
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
           <div className="min-w-56 flex-1">
-            <p className="font-medium">Seus dados na nuvem</p>
-            <p className="text-sm text-muted">
+            <TitledHint title="Seus dados na nuvem">
               {IS_ANDROID
                 ? "Para baixar tudo o que a conta guarda, use o Prancha no computador. "
                 : "Baixe tudo o que a conta guarda num arquivo JSON. "}
               Apagar a conta remove os dados da nuvem e o login; o que está
               neste {DEVICE} continua aqui.
-            </p>
+            </TitledHint>
           </div>
           <div className="flex flex-wrap gap-2">
             {!IS_ANDROID && (
@@ -369,6 +376,7 @@ export function AccountSettings({
               </Button>
             )}
             <Button
+              phoneIconOnly
               variant="danger"
               icon={Trash2}
               disabled={busy !== null || !signedIn}

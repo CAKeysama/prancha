@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { TitledHint } from "../../components/Hint";
 import { Cookie } from "lucide-react";
 import { useSettings } from "../../app/settings-context";
 import { IS_ANDROID } from "../../app/platform";
@@ -76,10 +77,11 @@ export function SiteAccessSettings({ anchor = (_id, children) => children }: { a
           "cookies",
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="min-w-0 flex-1">
-              <p className="font-medium">Limpar cookies dos sites</p>
-              <p className="mt-0.5 text-sm text-muted">Se um site continua pedindo a verificação mesmo depois de você passar por ela. Não sai da sua conta do Prancha.</p>
+              <TitledHint title="Limpar cookies dos sites" className="mt-0.5 text-sm text-muted">
+                Se um site continua pedindo a verificação mesmo depois de você passar por ela. Não sai da sua conta do Prancha.
+              </TitledHint>
             </div>
-            <Button icon={Cookie} loading={clearing} onClick={() => setConfirming(true)}>
+            <Button phoneIconOnly icon={Cookie} loading={clearing} onClick={() => setConfirming(true)}>
               Limpar
             </Button>
           </div>,

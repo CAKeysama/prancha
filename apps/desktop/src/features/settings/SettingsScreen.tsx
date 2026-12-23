@@ -37,6 +37,7 @@ import { APP_DESCRIPTION, APP_NAME } from "../../app/config";
 import licenses from "../../generated/licenses.json";
 import { useTelemetry } from "../telemetry/telemetry-context";
 import { TelemetryDetails } from "../telemetry/TelemetryDetails";
+import { HintText, useHint } from "../../components/Hint";
 import { MalSettings } from "../mal/MalSettings";
 import { AccountSettings } from "../account/AccountSettings";
 import { CopyReportButton } from "../diagnostics/Diagnostics";
@@ -63,28 +64,67 @@ const PageTitle = createContext<string | null>(null);
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
   const repeated = useContext(PageTitle) === title;
+  const phone = useCompact();
+  // No celular a explicação da seção fica atrás do ⓘ do título. Quando o título é o da própria tela (e a seção não
+  // o repete), a apresentação da tela não aparece: fica só para o leitor de tela.
+  const intro = repeated && phone;
+  const info = useHint(title, Boolean(description) && !intro);
   return (
-    <section aria-labelledby={`settings-${id}-title`} className={repeated ? "pt-2 pb-6" : "py-6"}>
+    <section aria-labelledby={`settings-${id}-title`} aria-describedby={description ? info.id : undefined} className={repeated ? "pt-2 pb-6" : "py-6"}>
       <h2 id={`settings-${id}-title`} className={repeated ? "sr-only" : "text-lg font-semibold"}>
         {title}
+        {info.toggle}
       </h2>
-      {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+      {description && (
+        <p id={info.id} className={intro ? "sr-only" : "mt-0.5 text-sm text-muted"} hidden={info.hidden}>
+          {description}
+        </p>
+      )}
       <div className="mt-3 space-y-3">{children}</div>
     </section>
   );
 }
 
-function SettingRow({ id, label, description, children }: { id: string; label: string; description?: ReactNode; children: ReactNode }) {
+/**
+ * Uma opção: rótulo, explicação e o controle. `status` é o estado atual (versão, silenciado até…), que aparece
+ * sempre; `description` explica a opção e, no celular, fica atrás do ⓘ.
+ */
+function SettingRow({ id, label, description, status, children }: { id: string; label: string; description?: ReactNode; status?: ReactNode; children: ReactNode }) {
+  const info = useHint(label, Boolean(description));
   return (
     <Anchor id={id}>
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="min-w-56 flex-1">
-          <p className="font-medium">{label}</p>
-          {description && <p className="text-sm text-muted">{description}</p>}
+      {/* No celular o rótulo não empurra o controle para baixo: um botão de ícone ou um select curto ficam ao lado. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 max-desk:items-center max-desk:gap-x-3">
+        <div className="min-w-56 flex-1 max-desk:min-w-40 max-desk:basis-0">
+          <p className="font-medium">
+            {label}
+            {info.toggle}
+          </p>
+          {status && <p className="text-sm text-muted">{status}</p>}
+          {description && (
+            <HintText hint={info} className="text-sm text-muted">
+              {description}
+            </HintText>
+          )}
         </div>
         <div className="shrink-0">{children}</div>
       </div>
     </Anchor>
+  );
+}
+
+function FontHeading() {
+  const info = useHint("Fonte da interface", true);
+  return (
+    <>
+      <p className="font-medium">
+        Fonte da interface
+        {info.toggle}
+      </p>
+      <HintText hint={info} className="text-sm text-muted">
+        As páginas das obras não mudam.
+      </HintText>
+    </>
   );
 }
 
@@ -317,17 +357,17 @@ function StorageSection() {
       </Anchor>
       {covers && <Spinner label={`Recriando capas: ${covers.done} de ${covers.total}`} />}
       <SettingRow id="limpar-miniaturas" label="Limpar miniaturas em cache" description="As capas são recriadas a partir dos arquivos.">
-        <Button icon={ImageMinus} loading={busy === "covers"} onClick={() => setConfirm("covers")}>
+        <Button phoneIconOnly icon={ImageMinus} loading={busy === "covers"} onClick={() => setConfirm("covers")}>
           Limpar miniaturas
         </Button>
       </SettingRow>
       <SettingRow id="limpar-paginas" label="Limpar cache de páginas" description="Páginas extraídas de CBR e CB7. São extraídas de novo ao abrir a HQ.">
-        <Button icon={Trash2} loading={busy === "pages"} onClick={() => setConfirm("pages")}>
+        <Button phoneIconOnly icon={Trash2} loading={busy === "pages"} onClick={() => setConfirm("pages")}>
           Limpar cache de páginas
         </Button>
       </SettingRow>
       <SettingRow id="limpar-online" label="Limpar páginas lidas online" description="Páginas de capítulos lidos online, guardadas por 24 horas para voltar e baixar sem usar a internet. Até 1 GB.">
-        <Button icon={Trash2} loading={busy === "online"} onClick={() => setConfirm("online")}>
+        <Button phoneIconOnly icon={Trash2} loading={busy === "online"} onClick={() => setConfirm("online")}>
           Limpar páginas online
         </Button>
       </SettingRow>
@@ -370,20 +410,24 @@ function DiagnosticsGroup() {
   const { settings } = useSettings();
   const save = useSave();
   const toast = useToast();
+  const info = useHint("Diagnóstico", true);
   return (
     <div role="group" aria-labelledby="settings-diagnostico-title" className="space-y-3 border-y border-border py-3">
       <div>
         <h3 id="settings-diagnostico-title" className="font-semibold">
           Diagnóstico
+          {info.toggle}
         </h3>
-        <p className="text-sm text-muted">Um registro de falhas fica só neste {DEVICE}. Serve para você relatar um problema, se quiser.</p>
+        <HintText hint={info} className="text-sm text-muted">
+          Um registro de falhas fica só neste {DEVICE}. Serve para você relatar um problema, se quiser.
+        </HintText>
       </div>
       <SettingRow
         id="diagnostico-relatorio"
         label="Relatório de diagnóstico"
         description="Versão, sistema, contagens e as últimas linhas do registro, sem títulos, caminhos nem e-mails. Cole num relato de problema. Nada é enviado."
       >
-        <CopyReportButton>Copiar relatório</CopyReportButton>
+        <CopyReportButton phoneIconOnly>Copiar relatório</CopyReportButton>
       </SettingRow>
       {/* No Android a pasta do app é privada: o relatório copiado já leva as últimas linhas do registro. */}
       {!IS_ANDROID && (
@@ -429,18 +473,18 @@ function UpdatesSection() {
   const releases = history?.releases ?? [];
   return (
     <Section id="atualizacoes" title="Atualizações">
-      <SettingRow id="versao" label="Versão instalada" description={snapshot?.updatedAt ? `Atualizada em ${formatDate(snapshot.updatedAt)}.` : undefined}>
+      <SettingRow id="versao" label="Versão instalada" status={snapshot?.updatedAt ? `Atualizada em ${formatDate(snapshot.updatedAt)}.` : undefined}>
         <span className="font-mono text-base">{snapshot ? `v${snapshot.currentVersion}` : "…"}</span>
       </SettingRow>
       <SettingRow
         id="procurar"
         label={available ? `Nova versão: v${available.version}` : "Procurar nova versão"}
-        description={
+        status={
           <span role="status">{result ?? (!available && snapshot?.lastCheckAt ? `Última verificação em ${formatDate(snapshot.lastCheckAt)}.` : "")}</span>
         }
       >
         <div className="flex flex-wrap gap-2">
-          <Button icon={RefreshCw} loading={checking} onClick={() => void verify()}>
+          <Button phoneIconOnly icon={RefreshCw} loading={checking} onClick={() => void verify()}>
             Verificar atualizações
           </Button>
           {available && (
@@ -684,7 +728,8 @@ function NotificationsSection() {
         <SettingRow
           id="notif-silenciar"
           label="Silenciar temporariamente"
-          description={muted ? `Silenciadas até ${new Date(mutedUntil).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}. A central continua recebendo tudo.` : "Pausa só as notificações do sistema."}
+          status={muted ? `Silenciadas até ${new Date(mutedUntil).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}. A central continua recebendo tudo.` : undefined}
+          description={muted ? undefined : "Pausa só as notificações do sistema."}
         >
           <Select
             label="Silenciar temporariamente"
@@ -707,7 +752,7 @@ function NotificationsSection() {
           </Select>
         </SettingRow>
         <SettingRow id="notif-teste" label="Testar" description="Confere se o sistema permite os avisos do Prancha.">
-          <Button icon={BellRing} loading={testing} disabled={!native} onClick={() => void test()}>
+          <Button phoneIconOnly icon={BellRing} loading={testing} disabled={!native} onClick={() => void test()}>
             Enviar notificação de teste
           </Button>
         </SettingRow>
@@ -753,6 +798,8 @@ function PrivacySection() {
   const [busy, setBusy] = useState<"consent" | "reset" | "forget" | null>(null);
   const [confirmForget, setConfirmForget] = useState(false);
   const on = status?.consent === "granted";
+  // No celular, a lista do que é e do que não é enviado abre no ⓘ ao lado do título.
+  const details = useHint("Estatísticas de uso", true);
 
   const run = async (kind: "consent" | "reset" | "forget", action: () => Promise<unknown>, done?: string) => {
     setBusy(kind);
@@ -783,6 +830,7 @@ function PrivacySection() {
               <div className="min-w-56 flex-1">
                 <p className="flex items-center gap-2 font-medium">
                   <ChartNoAxesColumn size={16} aria-hidden /> Estatísticas de uso
+                  {details.toggle}
                   <span
                     className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", on ? "bg-success-subtle text-success" : "bg-hover text-muted")}
                     data-testid="telemetry-state"
@@ -794,7 +842,7 @@ function PrivacySection() {
               </div>
               <Switch label="Enviar estatísticas de uso" checked={on} onChange={(v) => void run("consent", () => setConsent(v), v ? "Telemetria ligada" : "Telemetria desligada")} />
             </div>
-            <div className="mt-4 border-t border-border pt-4">
+            <div id={details.id} hidden={details.hidden} className="mt-4 border-t border-border pt-4">
               <TelemetryDetails />
             </div>
             {status && !status.endpoint && <p className="mt-3 text-sm text-attention">Esta é uma versão de desenvolvimento: ela não envia nada, mesmo ligada.</p>}
@@ -808,18 +856,20 @@ function PrivacySection() {
         <SettingRow
           id="telemetria-identificador"
           label="Identificador da instalação"
-          description={on && status?.installId ? <span className="font-mono text-xs">{status.installId}</span> : "Só existe com a telemetria ligada. É aleatório e não tem relação com você ou com este computador."}
+          status={on && status?.installId ? <span className="font-mono text-xs">{status.installId}</span> : undefined}
+          description={on && status?.installId ? undefined : "Só existe com a telemetria ligada. É aleatório e não tem relação com você ou com este computador."}
         >
-          <Button icon={RefreshCw} disabled={!on || busy !== null} loading={busy === "reset"} onClick={() => void run("reset", resetId, "Identificador trocado")}>
+          <Button phoneIconOnly icon={RefreshCw} disabled={!on || busy !== null} loading={busy === "reset"} onClick={() => void run("reset", resetId, "Identificador trocado")}>
             Gerar outro
           </Button>
         </SettingRow>
         <SettingRow
           id="telemetria-apagar"
           label="Apagar os dados enviados"
-          description={status?.forgetPending ? "O último pedido não chegou ao servidor. Tente de novo." : "Desliga a telemetria e pede ao servidor que apague tudo que esta instalação enviou."}
+          status={status?.forgetPending ? "O último pedido não chegou ao servidor. Tente de novo." : undefined}
+          description={status?.forgetPending ? undefined : "Desliga a telemetria e pede ao servidor que apague tudo que esta instalação enviou."}
         >
-          <Button variant="danger" icon={Trash2} disabled={!(on || status?.forgetPending) || busy !== null} loading={busy === "forget"} onClick={() => setConfirmForget(true)}>
+          <Button phoneIconOnly variant="danger" icon={Trash2} disabled={!(on || status?.forgetPending) || busy !== null} loading={busy === "forget"} onClick={() => setConfirmForget(true)}>
             {status?.forgetPending ? "Tentar de novo" : "Apagar dados"}
           </Button>
         </SettingRow>
@@ -871,20 +921,16 @@ const CATEGORY_ICONS: Partial<Record<SettingsCategory, LucideIcon>> = {
 const THEME_LABELS: Record<Settings["appearance.theme"], string> = { dark: "Escuro", light: "Claro", system: "Seguir o sistema" };
 const FONT_LABELS: Record<Settings["appearance.font"], string> = { hanken: "Hanken Grotesk", atkinson: "Atkinson Hyperlegible", plex: "IBM Plex Sans", system: "Fonte do sistema" };
 
-/** A linha de baixo de cada categoria na lista do celular: o que está escolhido, ou o que há lá dentro. */
+/**
+ * A linha de baixo de cada categoria na lista do celular: só o que está escolhido. As categorias sem uma escolha
+ * para mostrar ficam só com o nome ("só mostra o que o user quer ver"; o que há lá dentro aparece ao abrir).
+ */
 function categorySummaries(settings: Settings, appInfo: AppInfo | null): Partial<Record<SettingsCategory, string>> {
   return {
     aparencia: `${THEME_LABELS[settings["appearance.theme"]]} · ${FONT_LABELS[settings["appearance.font"]]}`,
     leitura: `${MODE_LABELS[settings["reader.mode"]]} · ${settings["reader.direction"] === "rtl" ? "Direita → esquerda" : "Esquerda → direita"}`,
-    biblioteca: "Duplicados · ordenação · verificar arquivos",
-    notificacoes: "Capítulos novos, downloads e avisos",
-    sons: "Sons da interface e volume",
-    armazenamento: "Espaço usado e caches",
-    atualizacoes: appInfo ? `Versão ${appInfo.version}` : "Versão instalada e novidades",
-    rede: `${DNS_LABELS[settings["sources.dns"]]} · verificação anti-robô`,
-    integracoes: "MyAnimeList",
-    privacidade: "Estatísticas de uso",
-    geral: "Configuração inicial · sugestões · licenças",
+    atualizacoes: appInfo ? `Versão ${appInfo.version}` : undefined,
+    rede: DNS_LABELS[settings["sources.dns"]],
   };
 }
 
@@ -983,8 +1029,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
             ]}
           />
           <Anchor id="fonte">
-            <p className="font-medium">Fonte da interface</p>
-            <p className="text-sm text-muted">As páginas das obras não mudam.</p>
+            <FontHeading />
             <div className="mt-2 max-w-xl">
               <FontChoice value={settings["appearance.font"]} onChange={(v) => save("appearance.font", v)} />
             </div>
@@ -1140,12 +1185,13 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
             </div>
           </SettingRow>
           <SettingRow id="verificar" label="Verificar arquivos" description="Procura HQs cujos arquivos foram movidos ou excluídos e marca-as como ausentes.">
-            <Button icon={ScanSearch} loading={verifying} onClick={() => void verify()}>
+            <Button phoneIconOnly icon={ScanSearch} loading={verifying} onClick={() => void verify()}>
               Verificar agora
             </Button>
           </SettingRow>
           <SettingRow id="capas" label="Atualizar capas" description="Recria todas as miniaturas a partir dos arquivos originais.">
             <Button
+              phoneIconOnly
               icon={RefreshCw}
               onClick={() =>
                 void api
@@ -1190,6 +1236,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
           </SettingRow>
           <SettingRow id="configuracao-inicial" label="Configuração inicial" description="Tema, fonte, sons e leitura, passo a passo. O que já está escolhido continua.">
             <Button
+              phoneIconOnly
               icon={Sparkles}
               onClick={() => {
                 onboarding.restart();
@@ -1200,7 +1247,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
             </Button>
           </SettingRow>
           <SettingRow id="sugerir" label="Sugerir uma melhoria" description="Abre no GitHub já preenchida. Precisa de uma conta, e a sugestão fica pública.">
-            <Button icon={MessageSquarePlus} onClick={() => setSuggesting(true)}>
+            <Button phoneIconOnly icon={MessageSquarePlus} onClick={() => setSuggesting(true)}>
               Escrever sugestão
             </Button>
           </SettingRow>
@@ -1210,6 +1257,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
             description="Versões, downloads e verificações do projeto, com dados públicos do GitHub. Abre no navegador; nada do seu uso é enviado."
           >
             <Button
+              phoneIconOnly
               icon={ChartColumn}
               onClick={() => void api.openProjectOverview().catch((e) => toast.error("Não foi possível abrir o navegador", errorMessage(e)))}
             >
@@ -1218,7 +1266,7 @@ export function SettingsScreen({ section, focus }: { section?: string; focus?: s
           </SettingRow>
           <DiagnosticsGroup />
           <SettingRow id="licencas" label="Licenças de terceiros">
-            <Button icon={Scale} onClick={() => setLicensesOpen(true)}>
+            <Button phoneIconOnly icon={Scale} onClick={() => setLicensesOpen(true)}>
               Ver licenças
             </Button>
           </SettingRow>

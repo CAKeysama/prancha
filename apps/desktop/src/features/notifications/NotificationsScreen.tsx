@@ -183,8 +183,9 @@ export function NotificationsScreen() {
         <SelectChip label="Estado" value={state} options={STATE_OPTIONS} onChange={setState} />
         <ChipDivider />
         {categories.map((c) => (
-          <Chip key={c} icon={category === c ? undefined : CATEGORY_ICONS[c]} selected={category === c} onClick={() => setCategory(category === c ? null : c)}>
-            {CATEGORY_LABELS[c]}
+          // Só o ícone de cada categoria: o nome fica no leitor de tela e no tooltip.
+          <Chip key={c} icon={CATEGORY_ICONS[c]} selected={category === c} aria-label={CATEGORY_LABELS[c]} title={CATEGORY_LABELS[c]} onClick={() => setCategory(category === c ? null : c)} className="px-2.5">
+            {null}
           </Chip>
         ))}
       </ChipRow>
@@ -281,17 +282,17 @@ export function NotificationsScreen() {
           />
           {selected.size > 0 && (
             <div role="toolbar" aria-label="Ações nas selecionadas" className="ml-auto flex flex-wrap gap-1.5">
-              <Button size="sm" icon={CheckCheck} onClick={() => void setRead(ids, true)}>
+              <Button phoneIconOnly size="sm" icon={CheckCheck} onClick={() => void setRead(ids, true)}>
                 Marcar como lidas
               </Button>
-              <Button size="sm" icon={Mail} onClick={() => void setRead(ids, false)}>
+              <Button phoneIconOnly size="sm" icon={Mail} onClick={() => void setRead(ids, false)}>
                 Marcar como não lidas
               </Button>
               {/* A seleção perde as removidas pelo aviso de mudança; se falhar, continua como estava. */}
-              <Button size="sm" variant="danger" icon={Trash2} onClick={() => void remove(ids)}>
+              <Button phoneIconOnly size="sm" variant="danger" icon={Trash2} onClick={() => void remove(ids)}>
                 Remover
               </Button>
-              <Button size="sm" variant="ghost" icon={X} onClick={() => setSelected(new Set())}>
+              <Button phoneIconOnly size="sm" variant="ghost" icon={X} onClick={() => setSelected(new Set())}>
                 Limpar seleção
               </Button>
             </div>

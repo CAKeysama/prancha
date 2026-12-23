@@ -41,7 +41,8 @@ export function PageHeader({
           ))}
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-semibold">{title}</h1>
-          {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
+          {/* No celular o subtítulo (contagens, "2 não lidas") só repete o que a tela e o sino já mostram. */}
+          {subtitle && !phone && <p className="truncate text-sm text-muted">{subtitle}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 max-desk:gap-1">{actions}</div>}
         {accessory}
