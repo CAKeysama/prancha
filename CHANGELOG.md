@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.15.1] - 2026-12-23
+
+No Android, a página da obra deixa o topo livre: as ações saem da barra fixa e ficam embaixo da capa.
+
+### Melhorias
+
+- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três blocos embaixo da capa, e **Continuar** ocupa a largura toda logo abaixo, como no design aprovado. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
+
 ## [0.15.0] - 2026-12-17
 
 O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
