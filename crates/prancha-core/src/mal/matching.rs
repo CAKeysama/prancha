@@ -164,6 +164,11 @@ pub fn chapter_number(number: Option<&str>, title: &str) -> Option<i64> {
     number.and_then(extract_number).or_else(|| extract_number(title)).map(|n| n.floor() as i64).filter(|n| *n > 0)
 }
 
+/// O número do capítulo como a fonte informa, com a parte decimal ("10.5"), para comparar capítulos entre fontes.
+pub fn chapter_value(number: Option<&str>, title: &str) -> Option<f64> {
+    number.and_then(extract_number).or_else(|| extract_number(title)).filter(|n| n.is_finite() && *n >= 0.0)
+}
+
 fn numbers_in(text: &str) -> Vec<(usize, f64)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
