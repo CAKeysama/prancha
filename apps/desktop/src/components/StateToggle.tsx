@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "./Button";
+import { ActionTile } from "./Compact";
 import { cn } from "./cn";
 
 interface StateToggleProps {
@@ -14,6 +15,8 @@ interface StateToggleProps {
   onToggle: () => void;
   disabled?: boolean;
   testId?: string;
+  /** Bloco com o ícone em cima do texto (fileira de ações da obra no celular). */
+  tile?: boolean;
 }
 
 /**
@@ -21,24 +24,22 @@ interface StateToggleProps {
  * A animação roda uma vez, só quando a pessoa liga; desligar só troca a cor, com transição.
  * Com `prefers-reduced-motion`, nada se mexe (ver index.css).
  */
-export function StateToggle({ icon, active, activeText, inactiveText, motion, onToggle, disabled, testId }: StateToggleProps) {
+export function StateToggle({ icon, active, activeText, inactiveText, motion, onToggle, disabled, testId, tile }: StateToggleProps) {
   const [animating, setAnimating] = useState(false);
-  return (
-    <Button
-      icon={icon}
-      aria-pressed={active}
-      data-testid={testId}
-      data-active={active || undefined}
-      disabled={disabled}
-      iconFilled={active}
-      iconClassName={cn("transition-colors duration-200", active ? "text-attention" : "text-muted", animating && (motion === "pop" ? "p-pop" : "p-ring"))}
-      onIconAnimationEnd={() => setAnimating(false)}
-      onClick={() => {
-        if (!active) setAnimating(true);
-        onToggle();
-      }}
-    >
-      {active ? activeText : inactiveText}
-    </Button>
-  );
+  const props = {
+    icon,
+    "aria-pressed": active,
+    "data-testid": testId,
+    "data-active": active || undefined,
+    disabled,
+    iconFilled: active,
+    iconClassName: cn("transition-colors duration-200", active ? "text-attention" : "text-muted", animating && (motion === "pop" ? "p-pop" : "p-ring")),
+    onIconAnimationEnd: () => setAnimating(false),
+    onClick: () => {
+      if (!active) setAnimating(true);
+      onToggle();
+    },
+    children: active ? activeText : inactiveText,
+  };
+  return tile ? <ActionTile {...props} active={active} /> : <Button {...props} />;
 }

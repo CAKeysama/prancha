@@ -74,6 +74,43 @@ export function SelectChip<T extends string>({ label, value, options, onChange }
   );
 }
 
+interface ActionTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+  icon: LucideIcon;
+  /** Estado ligado (favorito, acompanhando): fundo de destaque. */
+  active?: boolean;
+  /** Classe do ícone (cor, preenchimento, animação). */
+  iconClassName?: string;
+  iconFilled?: boolean;
+  onIconAnimationEnd?: () => void;
+  children: ReactNode;
+}
+
+/**
+ * Botão em bloco, com o ícone em cima e o texto embaixo, para a fileira de ações da obra no celular (design
+ * aprovado da Fase 2). Cada bloco cresce a partir do próprio texto, então "Acompanhando" cabe inteiro ao lado dos outros dois em 360 px.
+ */
+export const ActionTile = forwardRef<HTMLButtonElement, ActionTileProps>(function ActionTile(
+  { icon: Icon, active, iconClassName, iconFilled, onIconAnimationEnd, className, children, type, ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type ?? "button"}
+      className={cn(
+        "flex min-h-16 min-w-0 flex-auto flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-sm font-medium",
+        "transition-[background-color,color,transform] duration-100 active:scale-[0.98] active:bg-active disabled:cursor-not-allowed disabled:opacity-60",
+        active ? "border-transparent bg-accent-subtle text-accent-fg" : "border-border bg-surface text-fg",
+        className,
+      )}
+      {...rest}
+    >
+      <Icon size={22} aria-hidden className={iconClassName} fill={iconFilled ? "currentColor" : "none"} onAnimationEnd={onIconAnimationEnd} />
+      <span className="max-w-full truncate">{children}</span>
+    </button>
+  );
+});
+
 /** O "⋮" da barra de topo: as ações que não cabem como ícone vão para uma folha. */
 export function OverflowMenu({ label = "Mais opções", items }: { label?: string; items: MenuEntry[] }) {
   return <Menu label={label} items={items} trigger={(p) => <IconButton {...p} icon={MoreVertical} label={label} />} />;

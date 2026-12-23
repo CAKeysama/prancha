@@ -4,10 +4,12 @@ import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
 import { StateToggle } from "../../components/StateToggle";
+import { ActionTile, OverflowMenu } from "../../components/Compact";
+import { useCompact } from "../../app/platform";
 import { TOOLTIP_DELAY_MS } from "../../components/Tooltip";
 import { ErrorState, ProgressBar, Spinner } from "../../components/Feedback";
 import { Checkbox } from "../../components/Form";
-import { Menu } from "../../components/Menu";
+import { Menu, type MenuEntry } from "../../components/Menu";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
 import { useLibraryVersion } from "../../app/library-events";
@@ -274,6 +276,7 @@ function SimilarNotice({ report, onOpen, onDismiss }: { report: SimilarReport; o
 
 export function SeriesScreen({ id }: { id: number }) {
   const nav = useNav();
+  const compact = useCompact();
   const toast = useToast();
   const actions = useComicActions();
   const { version } = useLibraryVersion();
@@ -571,37 +574,44 @@ export function SeriesScreen({ id }: { id: number }) {
     searchAcrossSources(view.title);
     nav.navigate({ name: "explore" });
   };
+  const readLabel = view.readStatus === "reading" ? "Continuar" : view.readStatus === "completed" ? "Ler novamente" : "Começar a ler";
+  const menuItems: MenuEntry[] = [
+    {
+      label: "Procurar em outras fontes",
+      icon: Search,
+      onSelect: searchElsewhere,
+    },
+    { kind: "separator" },
+    ...actions.seriesMenu(view, { inDetails: true }),
+  ];
   return (
     <div ref={scrollRef} className="h-full overflow-y-auto">
       <PageHeader
         title={view.title}
         onBack={nav.back}
         actions={
-          <>
-            <StateToggle icon={Star} motion="pop" active={view.favorite} activeText="Favorito" inactiveText="Favoritar" onToggle={() => void toggleFavorite()} testId="series-favorite" />
-            <Button icon={FolderPlus} onClick={() => actions.seriesCollections(view.id)}>
-              Coleções
-            </Button>
-            <StateToggle icon={Bell} motion="ring" active={view.following} activeText="Acompanhando" inactiveText="Acompanhar" onToggle={() => void toggleFollowing()} testId="series-follow" />
-            {resume && (
-              <Button variant="primary" icon={BookOpen} onClick={() => nav.navigate({ name: "chapter", id: resume.chapterId })}>
-                {view.readStatus === "reading" ? "Continuar" : view.readStatus === "completed" ? "Ler novamente" : "Começar a ler"}
+          compact ? (
+            // No celular o topo fica só com o ⋮; as ações vão para baixo da capa, como no design aprovado.
+            <OverflowMenu label={`Mais ações para ${view.title}`} items={menuItems} />
+          ) : (
+            <>
+              <StateToggle icon={Star} motion="pop" active={view.favorite} activeText="Favorito" inactiveText="Favoritar" onToggle={() => void toggleFavorite()} testId="series-favorite" />
+              <Button icon={FolderPlus} onClick={() => actions.seriesCollections(view.id)}>
+                Coleções
               </Button>
-            )}
-            <Menu
-              label={`Ações para ${view.title}`}
-              items={[
-                {
-                  label: "Procurar em outras fontes",
-                  icon: Search,
-                  onSelect: searchElsewhere,
-                },
-                { kind: "separator" },
-                ...actions.seriesMenu(view, { inDetails: true }),
-              ]}
-              trigger={(p) => <IconButton {...p} icon={MoreHorizontal} label={`Mais ações para ${view.title}`} />}
-            />
-          </>
+              <StateToggle icon={Bell} motion="ring" active={view.following} activeText="Acompanhando" inactiveText="Acompanhar" onToggle={() => void toggleFollowing()} testId="series-follow" />
+              {resume && (
+                <Button variant="primary" icon={BookOpen} onClick={() => nav.navigate({ name: "chapter", id: resume.chapterId })}>
+                  {readLabel}
+                </Button>
+              )}
+              <Menu
+                label={`Ações para ${view.title}`}
+                items={menuItems}
+                trigger={(p) => <IconButton {...p} icon={MoreHorizontal} label={`Mais ações para ${view.title}`} />}
+              />
+            </>
+          )
         }
       />
       <div className="mx-auto max-w-5xl px-6 py-6 max-desk:px-4">
@@ -627,6 +637,22 @@ export function SeriesScreen({ id }: { id: number }) {
             <OnlineCover series={view} eager />
           </div>
           <div className="min-w-0 flex-1">
+            {compact && (
+              <div className="mb-4 space-y-3">
+                <div role="group" aria-label={`Ações para ${view.title}`} className="flex gap-2">
+                  <StateToggle tile icon={Star} motion="pop" active={view.favorite} activeText="Favorito" inactiveText="Favoritar" onToggle={() => void toggleFavorite()} testId="series-favorite" />
+                  <ActionTile icon={FolderPlus} iconClassName="text-muted" onClick={() => actions.seriesCollections(view.id)}>
+                    Coleções
+                  </ActionTile>
+                  <StateToggle tile icon={Bell} motion="ring" active={view.following} activeText="Acompanhando" inactiveText="Acompanhar" onToggle={() => void toggleFollowing()} testId="series-follow" />
+                </div>
+                {resume && (
+                  <Button variant="primary" icon={BookOpen} className="w-full" onClick={() => nav.navigate({ name: "chapter", id: resume.chapterId })}>
+                    {readLabel}
+                  </Button>
+                )}
+              </div>
+            )}
             {view.summary && <p className="mb-3 whitespace-pre-line">{view.summary}</p>}
             <dl>
               {view.author && <Fact label="Autoria">{view.author}</Fact>}

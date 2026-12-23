@@ -840,6 +840,29 @@ describe("Obra e capítulos", () => {
     expect(screen.getByRole("button", { name: "Ler" })).toBeTruthy();
   });
 
+  it("no celular o topo da obra fica só com o ⋮, e as ações vão para baixo da capa", async () => {
+    const phone = window.matchMedia;
+    window.matchMedia = (query: string) => ({ ...phone(query), matches: query.includes("max-width") || phone(query).matches }) as MediaQueryList;
+    try {
+      const chapters = [chapter(1, "Um", { order: 0 }), chapter(2, "Dois", { order: 1 })];
+      const reading = { readStatus: "reading", chaptersRead: 1, resume: { chapterId: 2, title: "Dois", progress: null, state: "unread" } };
+      handlers.series_stored = () => view(chapters, reading);
+      handlers.series_open = () => view(chapters, reading);
+      await openSeries();
+      const header = (await screen.findByRole("heading", { name: "Obra" })).closest("header")!;
+      expect(within(header).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Voltar", "Mais ações para Obra"]);
+      const tiles = screen.getByRole("group", { name: "Ações para Obra" });
+      expect(within(tiles).getAllByRole("button").map((b) => b.textContent)).toEqual(["Favoritar", "Coleções", "Acompanhar"]);
+      await userEvent.click(within(tiles).getByTestId("series-favorite"));
+      await waitFor(() => expect(calls.some((c) => c.cmd === "series_set_favorite")).toBe(true));
+      expect(screen.getByRole("button", { name: "Continuar" })).toBeTruthy();
+      await userEvent.click(within(header).getByRole("button", { name: "Mais ações para Obra" }));
+      expect(await screen.findByRole("menuitem", { name: /Procurar em outras fontes/ })).toBeTruthy();
+    } finally {
+      window.matchMedia = phone;
+    }
+  });
+
   it("todo capítulo tem Ler, sem precisar baixar, e a obra continua de onde parou", async () => {
     const chapters = [chapter(1, "Um", { order: 0, progress: { pageIndex: 4, pageCount: 5 }, readState: "read", completedAt: 1 }), chapter(2, "Dois", { order: 1 }), chapter(3, "Três", { order: 2 })];
     const reading = { readStatus: "reading", chaptersRead: 1, resume: { chapterId: 2, title: "Dois", progress: null, state: "unread" } };
