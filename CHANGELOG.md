@@ -3,24 +3,6 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.16.0] - 2026-12-23
-
-Uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.
-
-### Novidades
-
-- **Trocar de fonte**: no menu da obra, **Trocar de fonte** procura a mesma obra em todas as fontes e lista as que têm, com capa, título e idioma, da mais parecida para a menos. Escolhida uma, o Prancha abre a obra nessa fonte e mostra quantos capítulos ela tem, quantos lidos passam, quantos baixados passam e, se for o caso, quantos lidos não existem nela; nada muda antes de tocar em **Trocar**. Lidos, em andamento, posição, marcadores e capítulos baixados passam pelo número do capítulo (2 e 2.0 são o mesmo, 2.5 é outro) ou, sem número, pelo título. Favorito, acompanhamento, coleções, ordem dos capítulos, modo e direção do leitor e o vínculo com o MyAnimeList também vão junto, e a troca não envia nada ao MAL. Tudo acontece de uma vez: uma falha no meio não deixa as duas obras pela metade. A obra antiga sai da biblioteca, e um capítulo baixado que não existe na nova continua na biblioteca como arquivo. Com downloads da obra na fila, a troca espera eles terminarem.
-
-## [0.15.1] - 2026-12-23
-
-No Android, a página da obra fica enxuta: o topo só com o ⋮, as ações embaixo da capa, os capítulos só com o nome e os dados da obra atrás de **Ver mais**.
-
-### Melhorias
-
-- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três botões só com o ícone embaixo da capa (favorito e acompanhando aparecem com o ícone preenchido), e **Continuar** ocupa a largura toda logo abaixo. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
-- **Capítulos só com o nome no Android**: tocar no capítulo abre a leitura, e marcar como lido, marcar os anteriores, baixar e selecionar ficam no toque longo, numa folha. Com algum capítulo selecionado, as caixas aparecem e o toque marca ou desmarca; o **X** ou o Voltar limpa a seleção. "Disponível online" deixa de aparecer em toda linha, e só "Baixado" e "Na biblioteca" ficam à vista. A ordem dos capítulos vira só o ícone.
-- **Dados da obra em Ver mais no Android**: a situação (em publicação, concluída…) fica à vista em cima dos botões, a sinopse mostra três linhas, e autoria, gêneros, fonte, idioma, última consulta e MyAnimeList abrem em **Ver mais**.
-
 ## [0.15.0] - 2026-12-17
 
 O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, a conta do Prancha sincroniza a leitura online entre o PC e o celular, e no Android os menus e filtros ficam compactos. O app do Windows ganha a conta e a sincronização; o resto dele não muda.
@@ -53,6 +35,9 @@ O Prancha chega ao Android com tudo o que a versão 0.14 trouxe para o Windows, 
 - **Menus e filtros compactos no Android**, como no design aprovado: as ações do topo de Explorar, Repositórios, Notificações e Biblioteca viram ícones (o que não cabe vai para o **⋮**), e os filtros ficam numa linha só de chips que rola de lado, no lugar das caixas de seleção e dos botões empilhados. Um chip com seta abre as opções numa folha que sobe da borda. Na Biblioteca, a pesquisa abre pela lupa e a ordem, a exibição e os filtros ficam juntos na folha **Ordenar e filtrar**. Configurações vira uma lista de categorias, cada uma na própria tela, com a pesquisa no topo. No Windows nada muda.
 - **Seleção múltipla no Android**: toque longo numa HQ começa a seleção, um toque marca ou desmarca, e as ações ficam numa barra de ícones embaixo. O botão Voltar do sistema primeiro limpa a seleção.
 - **Aviso de extensões no Android**: quando há extensões para atualizar, a aba **Mais** e a linha **Extensões** mostram um ponto.
+- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três botões só com o ícone embaixo da capa (favorito e acompanhando aparecem com o ícone preenchido), e **Continuar** ocupa a largura toda logo abaixo. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
+- **Capítulos só com o nome no Android**: tocar no capítulo abre a leitura, e marcar como lido, marcar os anteriores, baixar e selecionar ficam no toque longo, numa folha. Com algum capítulo selecionado, as caixas aparecem e o toque marca ou desmarca; o **X** ou o Voltar limpa a seleção. "Disponível online" deixa de aparecer em toda linha, e só "Baixado" e "Na biblioteca" ficam à vista. A ordem dos capítulos vira só o ícone.
+- **Dados da obra em Ver mais no Android**: a situação (em publicação, concluída…) fica à vista em cima dos botões, a sinopse mostra três linhas, e autoria, gêneros, fonte, idioma, última consulta e MyAnimeList abrem em **Ver mais**.
 
 ### Correções
 
