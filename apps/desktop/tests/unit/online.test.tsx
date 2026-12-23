@@ -831,6 +831,38 @@ describe("Obra e capítulos", () => {
     expect(screen.queryByTestId("similar-notice")).toBeNull();
   });
 
+  it("trocar de fonte: lista as fontes com a obra, mostra o que passa e abre a nova", async () => {
+    handlers.series_stored = (args) => (args.id === 8 ? { ...view([chapter(5, "Cinco")]), ...card(8, "Obra", { sourceName: "Fonte B" }) } : view([chapter(1, "Um")]));
+    handlers.series_open = handlers.series_stored;
+    handlers.series_similar = () => ({ inLibrary: true, items: [] });
+    await openSeries();
+    handlers.sources_list = () => [source("a", "Fonte A"), source("b", "Fonte B"), source("c", "Fonte C")];
+    handlers.series_migration_candidates = (args) =>
+      args.sourceId === "b" ? [{ ...card(8, "Obra", { sourceName: "Fonte B" }), score: 100 }] : args.sourceId === "c" ? [{ ...card(9, "Obra 2", { sourceName: "Fonte C" }), score: 70 }] : [];
+    handlers.series_migration_preview = () => ({ chapterCount: 12, read: 5, carried: 4, downloads: 1 });
+    handlers.series_migrate = () => ({ chapterCount: 12, read: 5, carried: 4, downloads: 1 });
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações para Obra" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Trocar de fonte/ }));
+    const list = await screen.findByRole("list", { name: "Fontes com esta obra" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(within(list).getAllByRole("button")[0]!.textContent).toContain("Fonte B");
+    expect(calls.filter((c) => c.cmd === "series_migration_candidates").map((c) => c.args.sourceId)).toEqual(["a", "b", "c"]);
+
+    await userEvent.click(within(list).getAllByRole("button")[0]!);
+    const plan = await screen.findByTestId("migration-plan");
+    expect(plan.textContent).toContain("12 capítulos");
+    expect(plan.textContent).toContain("4 de 5 lidos passam");
+    expect(plan.textContent).toContain("1 baixado passa");
+    expect(plan.textContent).toContain("1 lido não existe nesta fonte");
+    expect(calls.find((c) => c.cmd === "series_migration_preview")?.args).toMatchObject({ from: 1, to: 8 });
+
+    await userEvent.click(screen.getByRole("button", { name: "Trocar" }));
+    expect(calls.find((c) => c.cmd === "series_migrate")?.args).toMatchObject({ from: 1, to: 8 });
+    expect(await screen.findByRole("heading", { name: "Obra" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Cinco")).toBeTruthy();
+  });
+
   it("com a fonte fora do ar, mostra o último conhecido e deixa ler o que é local", async () => {
     const chapters = [chapter(1, "Local", { state: "offline", comicId: 9 })];
     handlers.series_stored = () => view(chapters);

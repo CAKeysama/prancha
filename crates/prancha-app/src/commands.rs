@@ -1885,6 +1885,26 @@ pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extension
     blocking(&state, move |c| crate::extensions::similar::similar_in_library(&c.db(), id)).await
 }
 
+/// Trocar a fonte da obra (M16): as obras parecidas que uma fonte tem.
+#[tauri::command]
+pub async fn series_migration_candidates(state: S<'_>, request_id: String, id: i64, extension_id: String, source_id: String) -> AppResult<Vec<crate::extensions::migrate::Candidate>> {
+    cancellable(&state, request_id, move |c, cancel| crate::extensions::migrate::candidates(c, id, &extension_id, &source_id, Some(cancel))).await
+}
+
+/// O que a troca de fonte faria, depois de abrir a obra nova na fonte.
+#[tauri::command]
+pub async fn series_migration_preview(state: S<'_>, request_id: String, from: i64, to: i64) -> AppResult<crate::extensions::migrate::Plan> {
+    cancellable(&state, request_id, move |c, cancel| crate::extensions::migrate::preview(c, from, to, Some(cancel))).await
+}
+
+/// Troca a fonte da obra: leitura, downloads, coleções e vínculo com o MyAnimeList passam para a nova.
+#[tauri::command]
+pub async fn series_migrate(state: S<'_>, request_id: String, from: i64, to: i64) -> AppResult<crate::extensions::migrate::Plan> {
+    let out = cancellable(&state, request_id, move |c, cancel| crate::extensions::migrate::migrate(c, from, to, Some(cancel))).await?;
+    library_changed(&state);
+    Ok(out)
+}
+
 /// Marcadores de uma HQ ou de um capítulo (M15), em ordem de página.
 #[tauri::command]
 pub async fn bookmarks_list(state: S<'_>, target: crate::bookmarks::Target) -> AppResult<Vec<crate::bookmarks::Bookmark>> {

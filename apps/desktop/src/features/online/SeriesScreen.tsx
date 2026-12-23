@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SourceText } from "../../components/SourceText";
-import { ArrowDownNarrowWide, ArrowUpNarrowWide, Bell, BookOpen, Check, CheckSquare, ChevronDown, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
+import { ArrowDownNarrowWide, ArrowLeftRight, ArrowUpNarrowWide, Bell, BookOpen, Check, CheckSquare, ChevronDown, CloudOff, Copy, Download, EyeOff, FolderPlus, MoreHorizontal, RefreshCw, Search, Star, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
 import { cn } from "../../components/cn";
 import { ReadPrevious, ReadTicks, UnreadTicks } from "../../components/icons";
@@ -42,6 +42,7 @@ import { ApiError, api, errorMessage } from "@prancha/shared/services/api";
 import { onDownloadChanged } from "@prancha/shared/services/events";
 import { useComicActions } from "../library/comic-actions";
 import { searchAcrossSources } from "./ExploreScreen";
+import { MigrateSource } from "./MigrateSource";
 import { Fact, OnlineCover, SourceTrouble, siteAnswered } from "./parts";
 import { MalSeriesFact } from "../mal/MalSeries";
 import { sound } from "@prancha/shared/services/sound";
@@ -407,6 +408,7 @@ export function SeriesScreen({ id }: { id: number }) {
   }, [compact, anySelected]);
   const [similarOf, setSimilarOf] = useState<{ id: number; report: SimilarReport } | null>(null);
   const [, setDismissals] = useState(0);
+  const [migrating, setMigrating] = useState(false);
   // Consulta só o banco local; volta a olhar quando a biblioteca muda (guardar, favoritar, importar).
   useEffect(() => {
     let alive = true;
@@ -698,6 +700,7 @@ export function SeriesScreen({ id }: { id: number }) {
       icon: Search,
       onSelect: searchElsewhere,
     },
+    { label: "Trocar de fonte", icon: ArrowLeftRight, onSelect: () => setMigrating(true) },
     { kind: "separator" },
     ...actions.seriesMenu(view, { inDetails: true }),
   ];
@@ -863,6 +866,7 @@ export function SeriesScreen({ id }: { id: number }) {
           </div>
         </div>
       </div>
+      {migrating && <MigrateSource series={view} onClose={() => setMigrating(false)} />}
     </div>
   );
 }

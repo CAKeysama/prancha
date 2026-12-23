@@ -42,6 +42,8 @@ import type {
   ChapterReadInfo,
   SeriesView,
   SimilarReport,
+  MigrationCandidate,
+  MigrationPlan,
   SourceSummary,
 } from "../domain/online";
 import type { ReaderMode, ReadingDirection } from "../domain/settings";
@@ -222,6 +224,10 @@ export const api = {
   seriesSetChapterSort: (id: number, sort: "asc" | "desc") => call<SeriesCard>("series_set_chapter_sort", { id, sort }),
   /** A mesma obra já guardada por outra fonte ou como arquivos (M24). Só informa: nada é bloqueado. */
   seriesSimilar: (id: number) => call<SimilarReport>("series_similar", { id }),
+  seriesMigrationCandidates: (requestId: string, id: number, source: SourceSummary) =>
+    call<MigrationCandidate[]>("series_migration_candidates", { requestId, id, extensionId: source.extensionId, sourceId: source.sourceId }),
+  seriesMigrationPreview: (requestId: string, from: number, to: number) => call<MigrationPlan>("series_migration_preview", { requestId, from, to }),
+  seriesMigrate: (requestId: string, from: number, to: number) => call<MigrationPlan>("series_migrate", { requestId, from, to }),
   seriesBookmarks: (id: number) => call<SeriesBookmark[]>("series_bookmarks", { id }),
   bookmarksList: (target: BookmarkTarget) => call<Bookmark[]>("bookmarks_list", { target }),
   bookmarkToggle: (target: BookmarkTarget, pageIndex: number) => call<boolean>("bookmark_toggle", { target, pageIndex }),

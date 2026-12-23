@@ -246,6 +246,24 @@ export type SimilarItem =
   | { kind: "series"; id: number; title: string; sourceName: string | null; chaptersRead: number; chapterCount: number; byMal: boolean }
   | { kind: "comics"; series: string; count: number; firstId: number };
 
+/** Uma obra de outra fonte que pode ser a mesma (trocar de fonte, M16). */
+export interface MigrationCandidate extends SeriesCard {
+  /** Semelhança do título, de 0 a 100. */
+  score: number;
+}
+
+/** O que a troca de fonte faria. */
+export interface MigrationPlan {
+  /** Capítulos da obra nova. */
+  chapterCount: number;
+  /** Capítulos lidos ou começados na antiga. */
+  read: number;
+  /** Desses, os que existem na nova e passam. */
+  carried: number;
+  /** Capítulos baixados que passam. */
+  downloads: number;
+}
+
 export interface SimilarReport {
   /** A obra aberta já está na biblioteca. */
   inLibrary: boolean;
@@ -534,6 +552,13 @@ export function groupByTitle(cards: SeriesCard[], query: string): TitleGroup[] {
   const wanted = titleKey(query);
   const rank = ({ key }: TitleGroup) => (key === wanted ? 0 : key.startsWith(wanted) ? 1 : 2);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** As candidatas de todas as fontes juntas, da mais parecida para a menos, sem repetir. A ordem é estável enquanto as fontes respondem. */
+export function sortCandidates(list: MigrationCandidate[]): MigrationCandidate[] {
+  const unique = new Map<number, MigrationCandidate>();
+  for (const c of list) if (!unique.has(c.id)) unique.set(c.id, c);
+  return [...unique.values()].sort((a, b) => b.score - a.score || (a.sourceName ?? a.sourceId).localeCompare(b.sourceName ?? b.sourceId) || a.id - b.id);
 }
 
 /** Roda as tarefas com um limite de simultâneas. Uma falha não impede as outras. */
