@@ -758,9 +758,7 @@ export function SeriesScreen({ id }: { id: number }) {
                 )}
                 <div role="group" aria-label={`Ações para ${view.title}`} className="flex gap-2">
                   <StateToggle tile icon={Star} motion="pop" active={view.favorite} activeText="Favorito" inactiveText="Favoritar" onToggle={() => void toggleFavorite()} testId="series-favorite" />
-                  <ActionTile icon={FolderPlus} iconClassName="text-muted" onClick={() => actions.seriesCollections(view.id)}>
-                    Coleções
-                  </ActionTile>
+                  <ActionTile icon={FolderPlus} label="Coleções" iconClassName="text-muted" onClick={() => actions.seriesCollections(view.id)} />
                   <StateToggle tile icon={Bell} motion="ring" active={view.following} activeText="Acompanhando" inactiveText="Acompanhar" onToggle={() => void toggleFollowing()} testId="series-follow" />
                 </div>
                 {resume && (

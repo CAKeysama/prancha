@@ -82,23 +82,25 @@ interface ActionTileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   iconClassName?: string;
   iconFilled?: boolean;
   onIconAnimationEnd?: () => void;
-  children: ReactNode;
+  /** Nome acessível: o bloco mostra só o ícone. */
+  label: string;
 }
 
 /**
- * Botão em bloco, com o ícone em cima e o texto embaixo, para a fileira de ações da obra no celular (design
- * aprovado da Fase 2). Cada bloco cresce a partir do próprio texto, então "Acompanhando" cabe inteiro ao lado dos outros dois em 360 px.
+ * Botão em bloco só com o ícone, para a fileira de ações da obra no celular. A regra do Gustavo: o que dá para dizer
+ * com um botão fica só no botão, sem texto; o estado (favorito, acompanhando) aparece no ícone preenchido e no fundo.
  */
 export const ActionTile = forwardRef<HTMLButtonElement, ActionTileProps>(function ActionTile(
-  { icon: Icon, active, iconClassName, iconFilled, onIconAnimationEnd, className, children, type, ...rest },
+  { icon: Icon, active, iconClassName, iconFilled, onIconAnimationEnd, label, className, type, ...rest },
   ref,
 ) {
   return (
     <button
       ref={ref}
       type={type ?? "button"}
+      aria-label={label}
       className={cn(
-        "flex min-h-16 min-w-0 flex-auto flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 text-sm font-medium",
+        "flex h-12 min-w-0 flex-1 items-center justify-center rounded-xl border",
         "transition-[background-color,color,transform] duration-100 active:scale-[0.98] active:bg-active disabled:cursor-not-allowed disabled:opacity-60",
         active ? "border-transparent bg-accent-subtle text-accent-fg" : "border-border bg-surface text-fg",
         className,
@@ -106,7 +108,6 @@ export const ActionTile = forwardRef<HTMLButtonElement, ActionTileProps>(functio
       {...rest}
     >
       <Icon size={22} aria-hidden className={iconClassName} fill={iconFilled ? "currentColor" : "none"} onAnimationEnd={onIconAnimationEnd} />
-      <span className="max-w-full truncate">{children}</span>
     </button>
   );
 });

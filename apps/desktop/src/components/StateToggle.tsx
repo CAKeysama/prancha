@@ -39,7 +39,10 @@ export function StateToggle({ icon, active, activeText, inactiveText, motion, on
       if (!active) setAnimating(true);
       onToggle();
     },
-    children: active ? activeText : inactiveText,
   };
-  return tile ? <ActionTile {...props} active={active} /> : <Button {...props} />;
+  if (tile) {
+    // Só o ícone: o nome fica fixo ("Favoritar") e o estado vai no aria-pressed, como num botão de alternância.
+    return <ActionTile {...props} active={active} label={inactiveText} />;
+  }
+  return <Button {...props}>{active ? activeText : inactiveText}</Button>;
 }

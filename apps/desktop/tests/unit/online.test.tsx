@@ -852,7 +852,9 @@ describe("Obra e capítulos", () => {
       const header = (await screen.findByRole("heading", { name: "Obra" })).closest("header")!;
       expect(within(header).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Voltar", "Mais ações para Obra"]);
       const tiles = screen.getByRole("group", { name: "Ações para Obra" });
-      expect(within(tiles).getAllByRole("button").map((b) => b.textContent)).toEqual(["Favoritar", "Coleções", "Acompanhar"]);
+      expect(within(tiles).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Favoritar", "Coleções", "Acompanhar"]);
+      // Só ícones, sem texto.
+      expect(tiles.textContent).toBe("");
       await userEvent.click(within(tiles).getByTestId("series-favorite"));
       await waitFor(() => expect(calls.some((c) => c.cmd === "series_set_favorite")).toBe(true));
       expect(screen.getByRole("button", { name: "Continuar" })).toBeTruthy();

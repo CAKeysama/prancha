@@ -9,7 +9,7 @@ No Android, a página da obra fica enxuta: o topo só com o ⋮, as ações emba
 
 ### Melhorias
 
-- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três blocos embaixo da capa, e **Continuar** ocupa a largura toda logo abaixo, como no design aprovado. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
+- **Ações da obra compactas no Android**: o topo da obra fica só com a seta, o título e o **⋮**, numa linha. **Favoritar**, **Coleções** e **Acompanhar** viram três botões só com o ícone embaixo da capa (favorito e acompanhando aparecem com o ícone preenchido), e **Continuar** ocupa a largura toda logo abaixo. Antes os quatro botões ocupavam duas linhas da barra fixa e tiravam espaço da lista de capítulos. No Windows nada muda.
 - **Capítulos só com o nome no Android**: tocar no capítulo abre a leitura, e marcar como lido, marcar os anteriores, baixar e selecionar ficam no toque longo, numa folha. Com algum capítulo selecionado, as caixas aparecem e o toque marca ou desmarca; o **X** ou o Voltar limpa a seleção. "Disponível online" deixa de aparecer em toda linha, e só "Baixado" e "Na biblioteca" ficam à vista. A ordem dos capítulos vira só o ícone.
 - **Dados da obra em Ver mais no Android**: a situação (em publicação, concluída…) fica à vista em cima dos botões, a sinopse mostra três linhas, e autoria, gêneros, fonte, idioma, última consulta e MyAnimeList abrem em **Ver mais**.
 
