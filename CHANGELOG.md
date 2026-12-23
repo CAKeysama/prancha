@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.16.0] - 2026-12-23
+
+Uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.
+
+### Novidades
+
+- **Trocar de fonte**: no menu da obra, **Trocar de fonte** procura a mesma obra em todas as fontes e lista as que têm, com capa, título e idioma, da mais parecida para a menos. Escolhida uma, o Prancha abre a obra nessa fonte e mostra quantos capítulos ela tem, quantos lidos passam, quantos baixados passam e, se for o caso, quantos lidos não existem nela; nada muda antes de tocar em **Trocar**. Lidos, em andamento, posição, marcadores e capítulos baixados passam pelo número do capítulo (2 e 2.0 são o mesmo, 2.5 é outro) ou, sem número, pelo título. Favorito, acompanhamento, coleções, ordem dos capítulos, modo e direção do leitor e o vínculo com o MyAnimeList também vão junto, e a troca não envia nada ao MAL. Tudo acontece de uma vez: uma falha no meio não deixa as duas obras pela metade. A obra antiga sai da biblioteca, e um capítulo baixado que não existe na nova continua na biblioteca como arquivo. Com downloads da obra na fila, a troca espera eles terminarem.
+
 ## [0.15.1] - 2026-12-23
 
 No Android, a página da obra deixa o topo livre: as ações saem da barra fixa e ficam embaixo da capa.
