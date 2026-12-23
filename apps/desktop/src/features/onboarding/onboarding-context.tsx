@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { ONBOARDING_STEPS, type OnboardingState } from "@prancha/shared/domain/settings";
+import { IS_ANDROID } from "../../app/platform";
 import { useSettings } from "../../app/settings-context";
 
 interface OnboardingApi {
   state: OnboardingState;
   /** A configuração inicial está aberta sobre o app. */
   wizardVisible: boolean;
-  /** A dica dos controles deve aparecer no leitor (uma vez, depois de concluir a configuração). */
+  /**
+   * A dica dos controles deve aparecer no leitor (uma vez, depois de concluir a configuração).
+   * Nunca no Android: a dica fala de teclado e mouse, que o celular não tem.
+   */
   readerTipVisible: boolean;
   goTo: (step: number) => void;
   skip: () => void;
@@ -35,7 +39,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     [save, state],
   );
   const skip = useCallback(() => save({ ...state, status: "skipped", readerTip: false }), [save, state]);
-  const complete = useCallback(() => save({ ...state, status: "completed", readerTip: true }), [save, state]);
+  const complete = useCallback(() => save({ ...state, status: "completed", readerTip: !IS_ANDROID }), [save, state]);
   const dismissReaderTip = useCallback(() => save({ ...state, readerTip: false }), [save, state]);
   const restart = useCallback(() => save({ status: "active", step: 0, readerTip: false, flow: 2 }), [save]);
 
@@ -44,7 +48,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     return {
       state,
       wizardVisible,
-      readerTipVisible: loaded && !wizardVisible && state.readerTip,
+      readerTipVisible: loaded && !wizardVisible && state.readerTip && !IS_ANDROID,
       goTo,
       skip,
       complete,
