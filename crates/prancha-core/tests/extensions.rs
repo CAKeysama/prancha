@@ -2881,7 +2881,9 @@ fn after_a_jump_the_new_page_goes_ahead_of_the_old_neighbors() {
     // A 40 espera só uma das 4 em andamento terminar, e não as 6 da fila: só 5 pedidos chegam à fonte.
     assert_eq!(slow.seen().len(), 5, "as distantes nem chegaram à fonte");
     assert_eq!(slow.seen().last().unwrap().path, "/40.png");
-    assert!(waited < Duration::from_millis(1500), "a 40 esperou {waited:?}");
+    // A ordem acima é o que garante a prioridade. O tempo só acusa uma espera presa: num computador cheio, só abrir as
+    // conexões já passou de 1,5 s.
+    assert!(waited < Duration::from_secs(5), "a 40 esperou {waited:?}");
     println!("salto atendido em {waited:?}, {:?} desde a abertura", started.elapsed());
 }
 
