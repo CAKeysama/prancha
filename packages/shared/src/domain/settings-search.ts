@@ -36,6 +36,7 @@ export interface SettingEntry {
 export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { id: "conta", place: "conta", title: "Conta do Prancha", description: "Entre com Google ou Discord para continuar a leitura online em outro aparelho.", keywords: ["conta", "login", "entrar", "sair", "google", "discord", "sincronizar", "sincronização", "nuvem", "celular", "android", "pc", "backup"] },
   { id: "conta-sincronizacao", place: "conta", title: "Sincronização entre aparelhos", description: "Quando sincronizou pela última vez e o que está esperando.", keywords: ["sincronizar agora", "nuvem", "pendente", "erro", "celular", "pc"] },
+  { id: "conta-fontes", place: "conta", title: "Instalar as fontes da conta", description: "Repositórios e extensões de outro aparelho entram sozinhos neste.", keywords: ["extensões", "repositórios", "mihon", "sincronizar", "automático", "instalar sozinho"] },
   { id: "conta-aparelhos", place: "conta", title: "Aparelhos da conta", description: "Os computadores e celulares que sincronizam com a conta.", keywords: ["aparelhos", "dispositivos", "celular", "computador", "remover"] },
   { id: "conta-dados", place: "conta", title: "Seus dados na nuvem", description: "Baixar tudo o que a conta guarda ou apagar a conta.", keywords: ["exportar", "baixar", "apagar conta", "excluir conta", "lgpd", "privacidade", "dados"] },
 
