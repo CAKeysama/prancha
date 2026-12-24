@@ -189,6 +189,8 @@ O site em <https://prancha-beta.vercel.app> sai da pasta `site/`. O `pages.yml` 
 
 A pasta também leva a página `visao-geral.html` e a função `api/github-metrics.mjs`, que a Vercel publica junto, sem configuração extra. Elas buscam os números no GitHub enquanto o site está no ar, com cache de 15 minutos. Detalhes em [METRICAS_DO_PROJETO.md](METRICAS_DO_PROJETO.md).
 
+O visual do site é o do aplicativo: `site/app.css` repete os tokens de `apps/desktop/src/styles/index.css` e as peças dele (barra lateral, cabeçalho das telas, botões, cartões e, no celular, a barra de baixo), e `site/icons.svg` traz os mesmos ícones. A página inicial, Versões e a Visão geral usam os dois arquivos. Mudou a cor ou uma peça no app, mude ali também.
+
 As capturas do site mostram obras de terceiros, então ficam fora do git, em `site/assets/telas`. O workflow baixa do próprio site no ar as que o `site/index.html` usa. Uma captura nova ainda não está lá, e o workflow falha avisando qual falta. Nesse caso, publique uma vez à mão, de dentro da pasta `site`, nunca da raiz, porque da raiz a Vercel publica o aplicativo e arquivos ignorados pelo git:
 
 ```bash

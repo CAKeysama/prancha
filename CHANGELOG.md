@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.17.1] - 2026-12-24
+
+O site ganha a mesma aparência do aplicativo. Nada muda no aplicativo.
+
+### Melhorias
+
+- **Site com a cara do app**: a página inicial, Versões e a Visão geral passam a ter a barra lateral, o cabeçalho das telas, os botões, os cartões, os ícones e as cores do Prancha no PC. No celular, a navegação fica embaixo, como no app do Android. Cada parte da página inicial é uma tela do app: Início, Leitor, Minha biblioteca, Explorar, No celular, Mais recursos e Baixar.
+
 ## [0.17.0] - 2026-12-24
 
 Os repositórios e as fontes da conta passam a ir junto na sincronização, inclusive os do Mihon, e as obras chegam ao outro aparelho com capa.

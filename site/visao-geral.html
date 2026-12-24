@@ -7,150 +7,24 @@
     <meta name="description" content="Versões, downloads e verificações automáticas do Prancha, com dados públicos do GitHub." />
     <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="stylesheet" href="app.css" />
     <style>
-      /* Hanken Grotesk, a fonte padrão do aplicativo (variável, 100 a 900). */
-      @font-face {
-        font-family: "Hanken Grotesk";
-        font-weight: 100 900;
-        font-display: swap;
-        src: url("fonts/hanken-grotesk-latin.woff2") format("woff2");
-        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-      }
-      @font-face {
-        font-family: "Hanken Grotesk";
-        font-weight: 100 900;
-        font-display: swap;
-        src: url("fonts/hanken-grotesk-latin-ext.woff2") format("woff2");
-        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-      }
-
-      /* Mesmos tokens do aplicativo (apps/desktop/src/styles/index.css) e da página inicial. */
+      /* O visual vem de app.css. Aqui, só o que é desta página. */
       :root {
-        color-scheme: dark;
-        --bg: #0d1117;
-        --surface: #161b22;
-        --elevated: #21262d;
-        --border: #30363d;
         --grid: #21262d;
-        --text: #f0f6fc;
-        --muted: #8b949e;
-        --accent: #2f81f7;
-        --accent-emphasis: #1f6feb;
-        --on-emphasis: #ffffff;
-        --success: #3fb950;
-        --danger: #f85149;
-        --warning: #d29922;
+        --warning: var(--attention);
       }
       @media (prefers-color-scheme: light) {
         :root {
-          color-scheme: light;
-          --bg: #ffffff;
-          --surface: #f6f8fa;
-          --elevated: #ffffff;
-          --border: #d1d9e0;
           --grid: #eaeef2;
-          --text: #1f2328;
-          --muted: #59636e;
-          --accent: #0969da;
-          --accent-emphasis: #0969da;
-          --success: #1a7f37;
-          --danger: #d1242f;
-          --warning: #9a6700;
         }
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font: 400 16px/1.55 "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      a {
-        color: inherit;
-      }
-      :focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 3px;
-        border-radius: 6px;
-      }
-      .wrap {
-        max-width: 1120px;
-        margin: 0 auto;
-        padding: 0 24px;
-      }
-      @media (max-width: 560px) {
-        .wrap {
-          padding: 0 16px;
-        }
-      }
-      header {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        border-bottom: 1px solid var(--border);
-        background: color-mix(in srgb, var(--bg) 90%, transparent);
-        -webkit-backdrop-filter: blur(16px) saturate(160%);
-        backdrop-filter: blur(16px) saturate(160%);
-      }
-      header .wrap {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 56px;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-weight: 700;
-        text-decoration: none;
-      }
-      .brand svg {
-        width: 22px;
-        height: 22px;
-      }
-      header nav {
-        display: flex;
-        gap: 20px;
-      }
-      header nav a {
-        color: var(--muted);
-        text-decoration: none;
-        font-size: 14px;
-      }
-      header nav a:hover,
-      header nav a[aria-current] {
-        color: var(--text);
-      }
-
-      main.wrap {
-        padding-top: 56px;
-        padding-bottom: 64px;
-      }
-      h1 {
-        margin: 0;
-        font-size: clamp(30px, 4.5vw, 44px);
-        line-height: 1.1;
-        letter-spacing: -0.03em;
-        font-weight: 800;
-      }
-      .lede {
-        margin: 12px 0 0;
-        max-width: 62ch;
-        color: var(--muted);
-        font-size: 17px;
       }
       h2 {
-        margin: 0;
-        font-size: 20px;
-        font-weight: 600;
-        letter-spacing: -0.01em;
+        font-size: 16px;
+        line-height: 24px;
       }
       section {
-        margin-top: 48px;
+        margin-top: 40px;
       }
       .section-head {
         display: flex;
@@ -159,9 +33,6 @@
         justify-content: space-between;
         gap: 8px 16px;
         margin-bottom: 16px;
-      }
-      .muted {
-        color: var(--muted);
       }
       .small {
         font-size: 13px;
@@ -194,7 +65,7 @@
         color: var(--text);
         background: var(--elevated);
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         padding: 6px 12px;
         min-height: 36px;
       }
@@ -209,13 +80,10 @@
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
         gap: 12px;
-        margin-top: 32px;
+        margin: 24px 0 0;
       }
       .card {
         padding: 16px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        background: var(--surface);
         min-width: 0;
       }
       .card dt {
@@ -237,7 +105,7 @@
       }
       .panel {
         border: 1px solid var(--border);
-        border-radius: 12px;
+        border-radius: 8px;
         background: var(--surface);
         padding: 16px;
         min-width: 0;
@@ -337,24 +205,24 @@
       .links a + a {
         margin-left: 12px;
       }
-      .badge {
+      .outcome {
         display: inline-flex;
         align-items: center;
         gap: 6px;
       }
-      .badge svg {
+      .outcome svg {
         width: 14px;
         height: 14px;
         flex: none;
       }
-      .badge.success svg {
+      .outcome.success svg {
         color: var(--success);
       }
-      .badge.failure svg {
+      .outcome.failure svg {
         color: var(--danger);
       }
-      .badge.other svg,
-      .badge.running svg {
+      .outcome.other svg,
+      .outcome.running svg {
         color: var(--muted);
       }
       .split {
@@ -407,43 +275,35 @@
       details.about li {
         margin-top: 6px;
       }
-      footer {
-        border-top: 1px solid var(--border);
-        padding: 24px 0 32px;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      footer a {
-        text-decoration: none;
-      }
-      footer a:hover {
-        color: var(--text);
-      }
     </style>
   </head>
   <body>
-    <header>
-      <div class="wrap">
-        <a class="brand" href="/" aria-label="Prancha, página inicial">
-          <svg viewBox="64 64 896 896" aria-hidden="true">
-            <rect x="64" y="64" width="896" height="896" rx="200" fill="var(--accent-emphasis)" />
-            <rect x="232" y="224" width="250" height="576" rx="36" fill="#fff" />
-            <rect x="542" y="224" width="250" height="258" rx="36" fill="#fff" />
-            <rect x="542" y="542" width="250" height="258" rx="36" fill="#fff" fill-opacity="0.72" />
-          </svg>
-          Prancha
-        </a>
-        <nav aria-label="Páginas">
-          <a href="/">Início</a>
-          <a href="downloads">Versões</a>
-          <a href="visao-geral" aria-current="page">Visão geral</a>
-        </nav>
+    <nav class="sidebar" aria-label="Navegação principal">
+      <div class="sidebar-top">
+        <a class="brand" href="/#inicio"><svg class="icon icon-logo" aria-hidden="true"><use href="icons.svg#prancha" /></svg><span>Prancha</span></a>
+        <a class="icon-button" href="https://github.com/CAKeysama/prancha" aria-label="Código no GitHub" title="Código no GitHub"><svg class="icon icon-solid" aria-hidden="true"><use href="icons.svg#github" /></svg></a>
       </div>
-    </header>
+      <ul>
+        <li><a href="/#inicio"><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg><span>Início</span></a></li>
+        <li><a href="/#leitor"><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg><span>Leitor</span></a></li>
+        <li><a href="/#biblioteca"><svg class="icon" aria-hidden="true"><use href="icons.svg#biblioteca" /></svg><span>Minha biblioteca</span></a></li>
+        <li><a href="/#explorar"><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg><span>Explorar</span></a></li>
+        <li><a href="/#celular"><svg class="icon" aria-hidden="true"><use href="icons.svg#celular" /></svg><span>No celular</span></a></li>
+        <li><a href="/#recursos"><svg class="icon" aria-hidden="true"><use href="icons.svg#recursos" /></svg><span>Mais recursos</span></a></li>
+      </ul>
+      <ul>
+        <li><a href="downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#versoes" /></svg><span>Versões</span></a></li>
+        <li><a href="visao-geral" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#visao" /></svg><span>Visão geral</span></a></li>
+      </ul>
+      <ul class="sidebar-end">
+        <li><a href="/#baixar"><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg><span>Baixar</span></a></li>
+      </ul>
+    </nav>
 
-    <main class="wrap">
-      <h1>Visão geral do projeto</h1>
-      <p class="lede">
+    <main class="content">
+      <div class="screen-header"><h1>Visão geral</h1></div>
+      <div class="screen-body">
+      <p class="lead">
         Como o Prancha evolui: versões publicadas, downloads dos instaladores e as verificações automáticas que rodam a cada mudança. Os números vêm do GitHub e são
         públicos. Nada aqui vem de quem usa o aplicativo.
       </p>
@@ -523,15 +383,26 @@
           <li>Esta página não usa a telemetria do aplicativo nem qualquer dado de quem usa o Prancha.</li>
         </ul>
       </details>
+      </div>
     </main>
 
-    <footer>
-      <div class="wrap">
-        <a href="https://github.com/CAKeysama/prancha">Código no GitHub</a> ·
-        <a href="https://github.com/CAKeysama/prancha/actions">GitHub Actions</a> ·
-        <a href="/">Página inicial</a>
+    <footer class="site-footer">
+      <div>
+        <nav aria-label="Rodapé">
+          <a href="https://github.com/CAKeysama/prancha">Código no GitHub</a>
+          <a href="https://github.com/CAKeysama/prancha/actions">GitHub Actions</a>
+        </nav>
       </div>
     </footer>
+
+    <nav class="tabbar" aria-label="Navegação principal">
+      <ul>
+        <li><a href="/#inicio"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg></span><span>Início</span></a></li>
+        <li><a href="/#leitor"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg></span><span>Leitor</span></a></li>
+        <li><a href="/#explorar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg></span><span>Explorar</span></a></li>
+        <li><a href="/#baixar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg></span><span>Baixar</span></a></li>
+      </ul>
+    </nav>
 
     <script>
       (() => {
@@ -585,7 +456,7 @@
         };
         const LABELS = { success: "Aprovada", failure: "Com falha", other: "Cancelada", running: "Em andamento" };
         function badge(outcome) {
-          const span = el("span", { class: `badge ${outcome}` });
+          const span = el("span", { class: `outcome ${outcome}` });
           span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[outcome] ?? ICONS.other}</svg>`;
           span.append(LABELS[outcome] ?? outcome);
           return span;
