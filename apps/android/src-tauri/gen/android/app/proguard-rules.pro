@@ -25,3 +25,10 @@
 
 # A verificação de capítulos novos chama o Rust por este nome (Java_app_prancha_PranchaNative_checkFollowing).
 -keep class app.prancha.PranchaNative { *; }
+
+# O WorkManager (verificação em segundo plano) cria o banco dele pelo construtor vazio, por reflexão: sem ele, o app fecha
+# ao abrir ("NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init>"). E cria cada tarefa pelo construtor
+# (Context, WorkerParameters), como o FollowWorker.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.ListenableWorker { <init>(android.content.Context, androidx.work.WorkerParameters); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
