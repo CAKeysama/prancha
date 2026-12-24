@@ -106,12 +106,34 @@ function renderLatest(release) {
   // O APK é só para ARM de 64 bits, e o Tauri exige o Android 7 (API 24) ou mais novo.
   const android = apk ? ` · Android 7 ou mais novo (64 bits), ${megabytes(apk.size)}` : "";
   return `<section class="latest" aria-labelledby="versao-atual">
-          <p class="eyebrow">Versão estável mais recente</p>
           <h2 id="versao-atual">Prancha ${release.version}</h2>
           <p class="meta">${longDate(release.date)} · Windows 10 e 11 (64 bits)${size}${android}</p>
           <div class="cta-actions">${buttons.join("")}</div>
           ${renderHashes(release)}
         </section>`;
+}
+
+/** Requisitos e instalação do Android, só quando a versão mais recente traz o APK. */
+function renderAndroid(release) {
+  if (!release?.assets.some((a) => a.name.endsWith(".apk"))) return "";
+  return `<section class="block columns" aria-label="Requisitos e instalação no Android">
+        <div>
+          <h2>Android</h2>
+          <ul>
+            <li>Android 7 ou mais novo, em celular de 64 bits (ARM).</li>
+            <li>Para ler seus arquivos, não precisa de conta nem de internet.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Instalação</h2>
+          <ol>
+            <li>No celular, baixe o APK e abra o arquivo.</li>
+            <li>Se o Android pedir, permita instalar apps desta origem (o navegador ou o gerenciador de arquivos).</li>
+            <li>Abra o Prancha e adicione seus quadrinhos.</li>
+          </ol>
+          <p class="note">O Prancha avisa quando há versão nova. O APK novo só vai para o instalador do Android depois de conferir a assinatura do Prancha e o SHA-256 publicado.</p>
+        </div>
+      </section>`;
 }
 
 function renderEntry(release, index) {
@@ -136,6 +158,7 @@ export function renderPage(manifest) {
     .replaceAll("{{SITE_URL}}", SITE_URL)
     .replaceAll("{{REPO_URL}}", REPO_URL)
     .replace("{{LATEST}}", () => renderLatest(manifest.releases[0]))
+    .replace("{{ANDROID}}", () => renderAndroid(manifest.releases[0]))
     .replace("{{HISTORY}}", () => history);
 }
 

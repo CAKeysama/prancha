@@ -89,8 +89,6 @@ jobs:
     if: vars.VERCEL_ORG_ID != '' && vars.VERCEL_PROJECT_ID != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      SITE_URL: https://prancha-beta.vercel.app
     steps:
       - uses: actions/checkout@v7
 
@@ -98,19 +96,7 @@ jobs:
         with:
           node-version: 22
 
-      # As imagens mostram obras de terceiros e ficam fora do git: vêm do próprio site no ar.
-      # Uma imagem nova precisa de um deploy à mão, uma vez, da pasta site. Ver docs/RELEASING.md.
-      - name: Traz as imagens de vitrine do site no ar
-        run: |
-          mkdir -p site/assets/prints
-          for file in $(grep -oE 'assets/prints/[A-Za-z0-9._-]+' site/index.html | sort -u); do
-            if ! curl -fsS --retry 3 -o "site/$file" "$SITE_URL/$file"; then
-              echo "::error::$file não está em $SITE_URL. Publique a pasta site à mão uma vez, com a imagem nova."
-              exit 1
-            fi
-          done
-
-      - name: Atualiza versão, links, tamanho e SHA-256 com a release mais recente
+      - name: Atualiza versão, links, tamanhos e SHA-256 com a release mais recente (o Android só com APK)
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/build-site.mjs

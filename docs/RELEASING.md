@@ -185,14 +185,8 @@ Uma versão só aparece na página depois de publicada como release, e uma relea
 
 ## Site oficial
 
-O site em <https://prancha-beta.vercel.app> sai da pasta `site/`. O `pages.yml` roda `scripts/build-site.mjs`, que põe no `site/index.html` a versão, os links, o tamanho e os SHA-256 da release mais recente, e publica a pasta na Vercel. O `site/index.html` do git não é alterado: os números certos só existem no site no ar.
+O site em <https://prancha-beta.vercel.app> sai da pasta `site/`. O `pages.yml` roda `scripts/build-site.mjs`, que põe no `site/index.html` a versão, os links, os tamanhos e os SHA-256 da release mais recente, e publica a pasta na Vercel. As marcas ficam nos próprios elementos (`data-download`, `data-size`, `data-sha`, `data-fill`). O que tem `data-android` só aparece quando essa release traz o APK, então o site nunca oferece um download do Android que ainda não existe. O `site/index.html` do git não é alterado: os números certos só existem no site no ar.
 
 A pasta também leva a página `visao-geral.html` e a função `api/github-metrics.mjs`, que a Vercel publica junto, sem configuração extra. Elas buscam os números no GitHub enquanto o site está no ar, com cache de 15 minutos. Detalhes em [METRICAS_DO_PROJETO.md](METRICAS_DO_PROJETO.md).
 
-As imagens de vitrine mostram obras de terceiros, então ficam fora do git, em `site/assets/prints`. O workflow baixa do próprio site no ar as que o `site/index.html` usa. Uma imagem nova ainda não está lá, e o workflow falha avisando qual falta. Nesse caso, publique uma vez à mão, de dentro da pasta `site`, nunca da raiz, porque da raiz a Vercel publica o aplicativo e arquivos ignorados pelo git:
-
-```bash
-npm run site:build
-cd site
-vercel deploy --prod
-```
+As capturas do site ficam no git, em `site/assets/telas`, e mostram só as obras de demonstração do Prancha (`extensions/demo`). Para refazer, abra o app no navegador com o backend simulado (o mesmo jeito das prévias de interface), nas larguras de 1280 px (PC) e 412 px (Android), em tema claro e escuro, e salve em WebP: 1280 e 2560 px de largura para as do PC, 824 px para as do celular.
