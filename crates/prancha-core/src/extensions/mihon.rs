@@ -213,6 +213,10 @@ pub fn available(_core: &Core) -> bool {
     HOST.get().is_some()
 }
 
+pub fn can_install(core: &Core) -> bool {
+    available(core)
+}
+
 /// Só o banco do Suwayomi, no Windows, conhece as obras pelos números antigos (ver `identity.rs`).
 pub fn works_by_number(_core: &Core, _numbers: &[i64]) -> AppResult<Option<Vec<NumberedWork>>> {
     Ok(None)

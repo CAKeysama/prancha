@@ -87,15 +87,65 @@ pub(super) fn local_keys(conn: &Connection) -> AppResult<HashMap<String, i64>> {
     Ok(keys)
 }
 
-pub(super) fn catalog_items(conn: &Connection) -> AppResult<Vec<(String, String, Value)>> {
-    let mut statement = conn.prepare("SELECT kind, key, data FROM sync_remote_items WHERE kind IN ('repository','extension') ORDER BY kind DESC, key")?;
-    let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+pub(super) struct MissingRepository {
+    pub url: String,
+    pub fingerprint: String,
+    pub enabled: bool,
+}
+
+pub(super) struct MissingExtension {
+    pub id: String,
+    /// O repositório dela neste aparelho.
+    pub repository_id: String,
+    /// Do Mihon.
+    pub bridged: bool,
+    pub enabled: bool,
+}
+
+/// O que a conta tem, este aparelho não tem e a pessoa não removeu daqui.
+fn missing_items(conn: &Connection, kind: &str, local: &str) -> AppResult<Vec<(String, Value)>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT i.key, i.data FROM sync_remote_items i
+          WHERE i.kind = ?1 AND NOT EXISTS ({local})
+            AND NOT EXISTS (SELECT 1 FROM sync_catalog_meta m WHERE m.kind = i.kind AND m.key = i.key AND m.removed = 1)
+          ORDER BY i.key"
+    ))?;
+    let rows = statement.query_map([kind], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     let mut items = Vec::new();
     for row in rows {
-        let (kind, key, data) = row?;
-        items.push((kind, key, serde_json::from_str(&data).unwrap_or(Value::Null)));
+        let (key, data) = row?;
+        let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
+        if data["removed"].as_bool() == Some(false) {
+            items.push((key, data));
+        }
     }
     Ok(items)
+}
+
+pub(super) fn missing_repositories(conn: &Connection) -> AppResult<Vec<MissingRepository>> {
+    let items = missing_items(conn, "repository", "SELECT 1 FROM source_repositories r WHERE r.url = i.key")?;
+    Ok(items.into_iter().filter_map(|(url, data)| Some(MissingRepository { url, fingerprint: text(&data, "fingerprint")?, enabled: data["enabled"].as_bool() != Some(false) })).collect())
+}
+
+/// As extensões que faltam e cujo repositório já está aqui, no mesmo endereço ou num mais novo com a mesma chave.
+pub(super) fn missing_extensions(conn: &Connection) -> AppResult<Vec<MissingExtension>> {
+    let mut missing = Vec::new();
+    for (id, data) in missing_items(conn, "extension", "SELECT 1 FROM installed_extensions e WHERE e.id = i.key")? {
+        let Some(url) = text(&data, "repository_url") else { continue };
+        let repository: Option<String> = conn
+            .query_row(
+                "SELECT r.id FROM source_repositories r JOIN repository_extensions x ON x.repository_id = r.id AND x.extension_id = ?1
+                  WHERE r.url = ?2 OR r.key_fingerprint = (SELECT json_extract(data, '$.fingerprint') FROM sync_remote_items WHERE kind = 'repository' AND key = ?2)
+                  ORDER BY r.url = ?2 DESC LIMIT 1",
+                [&id, &url],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(repository_id) = repository {
+            missing.push(MissingExtension { id, repository_id, bridged: data["runtime"].as_str() == Some("mihon"), enabled: data["enabled"].as_bool() != Some(false) });
+        }
+    }
+    Ok(missing)
 }
 
 /// Aplica no aparelho o que mudou no espelho. Devolve se algo mudou aqui.
@@ -251,7 +301,12 @@ fn apply_series(core: &Core, conn: &Connection, key: &str, data: &Value, keys: &
         }
     };
     conn.execute("UPDATE sync_remote_series SET series_id = ?2 WHERE series_key = ?1", params![key, id])?;
-    Ok((apply_fields(conn, id, data)? || created, created))
+    // A capa que outro aparelho descobriu depois de a obra já estar aqui.
+    let covered = match text(data, "cover_url") {
+        Some(cover) if !created => conn.execute("UPDATE online_series SET cover_url = ?2 WHERE id = ?1 AND cover_url IS NULL", params![id, cover])? > 0,
+        _ => false,
+    };
+    Ok((apply_fields(conn, id, data)? || created || covered, created))
 }
 
 /// Acompanhar, favorita, ordem e modo de leitura, cada um pela própria data.
@@ -592,17 +647,36 @@ pub fn chapters_listed(conn: &Connection, series_id: i64) -> AppResult<()> {
     quietly(conn, || apply_chapters(conn, &key, series_id).map(|_| ()))
 }
 
-/// Obras que vieram da nuvem com estado de capítulos e ainda não têm a lista de capítulos neste aparelho, de
-/// extensões instaladas e ligadas, e se a extensão é do Mihon.
-pub(super) fn series_waiting_for_chapters(conn: &Connection, limit: usize) -> AppResult<Vec<(i64, bool)>> {
-    let mut statement = conn.prepare(
-        "SELECT r.series_id, coalesce(json_extract(e.entry, '$.runtime'), '') = ?1 FROM sync_remote_series r
-           JOIN online_series o ON o.id = r.series_id
+/// O que falta à obra e só a fonte sabe: a lista de capítulos, quando há leitura de outro aparelho esperando por ela, ou
+/// a capa, quando a obra da biblioteca nunca foi consultada aqui. Uma já consultada e ainda sem capa não tem capa na fonte.
+fn incomplete() -> String {
+    format!(
+        "((NOT EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = o.id)
+             AND EXISTS (SELECT 1 FROM sync_remote_series r JOIN sync_remote_chapters c ON c.series_key = r.series_key WHERE r.series_id = o.id))
+          OR (o.cover_url IS NULL AND o.last_checked_at IS NULL AND {}))",
+        crate::extensions::sources::IN_LIBRARY
+    )
+}
+
+pub(super) struct Incomplete {
+    pub id: i64,
+    pub source: crate::extensions::sources::SourceKey,
+    /// De uma extensão do Mihon.
+    pub bridged: bool,
+}
+
+/// As obras incompletas de extensões instaladas e ligadas.
+pub(super) fn incomplete_series(conn: &Connection) -> AppResult<Vec<Incomplete>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT o.id, o.extension_id, o.source_id, coalesce(json_extract(e.entry, '$.runtime'), '') = ?1 FROM online_series o
            JOIN installed_extensions e ON e.id = o.extension_id AND e.enabled = 1
-          WHERE EXISTS (SELECT 1 FROM sync_remote_chapters c WHERE c.series_key = r.series_key)
-            AND NOT EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = r.series_id)
-          LIMIT ?2",
-    )?;
-    let rows = statement.query_map(params![crate::extensions::suwayomi::RUNTIME, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+          WHERE {} ORDER BY o.id",
+        incomplete()
+    ))?;
+    let rows = statement.query_map([crate::extensions::suwayomi::RUNTIME], |r| Ok(Incomplete { id: r.get(0)?, source: (r.get(1)?, r.get(2)?), bridged: r.get(3)? }))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub(super) fn is_incomplete(conn: &Connection, id: i64) -> AppResult<bool> {
+    Ok(conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM online_series o WHERE o.id = ?1 AND {})", incomplete()), [id], |r| r.get(0))?)
 }

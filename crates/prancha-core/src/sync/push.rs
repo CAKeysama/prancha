@@ -186,10 +186,9 @@ pub(super) fn snapshot(conn: &Connection, id: i64) -> AppResult<Option<(String, 
 }
 
 /// A capa que serve em outro aparelho: o endereço da imagem. O PC só sabe a obra de onde a capa sai, então vale a que a
-/// nuvem já tinha.
+/// nuvem já tinha. O mesmo para uma obra ainda sem capa: a falta dela aqui não apaga a que outro aparelho mandou.
 fn portable_cover(conn: &Connection, key: &str, cover: Option<String>) -> AppResult<Option<String>> {
-    let portable = |cover: &str| cover.starts_with("https://") || cover.starts_with("http://") || address::cover_address(cover).is_some();
-    if cover.as_deref().is_none_or(portable) {
+    if cover.as_deref().is_some_and(address::is_portable_cover) {
         return Ok(cover);
     }
     let known: Option<String> = conn.query_row("SELECT json_extract(data, '$.cover_url') FROM sync_remote_series WHERE series_key = ?1", [key], |r| r.get(0)).optional()?.flatten();

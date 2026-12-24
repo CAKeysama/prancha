@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::Url;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -18,7 +18,7 @@ use super::runtime::{ComicDetails, Filter, Installed, Page, PublicationStatus, S
 use super::suwayomi::{self, Browse};
 use super::identity;
 use super::reading::{self, ReadState};
-use super::{downloads, install, minors};
+use super::{address, downloads, install, minors};
 use crate::core::Core;
 use crate::covers;
 use crate::db::now_ms;
@@ -383,6 +383,10 @@ fn upsert_series(core: &Core, conn: &Connection, series: &NewSeries) -> AppResul
         ],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    // A obra veio da sincronização sem capa e a fonte acabou de dizer qual é: os outros aparelhos também a recebem.
+    if matches!(previous, Some((_, None))) && series.cover_url.as_deref().is_some_and(address::is_portable_cover) {
+        conn.execute("INSERT INTO sync_dirty (kind, ref) SELECT 'series', ?1 WHERE EXISTS (SELECT 1 FROM sync_remote_series WHERE series_id = ?1) ON CONFLICT DO NOTHING", [stored.0])?;
+    }
     Ok(stored)
 }
 
@@ -1318,6 +1322,8 @@ const LIBRARY_CHECK_FRESH_MS: i64 = 15 * 60 * 1000;
 const LIBRARY_CHECK_SOURCES: usize = 2;
 /// Intervalo mínimo entre duas obras da mesma fonte, mesmo quando ela não pede nenhum.
 const LIBRARY_CHECK_INTERVAL_MS: u64 = 1500;
+/// As capas que vão chegando aparecem na biblioteca no máximo a cada poucos segundos.
+const NEW_COVERS_EVERY: Duration = Duration::from_secs(4);
 
 fn online_enabled(conn: &Connection) -> bool {
     library::get_setting(conn, "plugins.online").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
@@ -1325,28 +1331,35 @@ fn online_enabled(conn: &Connection) -> bool {
 
 /// As obras online da biblioteca que não foram consultadas há pouco, agrupadas por fonte. As acompanhadas vêm
 /// primeiro, porque são as que avisam na central; depois, as consultadas há mais tempo.
-fn library_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<((String, String), Vec<i64>)>> {
+fn library_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<(SourceKey, Vec<i64>)>> {
     let mut statement = conn.prepare(&format!(
         "SELECT o.id, o.extension_id, o.source_id FROM online_series o
          WHERE {IN_LIBRARY} AND coalesce(o.last_checked_at, 0) < ?1
          ORDER BY o.following DESC, coalesce(o.last_checked_at, 0), o.id",
     ))?;
-    let rows: Vec<(i64, String, String)> = statement.query_map([checked_before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
-    let mut groups: Vec<((String, String), Vec<i64>)> = Vec::new();
-    for (id, extension_id, source_id) in rows {
-        match groups.iter_mut().find(|(source, _)| source.0 == extension_id && source.1 == source_id) {
+    let rows: Vec<(i64, SourceKey)> = statement.query_map([checked_before], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<Result<_, _>>()?;
+    Ok(by_source(rows))
+}
+
+/// A extensão e a fonte de uma obra.
+pub type SourceKey = (String, String);
+
+/// Agrupa as obras por fonte, na ordem em que vieram.
+pub(crate) fn by_source(works: impl IntoIterator<Item = (i64, SourceKey)>) -> Vec<(SourceKey, Vec<i64>)> {
+    let mut groups: Vec<(SourceKey, Vec<i64>)> = Vec::new();
+    for (id, source) in works {
+        match groups.iter_mut().find(|(known, _)| *known == source) {
             Some((_, ids)) => ids.push(id),
-            None => groups.push(((extension_id, source_id), vec![id])),
+            None => groups.push((source, vec![id])),
         }
     }
-    Ok(groups)
+    groups
 }
 
 /// Consulta, em segundo plano, cada obra online da biblioteca, como se a página dela tivesse sido aberta: os capítulos
-/// novos aparecem nos contadores e, nas obras acompanhadas, também na central. Para não pesar nos sites nem na
-/// máquina, só duas fontes ao mesmo tempo, uma obra de cada vez em cada fonte e com intervalo entre elas. Uma fonte
-/// que falha seguidas vezes fica para a próxima abertura, sem aviso: quem quiser saber usa "Verificar" em Explorar.
-/// Devolve quantas obras foram consultadas.
+/// novos aparecem nos contadores e, nas obras acompanhadas, também na central. Uma fonte que falha seguidas vezes fica
+/// para a próxima abertura, sem aviso: quem quiser saber usa "Verificar" em Explorar. Devolve quantas obras foram
+/// consultadas.
 pub fn check_library(core: &Core) -> AppResult<usize> {
     if !online_enabled(&core.db()) {
         return Ok(0);
@@ -1356,8 +1369,21 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
         log::warn!("identificação: conversão adiada: {e}");
     }
     let groups = library_to_check(&core.db(), now_ms() - LIBRARY_CHECK_FRESH_MS)?;
+    Ok(check_works(core, groups, |_| true).checked)
+}
+
+pub(crate) struct Checked {
+    pub checked: usize,
+    /// Fontes deixadas de lado depois de falharem seguidas vezes.
+    pub gave_up: Vec<SourceKey>,
+}
+
+/// Consulta as obras na fonte. Para não pesar nos sites nem na máquina, só duas fontes ao mesmo tempo, uma obra de cada
+/// vez em cada fonte e com intervalo entre elas. `needed` é perguntado na vez de cada obra.
+pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, needed: impl Fn(i64) -> bool + Sync) -> Checked {
     let queue = Mutex::new(groups.into_iter());
     let checked = AtomicUsize::new(0);
+    let gave_up = Mutex::new(Vec::new());
     let cancel = Cancel::default();
     let worker = || loop {
         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
@@ -1366,11 +1392,16 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
         let source = format!("{extension_id}/{source_id}");
         let mut failures = 0;
         let mut done = 0;
+        let mut shown_at: Option<Instant> = None;
         for id in ids {
+            if !needed(id) {
+                continue;
+            }
             // A leitura online foi desligada no meio: o resto fica para a próxima abertura.
             if !online_enabled(&core.db()) || downloads::wait_turn(core, &source, interval, &cancel).is_err() {
                 break;
             }
+            let had_cover = has_cover(core, id);
             match open_series(core, id, Some(&cancel)) {
                 Ok(view) if view.source_error.is_none() => failures = 0,
                 Ok(view) => {
@@ -1384,13 +1415,19 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
                 }
             }
             done += 1;
+            // Uma capa que faltava aparece logo, sem esperar o resto da fonte.
+            if !had_cover && has_cover(core, id) && shown_at.is_none_or(|at| at.elapsed() >= NEW_COVERS_EVERY) {
+                shown_at = Some(Instant::now());
+                (core.emit)(crate::import::EVENT_LIBRARY, serde_json::json!({}));
+            }
             if failures >= MAX_CHECK_FAILURES {
+                gave_up.lock().unwrap_or_else(|e| e.into_inner()).push((extension_id, source_id));
                 break;
             }
         }
         if done > 0 {
             checked.fetch_add(done, Ordering::Relaxed);
-            // Uma vez por fonte: a biblioteca atualiza os contadores sem recarregar a cada obra.
+            // No fim de cada fonte: a biblioteca atualiza os contadores sem recarregar a cada obra.
             (core.emit)(crate::import::EVENT_LIBRARY, serde_json::json!({}));
         }
     };
@@ -1399,7 +1436,11 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
             scope.spawn(worker);
         }
     });
-    Ok(checked.into_inner())
+    Checked { checked: checked.into_inner(), gave_up: gave_up.into_inner().unwrap_or_else(|e| e.into_inner()) }
+}
+
+fn has_cover(core: &Core, id: i64) -> bool {
+    core.db().query_row("SELECT cover_url IS NOT NULL FROM online_series WHERE id = ?1", [id], |r| r.get(0)).unwrap_or(false)
 }
 
 // ---------------------------------------------------------------------------

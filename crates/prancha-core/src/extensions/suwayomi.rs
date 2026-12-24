@@ -639,6 +639,11 @@ pub fn available(core: &Core) -> bool {
     is_complete(&root(core).join(VERSION)) || core.suwayomi.server.lock().unwrap_or_else(|e| e.into_inner()).is_some()
 }
 
+/// Dá para instalar uma extensão agora. O componente é baixado na primeira, se ainda não estiver aqui.
+pub fn can_install(_core: &Core) -> bool {
+    true
+}
+
 /// Tira o Java da memória. Os arquivos ficam, e o próximo uso inicia de novo.
 pub fn stop(core: &Core) {
     *core.suwayomi.server.lock().unwrap_or_else(|e| e.into_inner()) = None;

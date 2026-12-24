@@ -35,6 +35,11 @@ pub fn cover_address(cover: &str) -> Option<&str> {
     decode(cover).ok().and_then(|(_, payload)| payload.strip_prefix("capa ")).filter(|url| url.starts_with("https://") || url.starts_with("http://"))
 }
 
+/// A capa que qualquer aparelho consegue abrir: o endereço da imagem, sozinho ou com a fonte do Mihon na frente.
+pub fn is_portable_cover(cover: &str) -> bool {
+    cover.starts_with("https://") || cover.starts_with("http://") || cover_address(cover).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

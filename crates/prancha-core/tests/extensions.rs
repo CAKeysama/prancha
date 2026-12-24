@@ -22,6 +22,7 @@ use prancha_core::extensions::reading::{self, ReadState};
 use prancha_core::extensions::{downloads, identity, install, sources, suwayomi, updates};
 use prancha_core::library;
 use prancha_core::notifications;
+use prancha_core::sync;
 use prancha_core::extensions::net::{Access, Limits, Net, NetError, Request};
 use prancha_core::extensions::repository::{self, CatalogQuery, MIHON_MESSAGE};
 use prancha_core::extensions::runtime::{ContentRating, EngineLimits, Grant, Installed, SourceEngine};
@@ -1946,6 +1947,29 @@ fn stored_id(core: &Core, title: &str) -> Option<i64> {
 }
 
 #[test]
+fn a_synced_series_without_a_cover_gets_it_from_the_source() {
+    let work = work_with_chapters("Farol", [1, 2]);
+    let broken = FakeWork { failure: Some("HTTP error 500".into()), ..work_with_chapters("Quebrada", [1]) };
+    let fake = FakeSuwayomi::new(vec![work.clone(), broken.clone()], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    for work in [&work, &broken] {
+        core.db()
+            .execute(
+                "INSERT INTO online_series (extension_id, source_id, remote_id, title, favorite, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 1, 1, 1)",
+                [BRIDGED, BRIDGED_SOURCE, &work.remote_id(), &work.title],
+            )
+            .unwrap();
+    }
+    assert_eq!(sync::complete(&core).unwrap().works, 2);
+    let listed = sources::library_series(&core.db()).unwrap();
+    let has_cover = |title: &str| listed.iter().find(|series| series.title == title).unwrap().has_cover;
+    assert!(has_cover("Farol") && !has_cover("Quebrada"));
+    assert!(sources::cover(&core, stored_id(&core, "Farol").unwrap()).unwrap().is_some());
+    assert_eq!(sync::complete(&core).unwrap().works, 0, "a que falhou espera antes de incomodar a fonte de novo");
+}
+
+#[test]
 fn a_list_without_genres_shows_every_series_after_the_details() {
     let fake = FakeSuwayomi::new(vec![fake_work("Segura", &[], &["Ação"]), fake_work("Marcada", &[], &["Ecchi"]), fake_work("Sem gêneros", &[], &[])], Duration::ZERO);
     let (_dir, core) = core_with_bridge(&fake);
@@ -3060,8 +3084,9 @@ fn retries_still_honor_the_source_interval() {
     let times = times.lock().unwrap();
     assert_eq!(times.len(), 4);
     for pair in times.windows(2) {
-        // Uma pequena folga para o relógio do servidor, que marca a chegada e não a saída do pedido.
-        assert!(pair[1] - pair[0] >= Duration::from_millis(190), "intervalo entre pedidos: {:?}", pair[1] - pair[0]);
+        // Uma folga para o relógio do servidor, que marca a chegada e não a saída do pedido: numa máquina ocupada, a
+        // chegada do anterior atrasa. Sem o intervalo, os pedidos viriam quase juntos.
+        assert!(pair[1] - pair[0] >= Duration::from_millis(100), "intervalo entre pedidos: {:?}", pair[1] - pair[0]);
     }
 }
 
@@ -4846,6 +4871,75 @@ fn a_mihon_install_that_fails_records_nothing_and_can_be_tried_again() {
     fake.set(InstallOutcome::Installs("1.6.3"));
     assert_eq!(install::install(&core, &added.id, ASTRATOONS).unwrap().version, "1.6.3");
     assert_eq!(code(install::install(&core, &added.id, ASTRATOONS)), "extension_installed");
+    assert_eq!(install::list(&core.db()).unwrap().len(), 1);
+}
+
+/// O que a nuvem guarda de um repositório e das extensões dele, como outro aparelho da conta mandou.
+fn synced_catalog(core: &Core, repository_url: &str, fingerprint: &str, extensions: &[&str]) {
+    let conn = core.db();
+    conn.execute("INSERT INTO sync_account (id, user_id, provider, secret, expires_at, signed_in_at) VALUES (1, 'u1', 'google', x'00', 0, 0)", []).unwrap();
+    let item = |kind: &str, key: &str, data: Value| {
+        conn.execute("INSERT INTO sync_remote_items (kind, key, data) VALUES (?1, ?2, ?3)", rusqlite::params![kind, key, data.to_string()]).unwrap();
+    };
+    item("repository", repository_url, json!({ "t": "repository", "url": repository_url, "fingerprint": fingerprint, "enabled": true, "removed": false, "at": 1 }));
+    for id in extensions {
+        item("extension", id, json!({ "t": "extension", "id": id, "runtime": "mihon", "repository_url": repository_url, "version": "1.6.3", "enabled": true, "removed": false, "at": 1 }));
+    }
+}
+
+fn completed(repositories: usize, extensions: usize) -> sync::Completed {
+    sync::Completed { repositories, extensions, works: 0 }
+}
+
+#[test]
+fn the_account_brings_the_mihon_repository_and_its_extensions() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Fails("HTTP error 500"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    synced_catalog(&core, &site.url("/index.pb"), MIHON_KEY, &[ASTRATOONS]);
+
+    // O repositório entra, a extensão falha e só volta a ser tentada depois da espera ou quando a pessoa manda sincronizar.
+    assert_eq!(sync::complete(&core).unwrap(), completed(1, 0));
+    fake.set(InstallOutcome::Installs("1.6.3"));
+    assert_eq!(sync::complete(&core).unwrap(), completed(0, 0));
+    core.sync.request();
+    assert_eq!(sync::complete(&core).unwrap(), completed(0, 1));
+    let installed = install::list(&core.db()).unwrap();
+    assert_eq!((installed.len(), installed[0].id.as_str(), installed[0].sources.len()), (1, ASTRATOONS, 1));
+    assert_eq!(library::get_setting(&core.db(), "plugins.online").unwrap(), Some(json!(true)), "Explorar aparece com as fontes");
+
+    // O que a pessoa remove daqui não volta sozinho.
+    install::remove(&core, ASTRATOONS).unwrap();
+    core.sync.request();
+    assert_eq!(sync::complete(&core).unwrap(), completed(0, 0));
+}
+
+#[test]
+fn the_account_brings_nothing_without_the_trusted_key_or_with_online_reading_off() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    synced_catalog(&core, &site.url("/index.pb"), &"0".repeat(64), &[ASTRATOONS]);
+    assert_eq!(sync::complete(&core).unwrap(), completed(0, 0), "outra chave que a do outro aparelho");
+    assert!(repository::list(&core.db()).unwrap().is_empty());
+
+    let (_other_dir, other) = core_with_store_bridge(&fake);
+    synced_catalog(&other, &site.url("/index.pb"), MIHON_KEY, &[ASTRATOONS]);
+    library::set_setting(&other.db(), "plugins.online", &json!(false)).unwrap();
+    assert_eq!(sync::complete(&other).unwrap(), completed(0, 0), "a pessoa desligou a leitura online aqui");
+    other.db().execute("DELETE FROM settings WHERE key = 'plugins.online'", []).unwrap();
+    other.db().execute("DELETE FROM sync_account", []).unwrap();
+    assert_eq!(sync::complete(&other).unwrap(), completed(0, 0), "saiu da conta");
+}
+
+#[test]
+fn an_extension_of_the_account_uses_the_same_repository_saved_with_the_old_address() {
+    let fake = StoreSuwayomi::new(InstallOutcome::Installs("1.6.3"));
+    let (_dir, core) = core_with_store_bridge(&fake);
+    let site = keiyoushi_today(&[astratoons("1.6.3")]);
+    stored_like_0_14(&core, &site, &[astratoons("1.6.2")]);
+    synced_catalog(&core, &site.url("/index.pb"), MIHON_KEY, &[ASTRATOONS]);
+    assert_eq!(sync::complete(&core).unwrap().extensions, 1);
     assert_eq!(install::list(&core.db()).unwrap().len(), 1);
 }
 

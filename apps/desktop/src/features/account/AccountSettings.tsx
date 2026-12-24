@@ -253,9 +253,10 @@ export function AccountSettings({
             posição de cada capítulo, as pastas, as associações feitas à mão com
             o MyAnimeList e os repositórios e extensões instalados. HQs do{" "}
             {DEVICE} (PDF, CBZ, CBR, pastas), capítulos baixados, imagens e
-            logins de sites nunca saem daqui. As extensões do Mihon você instala
-            em cada aparelho. Você entra pelo site do Google ou do Discord: o
-            Prancha não vê sua senha e guarda o acesso cifrado neste {DEVICE}.
+            logins de sites nunca saem daqui. Os repositórios e as extensões da
+            conta, inclusive as do Mihon, são instalados sozinhos nos seus outros
+            aparelhos. Você entra pelo site do Google ou do Discord: o Prancha
+            não vê sua senha e guarda o acesso cifrado neste {DEVICE}.
           </p>
         </div>,
       )}

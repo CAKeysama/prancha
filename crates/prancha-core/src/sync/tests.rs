@@ -357,7 +357,8 @@ fn obras_do_mihon_sobem_pelo_endereco_e_nunca_pelo_numero() {
     let (_b, phone) = mihon_device();
     sync(&phone, &cloud);
     let on_phone: i64 = phone.db().query_row("SELECT id FROM online_series WHERE remote_id = '123:/obra/farol' AND favorite = 1", [], |r| r.get(0)).unwrap();
-    assert_eq!(apply::series_waiting_for_chapters(&phone.db(), 10).unwrap(), [(on_phone, true)]);
+    let waiting: Vec<(i64, bool)> = apply::incomplete_series(&phone.db()).unwrap().into_iter().map(|w| (w.id, w.bridged)).collect();
+    assert_eq!(waiting, [(on_phone, true)]);
     mihon_chapters(&phone, on_phone, address_of);
     assert!(is_read(&phone, chapter(&phone, on_phone, &address_of(1))));
     phone.db().execute("UPDATE online_series SET cover_url = '123:capa https://site/c.jpg', updated_at = ?2 WHERE id = ?1", params![on_phone, now_ms() + 10]).unwrap();
@@ -374,6 +375,82 @@ fn obras_do_mihon_sobem_pelo_endereco_e_nunca_pelo_numero() {
     sync(&pc, &cloud);
     let row = in_cloud();
     assert_eq!((&row["title"], &row["cover_url"]), (&json!("Farol de Papel"), &json!("123:capa https://site/c.jpg")));
+}
+
+#[test]
+fn a_capa_que_um_aparelho_descobre_chega_aos_outros_e_nao_se_perde() {
+    const COVER: &str = "123:capa https://site/c.jpg";
+    let cloud = FakeCloud::default();
+    let (_a, pc) = mihon_device();
+    mihon_series(&pc, "123:/obra/farol", "123:obra /obra/farol", address_of);
+    sync(&pc, &cloud);
+
+    // Os dois celulares recebem a obra sem capa, que o PC não sabe mandar, e ela espera pela fonte mesmo sem leitura.
+    let (_b, phone) = mihon_device();
+    let (_c, tablet) = mihon_device();
+    let cover = |core: &Core| core.db().query_row("SELECT cover_url FROM online_series", [], |r| r.get::<_, Option<String>>(0)).unwrap();
+    for device in [&phone, &tablet] {
+        sync(device, &cloud);
+        assert_eq!(cover(device), None);
+        assert_eq!(apply::incomplete_series(&device.db()).unwrap().len(), 1);
+    }
+
+    phone.db().execute("UPDATE online_series SET cover_url = ?1, updated_at = ?2", params![COVER, now_ms() + 10]).unwrap();
+    phone.db().execute("INSERT INTO sync_dirty (kind, ref) SELECT 'series', id FROM online_series", []).unwrap();
+    assert!(apply::incomplete_series(&phone.db()).unwrap().is_empty());
+    sync(&phone, &cloud);
+    let in_cloud = || cloud.state.lock().unwrap().rows.values().find(|(_, row)| row["t"] == json!("series")).unwrap().1["cover_url"].clone();
+    assert_eq!(in_cloud(), json!(COVER));
+
+    // O tablet muda a obra sem ainda ter a capa: a da nuvem fica, e chega a ele no mesmo ciclo.
+    tablet.db().execute("UPDATE online_series SET updated_at = ?1, following = 1", [now_ms() + 20]).unwrap();
+    assert!(sync(&tablet, &cloud).applied);
+    assert_eq!((in_cloud(), cover(&tablet)), (json!(COVER), Some(COVER.to_string())));
+    sync(&pc, &cloud);
+    assert_eq!(cover(&pc).as_deref(), Some("123:obra /obra/farol"), "a capa que o PC já tinha fica");
+}
+
+#[test]
+fn o_repositorio_e_a_extensao_do_mihon_chegam_ao_outro_aparelho() {
+    const STORE: &str = "https://exemplo.com/index.pb";
+    let cloud = FakeCloud::default();
+    let (_a, pc) = mihon_device();
+    pc.db().execute("INSERT INTO source_repositories (id, url, name, index_url, public_key, key_fingerprint, added_at) VALUES ('r', ?1, 'Loja', ?1, 'k', 'f', 1)", [STORE]).unwrap();
+    sync(&pc, &cloud);
+
+    let dir = tempfile::tempdir().unwrap();
+    let phone = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
+    phone.db().execute("INSERT INTO sync_account (id, user_id, provider, secret, expires_at, signed_in_at) VALUES (1, 'u1', 'google', x'00', 0, 0)", []).unwrap();
+    sync(&phone, &cloud);
+    let repositories: Vec<_> = apply::missing_repositories(&phone.db()).unwrap().into_iter().map(|r| (r.url, r.fingerprint, r.enabled)).collect();
+    assert_eq!(repositories, [(STORE.to_string(), "f".to_string(), true)]);
+    assert!(apply::missing_extensions(&phone.db()).unwrap().is_empty(), "a extensão espera pelo repositório");
+
+    // O repositório entra com o endereço antigo da mesma loja: a chave diz que é ele.
+    {
+        let conn = phone.db();
+        conn.execute("INSERT INTO source_repositories (id, url, name, index_url, public_key, key_fingerprint, added_at) VALUES ('aqui', 'https://exemplo.com/repo.json', 'Loja', ?1, 'k', 'f', 1)", [STORE]).unwrap();
+        conn.execute("INSERT INTO repository_extensions (repository_id, extension_id, name, version, entry) VALUES ('aqui', ?1, 'Mihon', '1.0.0', '{}')", [MIHON]).unwrap();
+    }
+    let extensions: Vec<_> = apply::missing_extensions(&phone.db()).unwrap().into_iter().map(|e| (e.id, e.repository_id, e.bridged, e.enabled)).collect();
+    assert_eq!(extensions, [(MIHON.to_string(), "aqui".to_string(), true, true)]);
+    assert!(apply::missing_repositories(&pc.db()).unwrap().is_empty() && apply::missing_extensions(&pc.db()).unwrap().is_empty());
+}
+
+#[test]
+fn a_espera_de_uma_fonte_dobra_ate_o_limite() {
+    let sync = Sync::default();
+    assert!(!sync.is_resting("obra:1"));
+    let wait = || sync.resting.lock().unwrap()["obra:1"].1;
+    sync.rest("obra:1".into());
+    assert!(sync.is_resting("obra:1") && !sync.is_resting("obra:2"));
+    assert_eq!(wait(), SOURCE_REST);
+    sync.rest("obra:1".into());
+    assert_eq!(wait(), SOURCE_REST * 2);
+    for _ in 0..10 {
+        sync.rest("obra:1".into());
+    }
+    assert_eq!(wait(), MAX_SOURCE_REST);
 }
 
 #[test]

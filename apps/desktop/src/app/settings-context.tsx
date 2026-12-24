@@ -3,6 +3,7 @@ import { IS_ANDROID } from "./platform";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DEFAULT_SETTINGS, resolveTheme, sanitizeSettings, type SettingKey, type Settings } from "@prancha/shared/domain/settings";
 import { api, errorMessage } from "@prancha/shared/services/api";
+import { onSyncChanged } from "@prancha/shared/services/events";
 import { sound } from "@prancha/shared/services/sound";
 
 interface SettingsApi {
@@ -71,6 +72,22 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, []);
+
+  // A sincronização liga a leitura online quando as obras ou as fontes da conta chegam: Explorar e a biblioteca online
+  // aparecem na hora, sem reabrir o app.
+  useEffect(
+    () =>
+      onSyncChanged(() => {
+        if (latest.current["plugins.online"]) return;
+        api
+          .getSettings()
+          .then((raw) => {
+            if (sanitizeSettings(raw)["plugins.online"]) setSettings((current) => ({ ...current, "plugins.online": true }));
+          })
+          .catch(() => undefined);
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
