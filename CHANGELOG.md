@@ -3,22 +3,6 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.15.1] - 2026-12-24
-
-Resumo da versão em uma ou duas frases.
-
-### Novidades
-
-- 
-
-### Melhorias
-
-- 
-
-### Correções
-
-- 
-
 ## [0.16.0] - 2026-12-24
 
 As obras das fontes do Mihon passam a sincronizar entre o PC e o celular, e um backup restaurado em outro PC encontra as obras certas.

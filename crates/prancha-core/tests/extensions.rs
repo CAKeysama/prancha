@@ -2257,9 +2257,18 @@ fn the_library_of_this_pc_gets_addresses_and_keeps_everything() {
         .unwrap();
     // Só passou numa lista, e o número não existe mais no componente: não há o que guardar.
     core.db().execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at) VALUES (?1, ?2, '999', 'Vista', 1, 1)", [BRIDGED, BRIDGED_SOURCE]).unwrap();
+    // Também de número desconhecido e fora da biblioteca, mas com um download na fila.
+    core.db()
+        .execute_batch(&format!(
+            "INSERT INTO online_series (id, extension_id, source_id, remote_id, title, created_at, updated_at) VALUES (900, '{BRIDGED}', '{BRIDGED_SOURCE}', '998', 'Baixando', 1, 1);
+             INSERT INTO online_chapters (id, series_id, remote_id, title, sort_order) VALUES (900, 900, '9980', 'Capítulo 1', 0);
+             INSERT INTO chapter_downloads (id, chapter_id, status, created_at, updated_at) VALUES (900, 900, 'paused', 1, 1);"
+        ))
+        .unwrap();
     let before = kept(&core, id);
 
     identity::settle(&core).unwrap();
+    assert!(stored_id(&core, "Baixando").is_some());
     assert_eq!(kept(&core, id), before);
     let (series, chapters) = remote_ids(&core, id);
     assert_eq!(series, farol.remote_id());

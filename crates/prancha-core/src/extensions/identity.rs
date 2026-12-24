@@ -113,7 +113,16 @@ pub fn settle(core: &Core) -> AppResult<()> {
                 }
             }
             // Só passou numa lista de Explorar: sem saber de que obra é, não há o que guardar.
-            sources::remove_if_unused(core, &core.db(), series.id)?;
+            let conn = core.db();
+            let waiting: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = ?1
+                   AND (EXISTS (SELECT 1 FROM chapter_downloads d WHERE d.chapter_id = c.id) OR EXISTS (SELECT 1 FROM bookmarks b WHERE b.chapter_id = c.id)))",
+                [series.id],
+                |r| r.get(0),
+            )?;
+            if !waiting {
+                sources::remove_if_unused(core, &conn, series.id)?;
+            }
         }
     }
     // Um bloqueio pelo número antigo não reconhece mais nada: a obra é conferida de novo quando aparecer.
