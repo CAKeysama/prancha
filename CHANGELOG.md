@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.18.3] - 2026-12-24
+
+O site deixa de imitar a interface do aplicativo e vira uma página de apresentação, com a mesma identidade visual. Nada muda no aplicativo.
+
+### Melhorias
+
+- **Site mais claro**: menu simples no topo, o que o Prancha faz e os botões de baixar logo de cara, telas do aplicativo no PC e no celular, perguntas frequentes e o download no fim, com o Linux marcado como "Em breve". As cores, a fonte, os botões e os ícones são os do Prancha. Versões e a Visão geral seguem o mesmo visual.
+
 ## [0.18.2] - 2026-12-24
 
 Só testes e notas de versão. Nada muda no aplicativo.

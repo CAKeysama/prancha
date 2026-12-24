@@ -7,11 +7,14 @@
     <meta name="description" content="Baixe o Prancha, leitor de quadrinhos para Windows e Android. Instaladores, requisitos e notas de todas as versões." />
     <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
-    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="site.css" />
     <style>
-      /* O visual vem de app.css. Aqui, só o que é desta página. */
-      .screen-body {
-        max-width: 960px;
+      /* O visual vem de site.css. Aqui, só o que é desta página. */
+      .page > * {
+        max-width: 880px;
+      }
+      .latest {
+        margin-top: 32px;
       }
       a.link,
       .entry-body a {
@@ -139,31 +142,21 @@
     </style>
   </head>
   <body>
-    <nav class="sidebar" aria-label="Navegação principal">
-      <div class="sidebar-top">
-        <a class="brand" href="{{SITE_URL}}#inicio"><svg class="icon icon-logo" aria-hidden="true"><use href="icons.svg#prancha" /></svg><span>Prancha</span></a>
+    <header class="topbar">
+      <div class="wrap">
+        <a class="brand" href="{{SITE_URL}}"><svg class="icon icon-logo" aria-hidden="true"><use href="icons.svg#prancha" /></svg> Prancha</a>
+        <nav aria-label="Navegação principal">
+          <a href="{{SITE_URL}}#recursos">Recursos</a>
+          <a href="{{SITE_URL}}#perguntas">Perguntas</a>
+          <a href="{{SITE_URL}}downloads" aria-current="page">Versões</a>
+        </nav>
         <a class="icon-button" href="https://github.com/CAKeysama/prancha" aria-label="Código no GitHub" title="Código no GitHub"><svg class="icon icon-solid" aria-hidden="true"><use href="icons.svg#github" /></svg></a>
+        <a class="button" href="{{SITE_URL}}#baixar">Baixar</a>
       </div>
-      <ul>
-        <li><a href="{{SITE_URL}}#inicio"><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg><span>Início</span></a></li>
-        <li><a href="{{SITE_URL}}#leitor"><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg><span>Leitor</span></a></li>
-        <li><a href="{{SITE_URL}}#biblioteca"><svg class="icon" aria-hidden="true"><use href="icons.svg#biblioteca" /></svg><span>Minha biblioteca</span></a></li>
-        <li><a href="{{SITE_URL}}#explorar"><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg><span>Explorar</span></a></li>
-        <li><a href="{{SITE_URL}}#celular"><svg class="icon" aria-hidden="true"><use href="icons.svg#celular" /></svg><span>No celular</span></a></li>
-        <li><a href="{{SITE_URL}}#recursos"><svg class="icon" aria-hidden="true"><use href="icons.svg#recursos" /></svg><span>Mais recursos</span></a></li>
-      </ul>
-      <ul>
-        <li><a href="{{SITE_URL}}downloads" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#versoes" /></svg><span>Versões</span></a></li>
-        <li><a href="{{SITE_URL}}visao-geral"><svg class="icon" aria-hidden="true"><use href="icons.svg#visao" /></svg><span>Visão geral</span></a></li>
-      </ul>
-      <ul class="sidebar-end">
-        <li><a href="{{SITE_URL}}#baixar"><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg><span>Baixar</span></a></li>
-      </ul>
-    </nav>
+    </header>
 
-    <main class="content">
-      <div class="screen-header"><h1>Versões</h1></div>
-      <div class="screen-body">
+    <main class="wrap page">
+      <h1>Versões</h1>
       {{LATEST}}
 
       <section class="block columns" aria-label="Requisitos e instalação no Windows">
@@ -194,11 +187,10 @@
         {{HISTORY}}
         </div>
       </section>
-      </div>
     </main>
 
     <footer class="site-footer">
-      <div>
+      <div class="wrap">
         <nav aria-label="Rodapé">
           <a href="{{REPO_URL}}#readme">Documentação</a>
           <a href="{{REPO_URL}}/blob/main/CHANGELOG.md">Histórico completo</a>
@@ -208,13 +200,5 @@
       </div>
     </footer>
 
-    <nav class="tabbar" aria-label="Navegação principal">
-      <ul>
-        <li><a href="{{SITE_URL}}#inicio"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg></span><span>Início</span></a></li>
-        <li><a href="{{SITE_URL}}#leitor"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg></span><span>Leitor</span></a></li>
-        <li><a href="{{SITE_URL}}#explorar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg></span><span>Explorar</span></a></li>
-        <li><a href="{{SITE_URL}}#baixar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg></span><span>Baixar</span></a></li>
-      </ul>
-    </nav>
   </body>
 </html>

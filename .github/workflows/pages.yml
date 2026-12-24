@@ -53,7 +53,7 @@ jobs:
           cp site/downloads.html _site/index.html
           cp site/releases.json _site/releases.json
           cp site/fonts/*.woff2 _site/fonts/
-          cp site/app.css site/icons.svg _site/
+          cp site/site.css site/icons.svg _site/
           cp site/assets/favicon.svg _site/assets/favicon.svg
 
       - uses: actions/upload-pages-artifact@v5

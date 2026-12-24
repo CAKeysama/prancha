@@ -7,9 +7,9 @@
     <meta name="description" content="Versões, downloads e verificações automáticas do Prancha, com dados públicos do GitHub." />
     <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
-    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="site.css" />
     <style>
-      /* O visual vem de app.css. Aqui, só o que é desta página. */
+      /* O visual vem de site.css. Aqui, só o que é desta página. */
       :root {
         --grid: #21262d;
         --warning: var(--attention);
@@ -278,31 +278,21 @@
     </style>
   </head>
   <body>
-    <nav class="sidebar" aria-label="Navegação principal">
-      <div class="sidebar-top">
-        <a class="brand" href="/#inicio"><svg class="icon icon-logo" aria-hidden="true"><use href="icons.svg#prancha" /></svg><span>Prancha</span></a>
+    <header class="topbar">
+      <div class="wrap">
+        <a class="brand" href="/"><svg class="icon icon-logo" aria-hidden="true"><use href="icons.svg#prancha" /></svg> Prancha</a>
+        <nav aria-label="Navegação principal">
+          <a href="/#recursos">Recursos</a>
+          <a href="/#perguntas">Perguntas</a>
+          <a href="/downloads">Versões</a>
+        </nav>
         <a class="icon-button" href="https://github.com/CAKeysama/prancha" aria-label="Código no GitHub" title="Código no GitHub"><svg class="icon icon-solid" aria-hidden="true"><use href="icons.svg#github" /></svg></a>
+        <a class="button" href="/#baixar">Baixar</a>
       </div>
-      <ul>
-        <li><a href="/#inicio"><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg><span>Início</span></a></li>
-        <li><a href="/#leitor"><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg><span>Leitor</span></a></li>
-        <li><a href="/#biblioteca"><svg class="icon" aria-hidden="true"><use href="icons.svg#biblioteca" /></svg><span>Minha biblioteca</span></a></li>
-        <li><a href="/#explorar"><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg><span>Explorar</span></a></li>
-        <li><a href="/#celular"><svg class="icon" aria-hidden="true"><use href="icons.svg#celular" /></svg><span>No celular</span></a></li>
-        <li><a href="/#recursos"><svg class="icon" aria-hidden="true"><use href="icons.svg#recursos" /></svg><span>Mais recursos</span></a></li>
-      </ul>
-      <ul>
-        <li><a href="downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#versoes" /></svg><span>Versões</span></a></li>
-        <li><a href="visao-geral" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#visao" /></svg><span>Visão geral</span></a></li>
-      </ul>
-      <ul class="sidebar-end">
-        <li><a href="/#baixar"><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg><span>Baixar</span></a></li>
-      </ul>
-    </nav>
+    </header>
 
-    <main class="content">
-      <div class="screen-header"><h1>Visão geral</h1></div>
-      <div class="screen-body">
+    <main class="wrap page">
+      <h1>Visão geral</h1>
       <p class="lead">
         Como o Prancha evolui: versões publicadas, downloads dos instaladores e as verificações automáticas que rodam a cada mudança. Os números vêm do GitHub e são
         públicos. Nada aqui vem de quem usa o aplicativo.
@@ -383,11 +373,10 @@
           <li>Esta página não usa a telemetria do aplicativo nem qualquer dado de quem usa o Prancha.</li>
         </ul>
       </details>
-      </div>
     </main>
 
     <footer class="site-footer">
-      <div>
+      <div class="wrap">
         <nav aria-label="Rodapé">
           <a href="https://github.com/CAKeysama/prancha">Código no GitHub</a>
           <a href="https://github.com/CAKeysama/prancha/actions">GitHub Actions</a>
@@ -395,14 +384,6 @@
       </div>
     </footer>
 
-    <nav class="tabbar" aria-label="Navegação principal">
-      <ul>
-        <li><a href="/#inicio"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#inicio" /></svg></span><span>Início</span></a></li>
-        <li><a href="/#leitor"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#leitor" /></svg></span><span>Leitor</span></a></li>
-        <li><a href="/#explorar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#explorar" /></svg></span><span>Explorar</span></a></li>
-        <li><a href="/#baixar"><span><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg></span><span>Baixar</span></a></li>
-      </ul>
-    </nav>
 
     <script>
       (() => {
