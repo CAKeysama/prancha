@@ -1,9 +1,10 @@
 //! Sincronização da leitura online entre aparelhos, pela conta do Prancha. Ver docs/SINCRONIZACAO.md.
 //!
 //! - Gatilhos no banco (migração 0016) anotam o que a pessoa mudou e quando. Nada é calculado a cada leitura.
-//! - Um ciclo puxa o que mudou na nuvem para o espelho (`sync_remote_*`), aplica no aparelho pelas datas, adiciona os
-//!   repositórios e instala as extensões que faltam, e sobe o que mudou aqui. A nuvem aplica as mesmas regras de
-//!   conflito, então a ordem entre aparelhos não importa.
+//! - Um ciclo puxa o que mudou na nuvem para o espelho (`sync_remote_*`), aplica no aparelho pelas datas e sobe o que
+//!   mudou aqui. A nuvem aplica as mesmas regras de conflito, então a ordem entre aparelhos não importa.
+//! - Fora do ciclo, o aparelho adiciona os repositórios e instala as extensões que faltam, e busca nas fontes a capa e a
+//!   lista de capítulos das obras que chegaram sem elas.
 //! - Sobem as obras das extensões do Prancha e as do Mihon, estas pelo endereço na fonte (extensions/address.rs). Uma que
 //!   ainda tem o número antigo do PC espera a troca (extensions/identity.rs).
 //! - Sem conta, nada sai do aparelho. HQs locais (PDF, CBZ, pastas) nunca sobem.
@@ -13,7 +14,7 @@ mod push;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use crate::account::{Account, CallError};
 use crate::core::Core;
 use crate::db::{self, now_ms};
 use crate::error::AppResult;
+use crate::extensions::sources;
 use crate::import::EVENT_LIBRARY;
 
 pub use apply::chapters_listed;
@@ -42,8 +44,10 @@ const PULL_LIMIT: u32 = 1000;
 /// Abaixo dos limites da nuvem (500 mudanças, 256 KB por envio).
 const MAX_BATCH: usize = 500;
 const MAX_BATCH_BYTES: usize = 200 * 1024;
-/// Obras que chegaram só com o estado dos capítulos: a lista de capítulos é buscada na fonte, poucas por ciclo.
-const FETCH_PER_CYCLE: usize = 5;
+/// O que não deu certo (um repositório, uma extensão, uma obra, uma fonte que falhou seguidas vezes) espera isto antes da próxima tentativa. A
+/// espera dobra a cada vez.
+const SOURCE_REST: Duration = Duration::from_secs(10 * 60);
+const MAX_SOURCE_REST: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// A chave portátil da obra: 16 bytes do BLAKE3 de extensão, fonte e chave da obra, em hexadecimal.
 pub fn series_key(extension_id: &str, source_id: &str, item_key: &str) -> String {
@@ -117,20 +121,27 @@ pub struct Sync {
     wake: Mutex<bool>,
     signal: Condvar,
     running: AtomicBool,
-    /// Repositórios, extensões e obras que já foram tentados nesta abertura do app, para uma falha não se repetir a
-    /// cada ciclo.
-    tried: Mutex<HashSet<String>>,
+    completing: AtomicBool,
+    /// Repositórios, extensões, obras e fontes que esperam antes da próxima tentativa: desde quando e por quanto tempo.
+    resting: Mutex<HashMap<String, (Instant, Duration)>>,
 }
 
 impl Sync {
-    /// Pede um ciclo agora (a pessoa mandou sincronizar, entrou na conta, voltou ao app).
+    /// Pede um ciclo agora (a pessoa mandou sincronizar, entrou na conta, voltou ao app). O que falhou é tentado de novo.
     pub fn request(&self) {
+        self.resting.lock().unwrap_or_else(|e| e.into_inner()).clear();
         *self.wake.lock().unwrap_or_else(|e| e.into_inner()) = true;
         self.signal.notify_all();
     }
 
-    fn first_try(&self, key: String) -> bool {
-        self.tried.lock().unwrap_or_else(|e| e.into_inner()).insert(key)
+    fn rest(&self, key: String) {
+        let mut resting = self.resting.lock().unwrap_or_else(|e| e.into_inner());
+        let wait = resting.get(&key).map_or(SOURCE_REST, |(_, wait)| (*wait * 2).min(MAX_SOURCE_REST));
+        resting.insert(key, (Instant::now(), wait));
+    }
+
+    fn is_resting(&self, key: &str) -> bool {
+        self.resting.lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|(since, wait)| since.elapsed() < *wait)
     }
 
     fn wait(&self, timeout: Duration) -> bool {
@@ -147,7 +158,7 @@ impl Sync {
     }
 }
 
-fn service(core: &Core) {
+fn service(core: &Arc<Core>) {
     let mut last_pull: Option<Instant> = None;
     let mut backoff: Option<(Instant, Duration)> = None;
     let mut requested = true;
@@ -188,6 +199,10 @@ fn service(core: &Core) {
         })();
         if let Err(e) = result {
             log::warn!("sincronização: {e}");
+        }
+        // Só depois de um ciclo que deu certo: sem rede ou sem conta, não adianta procurar as fontes.
+        if last_pull.is_some() && backoff.is_none() {
+            complete_in_background(core);
         }
         requested = core.sync.wait(TICK);
     }
@@ -245,8 +260,6 @@ fn cycle(core: &Core, remote: &dyn Remote, conn: &mut Connection) -> Result<Repo
     if applied {
         (core.emit)(EVENT_LIBRARY, json!({}));
     }
-    complete_catalog(core, conn, &changed);
-    fetch_chapter_lists(core, conn);
     let pushed = push::send(remote, conn, &device(conn)?)?;
     Ok(Report { pulled, pushed, applied })
 }
@@ -317,66 +330,134 @@ fn device(conn: &Connection) -> AppResult<Value> {
     Ok(json!({ "id": id, "name": name, "platform": platform, "version": env!("CARGO_PKG_VERSION") }))
 }
 
-/// Repositórios e extensões do Prancha que a conta tem e este aparelho não: adiciona e instala. Só acrescenta; uma
-/// remoção em outro aparelho não remove nada aqui. Falhas ficam no registro e não se repetem nesta abertura do app.
-fn complete_catalog(core: &Core, conn: &Connection, changed: &Changed) {
-    let wanted = |kind: &str, key: &str| changed.all || changed.items.contains(&(kind.to_string(), key.to_string()));
-    let items = match apply::catalog_items(conn) {
-        Ok(items) => items,
-        Err(e) => {
-            log::warn!("sincronização: catálogo não lido: {e}");
-            return;
-        }
-    };
-    for (kind, key, data) in &items {
-        if kind != "repository" || !wanted(kind, key) || data["removed"].as_bool() == Some(true) {
-            continue;
-        }
-        let known: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM source_repositories WHERE url = ?1)", [key], |r| r.get(0)).unwrap_or(true);
-        let Some(fingerprint) = data["fingerprint"].as_str() else { continue };
-        if known || !core.sync.first_try(format!("repository:{key}")) {
-            continue;
-        }
-        if let Err(e) = crate::extensions::repository::add(core, key, fingerprint) {
-            log::warn!("sincronização: repositório {key} não adicionado: {e}");
-        }
+/// O que a sincronização completa depois do ciclo, pela internet e sem segurar o envio e o recebimento.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Completed {
+    pub repositories: usize,
+    pub extensions: usize,
+    /// Obras consultadas na fonte.
+    pub works: usize,
+}
+
+fn complete_in_background(core: &Arc<Core>) {
+    if core.sync.completing.swap(true, Ordering::SeqCst) {
+        return;
     }
-    for (kind, key, data) in &items {
-        if kind != "extension" || !wanted(kind, key) || data["removed"].as_bool() == Some(true) || data["runtime"].as_str() != Some("prancha") {
-            continue;
+    let shared = core.clone();
+    let spawned = std::thread::Builder::new().name("prancha-sync-fontes".into()).spawn(move || {
+        if let Err(e) = complete(&shared) {
+            log::warn!("sincronização: fontes não completadas: {e}");
         }
-        let Some(repository_url) = data["repository_url"].as_str() else { continue };
-        let found = conn.query_row(
-            "SELECT (SELECT id FROM source_repositories WHERE url = ?2), EXISTS (SELECT 1 FROM installed_extensions WHERE id = ?1)",
-            [key.as_str(), repository_url],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, bool>(1)?)),
-        );
-        let Ok((Some(repository_id), false)) = found else { continue };
-        if !core.sync.first_try(format!("extension:{key}")) {
-            continue;
-        }
-        if let Err(e) = crate::extensions::install::install(core, &repository_id, key) {
-            log::warn!("sincronização: extensão {key} não instalada: {e}");
-        }
+        shared.sync.completing.store(false, Ordering::SeqCst);
+    });
+    if let Err(e) = spawned {
+        core.sync.completing.store(false, Ordering::SeqCst);
+        log::warn!("sincronização: fontes não completadas: {e}");
     }
 }
 
-/// Obras que chegaram com estado de capítulos que ainda não estão na lista deste aparelho: busca a lista na fonte,
-/// e o estado é aplicado ao guardar os capítulos (`chapters_listed`).
-fn fetch_chapter_lists(core: &Core, conn: &Connection) {
-    let ids = match apply::series_waiting_for_chapters(conn, FETCH_PER_CYCLE * 4) {
-        Ok(ids) => ids,
-        Err(e) => {
-            log::warn!("sincronização: obras sem capítulos não lidas: {e}");
-            return;
+/// Adiciona os repositórios da conta, instala as extensões deles e busca nas fontes o que falta às obras, nesta ordem:
+/// cada passo depende do anterior.
+pub fn complete(core: &Core) -> AppResult<Completed> {
+    let (repositories, extensions) = complete_catalog(core)?;
+    Ok(Completed { repositories, extensions, works: complete_works(core)? })
+}
+
+/// Repositórios e extensões, do Prancha e do Mihon, que a conta tem e este aparelho não. Só acrescenta: uma remoção em
+/// outro aparelho não remove nada aqui, e o que a pessoa removeu aqui não volta sozinho. Um repositório só entra com a
+/// chave em que a pessoa confiou no outro aparelho, e a extensão passa pelas mesmas conferências da instalação manual.
+fn complete_catalog(core: &Core) -> AppResult<(usize, usize)> {
+    // A pessoa desligou a leitura online neste aparelho.
+    if crate::library::get_setting(&core.db(), "plugins.online")? == Some(Value::Bool(false)) {
+        return Ok((0, 0));
+    }
+    let mut repositories = 0;
+    let missing = apply::missing_repositories(&core.db())?;
+    for repository in missing {
+        let key = format!("repositorio:{}", repository.url);
+        if core.sync.is_resting(&key) || !Account::is_signed_in(&core.db())? {
+            continue;
         }
-    };
-    // As do Mihon precisam do componente já baixado: ele inicia aqui só porque há uma obra lida em outro aparelho para trazer.
-    let bridge = crate::extensions::suwayomi::available(core);
-    let ready = ids.into_iter().filter(|(_, bridged)| bridge || !bridged).map(|(id, _)| id);
-    for id in ready.filter(|id| core.sync.first_try(format!("series:{id}"))).take(FETCH_PER_CYCLE) {
-        if let Err(e) = crate::extensions::sources::open_series(core, id, None) {
-            log::info!("sincronização: capítulos da obra {id} não buscados: {e}");
+        core.sync.rest(key);
+        match crate::extensions::repository::add(core, &repository.url, &repository.fingerprint) {
+            Ok(added) => {
+                if !repository.enabled {
+                    crate::extensions::repository::set_enabled(&core.db(), &added.id, false)?;
+                }
+                repositories += 1;
+                sources_arrived(core)?;
+            }
+            // O mesmo repositório, que aqui já está com o endereço novo.
+            Err(e) if e.code() == "repo_exists" => {}
+            Err(e) => log::warn!("sincronização: repositório {} não adicionado: {e}", repository.url),
         }
     }
+    let mut extensions = 0;
+    let missing = apply::missing_extensions(&core.db())?;
+    for extension in missing {
+        let key = format!("extensao:{}", extension.id);
+        // No Android, as do Mihon esperam o lado Kotlin abrir, sem gastar uma tentativa.
+        if (extension.bridged && !crate::extensions::suwayomi::can_install(core)) || core.sync.is_resting(&key) || !Account::is_signed_in(&core.db())? {
+            continue;
+        }
+        core.sync.rest(key);
+        match crate::extensions::install::install(core, &extension.repository_id, &extension.id) {
+            Ok(_) => {
+                if !extension.enabled {
+                    crate::extensions::install::set_enabled(&core.db(), &extension.id, false)?;
+                }
+                extensions += 1;
+                sources_arrived(core)?;
+            }
+            Err(e) => log::warn!("sincronização: extensão {} não instalada: {e}", extension.id),
+        }
+    }
+    Ok((repositories, extensions))
+}
+
+/// As fontes da conta chegaram: a leitura online aparece neste aparelho, e as telas abertas mostram o que entrou.
+fn sources_arrived(core: &Core) -> AppResult<()> {
+    {
+        let conn = core.db();
+        crate::library::set_setting(&conn, "plugins.online", &Value::Bool(true))?;
+        notify(core, &conn);
+    }
+    (core.emit)(EVENT_LIBRARY, json!({}));
+    Ok(())
+}
+
+/// O que a nuvem não traz e a fonte sabe: a capa das obras que chegaram sem ela (o PC não tem o endereço da imagem das
+/// obras do Mihon) e a lista de capítulos das que têm leitura feita em outro aparelho, que é aplicada ao guardar os
+/// capítulos (`chapters_listed`). Devolve quantas obras foram consultadas.
+fn complete_works(core: &Core) -> AppResult<usize> {
+    let waiting = apply::incomplete_series(&core.db())?;
+    if waiting.is_empty() {
+        return Ok(0);
+    }
+    // As do Mihon precisam do componente já baixado: ele inicia aqui só porque há uma obra de outro aparelho para trazer.
+    let bridge = crate::extensions::suwayomi::available(core);
+    let ready = waiting
+        .into_iter()
+        .filter(|w| (bridge || !w.bridged) && !core.sync.is_resting(&work_key(w.id)) && !core.sync.is_resting(&source_key(&w.source)))
+        .map(|w| (w.id, w.source));
+    let outcome = sources::check_works(core, sources::by_source(ready), |id| {
+        // Aberta pela pessoa ou pela verificação da biblioteca enquanto esperava a vez.
+        let waits = apply::is_incomplete(&core.db(), id).unwrap_or(false);
+        if waits {
+            core.sync.rest(work_key(id));
+        }
+        waits
+    });
+    for source in &outcome.gave_up {
+        core.sync.rest(source_key(source));
+    }
+    Ok(outcome.checked)
+}
+
+fn work_key(id: i64) -> String {
+    format!("obra:{id}")
+}
+
+fn source_key((extension, source): &sources::SourceKey) -> String {
+    format!("fonte:{extension}/{source}")
 }

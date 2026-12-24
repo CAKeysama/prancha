@@ -3,6 +3,20 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.17.0] - 2026-12-24
+
+Os repositórios e as fontes da conta passam a ir junto na sincronização, inclusive os do Mihon, e as obras chegam ao outro aparelho com capa.
+
+### Novidades
+
+- **Repositórios e fontes na sincronização**: com a conta do Prancha, as extensões que você instalou em um aparelho são instaladas sozinhas nos outros, também as do Mihon, que antes você instalava em cada um. Um repositório só entra com a chave em que você já confiou, e o que você remove de um aparelho não volta sozinho para ele. No Windows, a primeira extensão do Mihon baixa o componente que as executa, como na instalação manual.
+
+### Correções
+
+- **Capas que não apareciam**: uma obra que chega de outro aparelho sem capa é buscada logo na fonte, e a biblioteca mostra a capa assim que ela chega. A capa encontrada também vai para os outros aparelhos.
+- Um repositório ou uma extensão que não pôde ser instalado pela sincronização, por exemplo sem internet, é tentado de novo sozinho. **Sincronizar agora** tenta na hora.
+- Explorar e a biblioteca online aparecem assim que a conta traz as fontes, sem reabrir o app.
+
 ## [0.16.0] - 2026-12-24
 
 As obras das fontes do Mihon passam a sincronizar entre o PC e o celular, e um backup restaurado em outro PC encontra as obras certas.

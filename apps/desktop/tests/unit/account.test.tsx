@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
 import { App } from "../../src/app/App";
 import type { AccountDevice, AccountStatus, SyncStatus } from "@prancha/shared/domain/account";
 
@@ -97,6 +98,19 @@ describe("conta", () => {
     expect(calls.some((c) => c.cmd === "account_delete")).toBe(false);
     await user.click(within(confirm).getByRole("button", { name: "Apagar conta" }));
     await waitFor(() => expect(calls.some((c) => c.cmd === "account_delete")).toBe(true));
+  });
+
+  it("Explorar aparece sem reabrir o app quando as fontes da conta chegam", async () => {
+    let online = false;
+    handlers.get_settings = () => ({ onboarding: { status: "completed", step: 4, comicId: 1 }, ...(online ? { "plugins.online": true } : {}) });
+    render(<App />);
+    await screen.findByRole("button", { name: "Configurações" });
+    expect(screen.queryByRole("button", { name: "Explorar" })).toBeNull();
+    await emit("sync:changed", synced);
+    expect(screen.queryByRole("button", { name: "Explorar" })).toBeNull();
+    online = true;
+    await emit("sync:changed", synced);
+    expect(await screen.findByRole("button", { name: "Explorar" })).toBeInTheDocument();
   });
 
   it("mostra o erro da última sincronização", async () => {
