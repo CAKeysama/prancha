@@ -19,7 +19,9 @@ android {
     compileSdk = 37
     namespace = "app.prancha"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        // Algumas fontes do Mihon ainda usam http, e as de servidor próprio (Komga, LANraragi, Jellyfin) falam com a rede
+        // local sem https. O Mihon também permite.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "app.prancha"
         minSdk = 24
         targetSdk = 37
@@ -41,7 +43,6 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false

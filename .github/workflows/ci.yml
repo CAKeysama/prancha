@@ -264,6 +264,89 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # O APK publicado passa pelo R8 (encolhe e renomeia o código Java e Kotlin) e o de teste acima não. Este gera um APK de
+  # release do mesmo jeito que o release.yml, assinado com uma chave descartável, e abre no emulador do Android: se uma
+  # regra do R8 faltar, o app fecha ao abrir aqui, e não no celular de quem instalou. Só x86_64, a arquitetura do emulador;
+  # o R8 é o mesmo para o ARM. O Rust sai menos otimizado que na versão publicada, para compilar mais rápido.
+  android-release:
+    name: App Android de release no emulador
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepara o Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: android-release-x86_64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: npm ci
+
+      - name: Gera o APK de release com uma chave descartável
+        working-directory: apps/android
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export PRANCHA_KEYSTORE="$RUNNER_TEMP/descartavel.jks"
+          export PRANCHA_KEYSTORE_PASSWORD="descartavel" PRANCHA_KEY_ALIAS="descartavel" PRANCHA_KEY_PASSWORD="descartavel"
+          keytool -genkeypair -keystore "$PRANCHA_KEYSTORE" -alias descartavel -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass descartavel -keypass descartavel -dname "CN=Prancha CI" -noprompt
+          npx tauri android build --apk --target x86_64 --ci
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          if [ -z "$apk" ]; then
+            echo "::error::O build não gerou o APK de release."
+            exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/prancha-release-x86_64.apk"
+
+      # As classes que a JNI acha pelo nome precisam chegar ao APK com o nome original.
+      - name: Confere as classes mantidas pelo R8
+        run: |
+          dex=$(mktemp -d)
+          unzip -q -o "$RUNNER_TEMP/prancha-release-x86_64.apk" 'classes*.dex' -d "$dex"
+          for class in com/squareup/zstd/ app/prancha/PranchaNative eu/kanade/tachiyomi/source/online/HttpSource uy/kohesive/injekt/api/FullTypeReference; do
+            if ! grep -q -a "L$class" "$dex"/classes*.dex; then
+              echo "::error::O R8 removeu ou renomeou $class."
+              exit 1
+            fi
+          done
+
+      - name: Liga a aceleração do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Abre o app no emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-release-emulador
+          path: ${{ runner.temp }}/emulador
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.
   # Em PRs de forks a variável não chega, e a verificação é pulada.
@@ -308,7 +391,7 @@ jobs:
   # Um nome só para a proteção dos branches: passa apenas quando todas as verificações passam.
   checks:
     name: Tipos, lint, testes e backend
-    needs: [frontend, backend, android]
+    needs: [frontend, backend, android, android-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
