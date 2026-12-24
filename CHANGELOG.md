@@ -3,13 +3,21 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.18.2] - 2026-12-24
+## [0.18.3] - 2026-12-24
 
 O site deixa de imitar a interface do aplicativo e vira uma página de apresentação, com a mesma identidade visual. Nada muda no aplicativo.
 
 ### Melhorias
 
 - **Site mais claro**: menu simples no topo, o que o Prancha faz e os botões de baixar logo de cara, telas do aplicativo no PC e no celular, perguntas frequentes e o download no fim, com o Linux marcado como "Em breve". As cores, a fonte, os botões e os ícones são os do Prancha. Versões e a Visão geral seguem o mesmo visual.
+
+## [0.18.2] - 2026-12-24
+
+Só testes e notas de versão. Nada muda no aplicativo.
+
+### Correções
+
+- A nota da 0.18.0 dizia que o app Android não fechava mais junto com uma atualização do Google Play Services. Isso ficou mais raro, mas ainda pode acontecer, e a nota agora diz isso.
 
 ## [0.18.1] - 2026-12-24
 
@@ -21,7 +29,7 @@ O site ganha a mesma aparência do aplicativo. Nada muda no aplicativo.
 
 ## [0.18.0] - 2026-12-24
 
-Você escolhe se as fontes da conta entram sozinhas em cada aparelho, e o app Android deixa de fechar junto com uma atualização do Google Play Services.
+Você escolhe se as fontes da conta entram sozinhas em cada aparelho.
 
 ### Novidades
 
@@ -29,7 +37,7 @@ Você escolhe se as fontes da conta entram sozinhas em cada aparelho, e o app An
 
 ### Correções
 
-- No Android, o Prancha podia fechar sozinho quando o Google Play Services se atualizava com o app aberto.
+- No Android, o Prancha deixa de pedir ao Google Play Services fontes de emoji que não usa. Fica mais raro o app fechar sozinho quando o Play Services se atualiza, o que ainda pode acontecer por causa do WebView do sistema.
 
 ## [0.17.0] - 2026-12-24
 

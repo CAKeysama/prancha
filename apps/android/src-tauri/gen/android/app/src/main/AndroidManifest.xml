@@ -68,7 +68,8 @@
         </provider>
 
         <!-- Sem as fontes de emoji que o AndroidX busca no Google Play Services ao abrir: a interface é um WebView e não as
-             usa. Com o pedido feito, o Android fechava o Prancha junto quando o Play Services se atualizava. -->
+             usa. Quem está com um pedido desses em aberto fecha junto quando o Play Services se atualiza. O próprio WebView
+             do sistema também pede fontes a ele, e esse pedido o app não tem como evitar. -->
         <provider
           android:name="androidx.startup.InitializationProvider"
           android:authorities="${applicationId}.androidx-startup"
