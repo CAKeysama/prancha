@@ -3,21 +3,6 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.15.1] - 2026-12-24
-
-Site novo: o Prancha aparece no Windows e no Android, com capturas novas e o que o app faz hoje. Nada muda no aplicativo.
-
-### Melhorias
-
-- **Site repaginado**: a página inicial apresenta o Prancha no Windows e no Android, com capturas novas do app em tema claro e escuro, e mostra os recursos de agora numa prancha de quadros: o leitor, a biblioteca com arquivos e séries juntos, as fontes (extensões do Prancha e repositórios do Mihon), o app do Android, a sincronização entre aparelhos, trocar de fonte, o MyAnimeList, as cópias de segurança e o aviso de capítulo novo. A seção **Baixe o Prancha** reúne o Windows e o Android.
-- **Download do Android só quando existir**: o botão **Baixar para Android** e os dados do APK só aparecem no site quando a versão publicada traz o APK. No celular Android, ele vem primeiro.
-- **Página de versões**: fala do Windows e do Android, ganha os requisitos e a instalação do Android quando a versão traz o APK, e perde o que não vale mais ("sem conta", o aviso das versões anteriores à 0.2.0).
-- O site, a página de versões e a visão geral passam a usar a Hanken Grotesk, a mesma fonte do aplicativo. A visão geral conta também os downloads do APK.
-
-### Observações
-
-- As capturas mostram mangás e manhwas atuais, que pertencem a seus autores e editoras. Por isso ficam fora do git, em `site/assets/telas`, e o workflow as traz do site no ar.
-
 ## [0.15.0] - 2026-12-24
 
 O Prancha chega ao Android, com o APK nas releases: tudo o que a versão 0.14 trouxe para o Windows, menus compactos e telas que mostram só o que importa. A conta do Prancha sincroniza a leitura online entre o PC e o celular, e uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.
@@ -59,6 +44,10 @@ O Prancha chega ao Android, com o APK nas releases: tudo o que a versão 0.14 tr
 - **Início no Android**: o cartão de continuar mostra a obra, onde você parou e um botão de ler; tocar na capa abre a obra, no lugar do botão **Detalhes**. As seções têm só a seta no lugar de **Ver tudo**.
 - **Biblioteca no Android**: os cartões mostram a barra de onde você parou ou o ✓ de lida, sem "Parou na página…" e "Não iniciado" escritos, e o topo não repete a contagem de HQs. Grade e Lista ficam só com os ícones.
 - **Menos repetição no Android**: as Notificações não repetem "2 não lidas" no topo nem a categoria em cada aviso (o ícone já diz), e Repositórios deixa o endereço de cada um em Detalhes, no ⋮.
+- **Site repaginado**: a página inicial apresenta o Prancha no Windows e no Android, com capturas novas do app em tema claro e escuro, e mostra os recursos de agora numa prancha de quadros: o leitor, a biblioteca com arquivos e séries juntos, as fontes (extensões do Prancha e repositórios do Mihon), o app do Android, a sincronização entre aparelhos, trocar de fonte, o MyAnimeList, as cópias de segurança e o aviso de capítulo novo. A seção **Baixe o Prancha** reúne o Windows e o Android.
+- **Download do Android só quando existir**: o botão **Baixar para Android** e os dados do APK só aparecem no site quando a versão publicada traz o APK. No celular Android, ele vem primeiro.
+- **Página de versões**: fala do Windows e do Android, ganha os requisitos e a instalação do Android quando a versão traz o APK, e perde o que não vale mais ("sem conta", o aviso das versões anteriores à 0.2.0).
+- O site, a página de versões e a visão geral passam a usar a Hanken Grotesk, a mesma fonte do aplicativo. A visão geral conta também os downloads do APK.
 
 ### Correções
 
@@ -84,6 +73,7 @@ O Prancha chega ao Android, com o APK nas releases: tudo o que a versão 0.14 tr
 - Uma pasta apagada em outro aparelho que tem HQs deste aparelho continua aqui; só as obras das fontes saem dela. Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList: só o aparelho onde o capítulo foi lido avisa o MAL.
 - A migração do banco da sincronização passa a ser a de número 16, depois das que a 0.14 trouxe.
 - O APK das releases é assinado com a chave do Prancha, diferente da dos APKs de teste das verificações do GitHub: quem usa um APK de teste precisa desinstalá-lo uma vez antes de instalar o da release. Daí em diante, as atualizações instalam por cima.
+- As capturas mostram mangás e manhwas atuais, que pertencem a seus autores e editoras. Por isso ficam fora do git, em `site/assets/telas`, e o workflow as traz do site no ar.
 
 ## [0.14.3] - 2026-12-17
 
