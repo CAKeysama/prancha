@@ -4925,9 +4925,11 @@ fn the_account_brings_nothing_without_the_trusted_key_or_with_online_reading_off
 
     let (_other_dir, other) = core_with_store_bridge(&fake);
     synced_catalog(&other, &site.url("/index.pb"), MIHON_KEY, &[ASTRATOONS]);
-    library::set_setting(&other.db(), "plugins.online", &json!(false)).unwrap();
-    assert_eq!(sync::complete(&other).unwrap(), completed(0, 0), "a pessoa desligou a leitura online aqui");
-    other.db().execute("DELETE FROM settings WHERE key = 'plugins.online'", []).unwrap();
+    for choice in ["plugins.online", "sync.installSources"] {
+        library::set_setting(&other.db(), choice, &json!(false)).unwrap();
+        assert_eq!(sync::complete(&other).unwrap(), completed(0, 0), "a pessoa desligou {choice} aqui");
+        other.db().execute("DELETE FROM settings WHERE key = ?1", [choice]).unwrap();
+    }
     other.db().execute("DELETE FROM sync_account", []).unwrap();
     assert_eq!(sync::complete(&other).unwrap(), completed(0, 0), "saiu da conta");
 }

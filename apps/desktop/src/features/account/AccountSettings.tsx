@@ -31,6 +31,8 @@ import {
   onSyncChanged,
 } from "@prancha/shared/services/events";
 import { DEVICE, IS_ANDROID } from "../../app/platform";
+import { useSettings } from "../../app/settings-context";
+import { Switch } from "../../components/Form";
 
 type Busy =
   | AccountProvider
@@ -78,6 +80,7 @@ export function AccountSettings({
   anchor: (id: string, children: ReactNode) => ReactNode;
 }) {
   const toast = useToast();
+  const { settings, update } = useSettings();
   const [account, setAccount] = useState<AccountStatus | null>(null);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [devices, setDevices] = useState<AccountDevice[] | null>(null);
@@ -253,10 +256,9 @@ export function AccountSettings({
             posição de cada capítulo, as pastas, as associações feitas à mão com
             o MyAnimeList e os repositórios e extensões instalados. HQs do{" "}
             {DEVICE} (PDF, CBZ, CBR, pastas), capítulos baixados, imagens e
-            logins de sites nunca saem daqui. Os repositórios e as extensões da
-            conta, inclusive as do Mihon, são instalados sozinhos nos seus outros
-            aparelhos. Você entra pelo site do Google ou do Discord: o Prancha
-            não vê sua senha e guarda o acesso cifrado neste {DEVICE}.
+            logins de sites nunca saem daqui. Você entra pelo site do Google ou
+            do Discord: o Prancha não vê sua senha e guarda o acesso cifrado
+            neste {DEVICE}.
           </p>
         </div>,
       )}
@@ -288,6 +290,15 @@ export function AccountSettings({
             </Button>
           )}
         </div>,
+      )}
+      {anchor(
+        "conta-fontes",
+        <Switch
+          label="Instalar as fontes da conta"
+          description={`Os repositórios e as extensões dos seus outros aparelhos, inclusive as do Mihon, entram sozinhos neste ${DEVICE}. Desligar não remove as que já estão aqui.`}
+          checked={settings["sync.installSources"]}
+          onChange={(value) => void update("sync.installSources", value)}
+        />,
       )}
       {anchor(
         "conta-aparelhos",
