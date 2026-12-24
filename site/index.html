@@ -3,22 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Prancha — leitor de quadrinhos para Windows</title>
-    <meta name="description" content="Organize e leia HQs, mangás, manhwas e webtoons no Windows. Gratuito e sem conta, com suas HQs e as séries que você acompanha na mesma biblioteca." />
+    <title>Prancha — leitor de quadrinhos para Windows e Android</title>
+    <meta name="description" content="Leia HQs, mangás, manhwas e webtoons no Windows e no Android. Seus arquivos e as séries que você acompanha na mesma biblioteca. Gratuito e de código aberto." />
     <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
     <style>
+      /* Hanken Grotesk, a fonte padrão do aplicativo (variável, 100 a 900). */
       @font-face {
-        font-family: "IBM Plex Sans";
-        font-weight: 400;
+        font-family: "Hanken Grotesk";
+        font-weight: 100 900;
         font-display: swap;
-        src: url("fonts/ibm-plex-sans-400.woff2") format("woff2");
+        src: url("fonts/hanken-grotesk-latin.woff2") format("woff2");
+        unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
       }
       @font-face {
-        font-family: "IBM Plex Sans";
-        font-weight: 600;
+        font-family: "Hanken Grotesk";
+        font-weight: 100 900;
         font-display: swap;
-        src: url("fonts/ibm-plex-sans-600.woff2") format("woff2");
+        src: url("fonts/hanken-grotesk-latin-ext.woff2") format("woff2");
+        unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
       }
 
       /* Mesmos tokens do aplicativo (apps/desktop/src/styles/index.css). */
@@ -31,10 +37,15 @@
         --text: #f0f6fc;
         --muted: #8b949e;
         --accent: #2f81f7;
+        --accent-fg: #58a6ff;
         --accent-emphasis: #1f6feb;
         --on-emphasis: #ffffff;
-        --success: #3fb950;
-        --shadow: 0 24px 64px rgb(1 4 9 / 0.65);
+        /* A prancha: a folha onde os quadros são desenhados, o traço deles e o recordatório (a caixa de texto do quadro). */
+        --sheet: #161b22;
+        --ink: #c9d1d9;
+        --caption: #f6e8a6;
+        --caption-text: #1f2328;
+        --reader: #05070a;
       }
       @media (prefers-color-scheme: light) {
         :root {
@@ -46,27 +57,15 @@
           --text: #1f2328;
           --muted: #59636e;
           --accent: #0969da;
+          --accent-fg: #0969da;
           --accent-emphasis: #0969da;
-          --success: #1a7f37;
-          --shadow: 0 24px 64px rgb(66 74 83 / 0.22);
+          --sheet: #f6f8fa;
+          --ink: #1f2328;
         }
       }
 
       * {
         box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--text);
-        font: 400 16px/1.55 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      a {
-        color: inherit;
-      }
-      ::selection {
-        background: color-mix(in srgb, var(--accent) 35%, transparent);
       }
       html {
         scrollbar-color: var(--border) var(--bg);
@@ -77,126 +76,135 @@
           scroll-behavior: smooth;
         }
       }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 400 17px/1.55 "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      ::selection {
+        background: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
       :focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 3px;
         border-radius: 6px;
       }
       .wrap {
-        max-width: 1120px;
+        max-width: 1200px;
         margin: 0 auto;
-        padding: 0 24px;
+        padding-right: 28px;
+        padding-left: 28px;
+      }
+      .icon {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .icon-solid {
+        fill: currentColor;
+        stroke: none;
       }
 
-      header {
+      /* Barra do topo */
+      .topbar {
         position: sticky;
         top: 0;
         z-index: 10;
         border-bottom: 1px solid var(--border);
-        background: color-mix(in srgb, var(--bg) 90%, transparent);
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
         -webkit-backdrop-filter: blur(16px) saturate(160%);
         backdrop-filter: blur(16px) saturate(160%);
       }
       /* A linha só aparece quando há conteúdo passando por baixo da barra. */
-      @keyframes nav-edge {
+      @keyframes topbar-edge {
         from {
           border-bottom-color: transparent;
         }
       }
       @supports (animation-timeline: scroll()) {
-        header {
-          animation: nav-edge linear both;
+        .topbar {
+          animation: topbar-edge linear both;
           animation-timeline: scroll();
           animation-range: 0 64px;
         }
       }
-      header .wrap {
+      .topbar .wrap {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 56px;
+        gap: 16px;
+        height: 60px;
       }
       .brand {
         display: flex;
         align-items: center;
-        gap: 8px;
-        font-weight: 600;
-        font-size: 16px;
-        letter-spacing: -0.01em;
+        gap: 9px;
+        font-weight: 700;
+        font-size: 18px;
+        letter-spacing: -0.02em;
         text-decoration: none;
       }
       .brand svg {
-        width: 22px;
-        height: 22px;
+        width: 26px;
+        height: 26px;
       }
-      header nav {
+      .topbar nav {
         display: flex;
         align-items: center;
-        gap: 24px;
+        gap: 6px;
       }
-      header nav a {
+      .topbar nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 40px;
+        padding: 0 12px;
+        border-radius: 999px;
         color: var(--muted);
+        font-size: 15px;
         text-decoration: none;
-        font-size: 14px;
         transition: color 120ms ease;
       }
-      header nav a:hover {
+      .topbar nav a:hover {
         color: var(--text);
       }
-      header nav .nav-download {
-        position: relative;
-        padding: 6px 14px;
-        border-radius: 999px;
+      .topbar nav .nav-icon {
+        width: 40px;
+        padding: 0;
+        justify-content: center;
+      }
+      .topbar nav .nav-download {
+        margin-left: 6px;
+        padding: 0 16px;
         background: var(--accent-emphasis);
         color: var(--on-emphasis);
-        font-size: 13px;
         font-weight: 600;
-        transition:
-          filter 120ms ease,
-          transform 100ms ease;
       }
-      header nav .nav-download:hover {
+      .topbar nav .nav-download:hover {
         color: var(--on-emphasis);
         filter: brightness(1.1);
       }
-      header nav .nav-download:active {
-        transform: scale(0.98);
-      }
-      /* Área de toque de 44 px sem aumentar o botão. */
-      header nav .nav-download::after {
-        content: "";
-        position: absolute;
-        inset: -6px 0;
-      }
 
-      .hero {
-        text-align: center;
-        padding: 88px 0 0;
-      }
-      h1 {
-        margin: 0 auto;
-        max-width: 16ch;
-        font-size: clamp(40px, 6vw, 68px);
-        line-height: 1.05;
-        letter-spacing: -0.04em;
-        font-weight: 600;
-      }
-      h1,
-      .lede,
-      .closing h2 {
-        text-wrap: balance;
-      }
-      .lede {
-        margin: 18px auto 0;
-        max-width: 42ch;
-        font-size: 20px;
-        color: var(--muted);
-      }
-
-      .cta-actions {
-        margin-top: 32px;
+      /* Botões */
+      .actions {
         display: flex;
-        justify-content: center;
         flex-wrap: wrap;
         gap: 10px;
       }
@@ -205,14 +213,14 @@
         align-items: center;
         justify-content: center;
         gap: 10px;
-        min-height: 48px;
+        min-height: 50px;
         padding: 0 22px;
         border: 1px solid transparent;
         border-radius: 999px;
         background: var(--accent-emphasis);
         color: var(--on-emphasis);
-        font-weight: 600;
-        font-size: 15px;
+        font-weight: 650;
+        font-size: 16px;
         text-decoration: none;
         transition:
           filter 120ms ease,
@@ -229,233 +237,338 @@
       .button:active {
         transform: scale(0.98);
       }
-      .button svg {
-        width: 20px;
-        height: 20px;
-      }
-      .meta {
-        margin: 14px 0 0;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      .meta a {
-        color: var(--accent);
-        text-decoration: none;
-      }
-      .meta a:hover {
-        text-decoration: underline;
-      }
 
-      .shot {
-        margin: 56px auto 0;
-        max-width: 960px;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        overflow: hidden;
-        background: var(--surface);
-        box-shadow: var(--shadow);
-      }
-      .shot img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-
-      .read {
+      /* Abertura */
+      .hero {
         display: grid;
-        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        grid-template-columns: minmax(0, 9fr) minmax(0, 11fr);
         align-items: center;
-        gap: 64px;
-        padding-top: 120px;
+        gap: 56px;
+        padding-top: 72px;
+        padding-bottom: 32px;
       }
-      .copy h2 {
+      h1 {
         margin: 0;
-        font-size: clamp(28px, 3.6vw, 40px);
-        line-height: 1.12;
-        font-weight: 600;
-        letter-spacing: -0.03em;
+        font-size: clamp(44px, 5.4vw, 70px);
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        font-weight: 800;
         text-wrap: balance;
       }
-      .copy p {
-        margin: 14px 0 0;
-        max-width: 44ch;
-        font-size: 17px;
+      .lede {
+        margin: 22px 0 0;
+        max-width: 30ch;
+        font-size: 21px;
+        line-height: 1.45;
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+      .hero .actions {
+        margin-top: 34px;
+      }
+      .hero-note {
+        margin: 16px 0 0;
+        font-size: 15px;
         color: var(--muted);
       }
-
-      /* A tira real do leitor: anda com a rolagem da página e passa pela barra do capítulo seguinte. */
-      .strip {
-        --frame: min(78vh, 720px);
-        height: var(--frame);
+      .hero-note a {
+        color: var(--accent-fg);
+        text-decoration: none;
+      }
+      .hero-note a:hover {
+        text-decoration: underline;
+      }
+      .devices {
+        position: relative;
         margin: 0;
-        overflow: clip;
+        padding-bottom: 10%;
+      }
+      .window {
+        overflow: hidden;
         border: 1px solid var(--border);
         border-radius: 12px;
-        background: #05070c;
-        box-shadow: var(--shadow);
-        view-timeline: --strip block;
+        background: var(--surface);
+        box-shadow: 0 30px 80px rgb(1 4 9 / 0.45);
       }
-      .strip img {
-        display: block;
+      .phone {
+        position: absolute;
+        right: -3%;
+        bottom: 0;
+        width: 29%;
+        overflow: hidden;
+        border: 5px solid var(--elevated);
+        border-radius: 26px;
+        background: var(--bg);
+        box-shadow:
+          0 0 0 1px var(--border),
+          0 24px 60px rgb(1 4 9 / 0.5);
+      }
+
+      /* A prancha: cada recurso é um quadro, com o recordatório no canto, como numa página de quadrinhos. */
+      .sheet {
+        margin-top: 96px;
+        padding: 18px;
+        border-radius: 6px;
+        background: var(--sheet);
+      }
+      .sheet-title {
+        margin: 6px 6px 22px;
+        font-size: clamp(30px, 3.8vw, 46px);
+        line-height: 1.05;
+        letter-spacing: -0.035em;
+        font-weight: 800;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        grid-template-areas:
+          "leitor leitor leitor leitor leitor leitor leitor leitor tira tira tira tira"
+          "biblio biblio biblio biblio biblio biblio biblio biblio tira tira tira tira"
+          "cel cel cel cel fontes fontes fontes fontes fontes fontes fontes fontes"
+          "cel cel cel cel sync sync sync sync trocar trocar trocar trocar"
+          "mal mal mal mal backup backup backup backup aviso aviso aviso aviso";
+        gap: 14px;
+      }
+      .panel {
+        position: relative;
+        margin: 0;
+        overflow: hidden;
+        border: 2.5px solid var(--ink);
+        border-radius: 3px;
+        background: var(--bg);
+      }
+      .panel > picture img,
+      .panel > img {
         width: 100%;
-        height: auto;
-        transform: translateY(calc(var(--frame) / 2 - 50%));
+        height: 100%;
+        object-fit: cover;
+        object-position: left top;
       }
-      @keyframes strip-scroll {
-        from {
-          transform: translateY(0);
-        }
+      .shot-panel {
+        aspect-ratio: 16 / 10;
+      }
+      .caption {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 1;
+        max-width: min(34ch, 78%);
+        margin: 0;
+        padding: 12px 16px 13px;
+        border-right: 2.5px solid var(--ink);
+        border-bottom: 2.5px solid var(--ink);
+        background: var(--caption);
+        color: var(--caption-text);
+      }
+      .caption h3,
+      .text-panel h3 {
+        margin: 0;
+        font-size: 19px;
+        line-height: 1.2;
+        letter-spacing: -0.015em;
+        font-weight: 750;
+      }
+      .caption p {
+        margin: 4px 0 0;
+        font-size: 15px;
+        line-height: 1.4;
+      }
+      .p-leitor {
+        grid-area: leitor;
+        background: var(--reader);
+      }
+      .p-biblio {
+        grid-area: biblio;
+      }
+      .p-fontes {
+        grid-area: fontes;
+      }
+      .p-tira {
+        grid-area: tira;
+        container-type: size;
+        background: var(--reader);
+        view-timeline: --tira block;
+      }
+      /* A tira não define a altura do quadro: rola dentro dele junto com a página. */
+      .p-tira img {
+        position: absolute;
+        inset: 0 0 auto;
+        height: auto;
+        object-fit: initial;
+      }
+      @keyframes tira-rola {
         to {
-          transform: translateY(calc(var(--frame) - 100%));
+          transform: translateY(calc(-100% + 100cqh));
         }
       }
       @supports (animation-timeline: view()) {
         @media (prefers-reduced-motion: no-preference) {
-          .strip img {
-            animation: strip-scroll linear both;
-            animation-timeline: --strip;
-            animation-range: cover 8% cover 92%;
+          .p-tira img {
+            animation: tira-rola linear both;
+            animation-timeline: --tira;
+            animation-range: cover 10% cover 90%;
           }
         }
       }
-
-      .split {
-        display: grid;
-        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-        align-items: center;
-        gap: 56px;
-        padding-top: 120px;
+      .p-cel {
+        grid-area: cel;
+        display: flex;
+        flex-direction: column;
       }
-      .split.flip {
-        grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+      .p-cel picture {
+        display: flex;
+        flex: 1 1 0;
+        min-height: 0;
       }
-      .split.flip .copy {
-        order: 2;
-      }
-      .split .shot {
-        margin: 0;
+      .p-cel .caption {
+        position: relative;
         max-width: none;
-        box-shadow: none;
+        border-right: 0;
       }
-      .copy .note {
-        font-size: 14px;
+      .p-cel picture img {
+        width: 82%;
+        object-fit: cover;
+        object-position: top;
+        margin: 22px auto 0;
+        border: 4px solid var(--elevated);
+        border-bottom: 0;
+        border-radius: 22px 22px 0 0;
+        box-shadow: 0 0 0 1px var(--border);
       }
-
-      .more {
-        margin: 120px 0 0;
-        padding: 0;
-        border-top: 1px solid var(--border);
+      .text-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 22px 22px 24px;
       }
-      .more div {
-        display: grid;
-        grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-        gap: 56px;
-        padding: 18px 0;
-        border-bottom: 1px solid var(--border);
+      .text-panel .icon {
+        width: 30px;
+        height: 30px;
+        margin-bottom: 8px;
+        color: var(--accent-fg);
+        stroke-width: 1.75;
       }
-      .more dt {
-        font-weight: 600;
-      }
-      .more dd {
+      .text-panel p {
         margin: 0;
         color: var(--muted);
+        font-size: 16px;
+        line-height: 1.45;
       }
-
+      .p-sync {
+        grid-area: sync;
+      }
+      .p-trocar {
+        grid-area: trocar;
+      }
+      .p-mal {
+        grid-area: mal;
+      }
+      .p-backup {
+        grid-area: backup;
+      }
+      .p-aviso {
+        grid-area: aviso;
+      }
       .formats {
-        margin: 32px 0 0;
-        padding: 20px 24px;
-        border: 1px solid var(--border);
-        border-radius: 16px;
-        background: var(--surface);
-        list-style: none;
         display: flex;
         flex-wrap: wrap;
-        justify-content: center;
-        align-items: center;
-        gap: 10px;
+        gap: 6px;
+        margin: 10px 0 0;
+        padding: 0;
+        list-style: none;
       }
       .formats li {
-        border: 1px solid var(--border);
+        padding: 1px 9px;
+        border: 1.5px solid currentColor;
         border-radius: 999px;
-        padding: 4px 12px;
-        font-size: 14px;
-        color: var(--muted);
-      }
-      .formats .formats-label {
-        margin-right: 4px;
-        border: 0;
-        padding: 0;
-        font-weight: 600;
-      }
-
-      .closing {
-        margin-top: 96px;
-        text-align: center;
-        padding-bottom: 96px;
-      }
-      .closing::before {
-        content: "";
-        display: block;
-        margin-bottom: 88px;
-        border-top: 1px solid var(--border);
-      }
-      .closing h2 {
-        margin: 0;
-        font-size: clamp(26px, 4vw, 36px);
-        line-height: 1.12;
-        letter-spacing: -0.02em;
-        font-weight: 600;
-      }
-      .closing > p {
-        margin: 10px 0 0;
-        color: var(--muted);
-      }
-      .closing .cta-actions {
-        margin-top: 22px;
-      }
-
-      footer {
-        border-top: 1px solid var(--border);
-        padding: 48px 0 40px;
         font-size: 13px;
+        font-weight: 650;
+      }
+
+      /* Baixar */
+      .get {
+        padding-top: 112px;
+      }
+      .get h2 {
+        margin: 0;
+        font-size: clamp(30px, 3.8vw, 46px);
+        line-height: 1.05;
+        letter-spacing: -0.035em;
+        font-weight: 800;
+      }
+      .get > p {
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 18px;
+      }
+      .platforms {
+        margin-top: 32px;
+        border-top: 1px solid var(--border);
+      }
+      .platform {
+        display: grid;
+        grid-template-columns: 48px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 20px;
+        padding: 24px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .platform > .icon {
+        width: 36px;
+        height: 36px;
+        color: var(--text);
+      }
+      .platform h3 {
+        margin: 0;
+        font-size: 22px;
+        letter-spacing: -0.02em;
+        font-weight: 750;
+      }
+      .platform p {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 15px;
+      }
+
+      /* Rodapé */
+      footer {
+        margin-top: 112px;
+        border-top: 1px solid var(--border);
+        padding: 44px 0 40px;
+        font-size: 14px;
         color: var(--muted);
       }
       .footer-main {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
         gap: 40px;
-        padding-bottom: 32px;
+        padding-bottom: 28px;
         border-bottom: 1px solid var(--border);
       }
-      .footer-brand .brand {
+      .footer-main .brand {
         width: fit-content;
         color: var(--text);
-      }
-      .footer-brand p {
-        margin: 10px 0 0;
-        max-width: 34ch;
-        font-size: 14px;
       }
       .footer-links {
         display: grid;
         grid-template-columns: repeat(3, auto);
-        gap: 32px 64px;
+        gap: 28px 64px;
       }
       .footer-links h2 {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         color: var(--text);
-        font-size: 13px;
-        font-weight: 600;
+        font-size: 14px;
+        font-weight: 650;
       }
       .footer-links ul {
         display: grid;
-        gap: 8px;
+        gap: 6px;
         margin: 0;
         padding: 0;
         list-style: none;
       }
       .footer-links a {
-        font-size: 14px;
         text-decoration: none;
         transition: color 120ms ease;
       }
@@ -472,85 +585,123 @@
       details summary {
         cursor: pointer;
       }
-      .credits {
-        margin: 12px 0 0;
-        max-width: 92ch;
+      .footer-meta details p {
+        margin: 8px 0 0;
       }
       code {
         font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
         font-size: 12px;
         word-break: break-all;
       }
+      .credits {
+        margin: 14px 0 0;
+      }
 
-      @media (max-width: 900px) {
-        .read,
-        .split,
-        .split.flip {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 28px;
-          padding-top: 88px;
-        }
-        .split.flip .copy {
-          order: 0;
-        }
-        .more {
-          margin-top: 88px;
-        }
-        .more div {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 2px;
-        }
-      }
-      @media (max-width: 720px) {
-        header nav {
-          gap: 16px;
-        }
-        header nav a:first-child {
-          display: none;
-        }
+      @media (max-width: 1000px) {
         .hero {
-          padding-top: 64px;
-        }
-        /* No celular, corta as laterais da tira para a barra continuar legível. */
-        .strip img {
-          width: 140%;
-          margin-left: -20%;
-        }
-        .formats {
-          padding: 18px 14px;
-          gap: 8px;
-        }
-        .formats .formats-label {
-          flex-basis: 100%;
-          margin-right: 0;
-          text-align: center;
-        }
-        .footer-main {
           grid-template-columns: minmax(0, 1fr);
-          gap: 32px;
+          gap: 44px;
+          padding-top: 48px;
         }
-        .footer-links {
+        .lede {
+          max-width: 36ch;
+        }
+        .panels {
           grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-areas:
+            "leitor leitor"
+            "biblio biblio"
+            "fontes fontes"
+            "cel tira"
+            "sync trocar"
+            "mal backup"
+            "aviso aviso";
         }
-        /* Linhas mais altas no toque, sem mudar o tamanho do texto. */
-        .footer-links ul {
-          gap: 0;
+        /* Em duas colunas, a altura da linha vem da captura do celular, cortada embaixo. */
+        .p-cel picture {
+          flex: none;
         }
-        .footer-links a {
-          display: inline-block;
-          padding: 6px 0;
+        .p-cel picture img {
+          height: auto;
+          aspect-ratio: 824 / 1500;
         }
       }
-      @media (max-width: 420px) {
+      @media (max-width: 640px) {
         .wrap {
           padding-right: 18px;
           padding-left: 18px;
         }
-        .cta-actions {
+        .topbar nav .nav-text {
+          display: none;
+        }
+        .sheet {
+          margin-top: 64px;
+          padding: 10px;
+        }
+        .sheet-title {
+          margin: 8px 6px 16px;
+        }
+        .panels {
+          grid-template-columns: minmax(0, 1fr);
+          grid-template-areas: "leitor" "biblio" "fontes" "cel" "sync" "trocar" "mal" "backup" "aviso";
+          gap: 10px;
+        }
+        .p-tira {
+          display: none;
+        }
+        .text-panel {
+          display: grid;
+          grid-template-columns: 26px minmax(0, 1fr);
+          gap: 2px 14px;
+          padding: 16px 16px 18px;
+        }
+        .text-panel .icon {
+          grid-row: span 2;
+          width: 26px;
+          height: 26px;
+          margin: 0;
+        }
+        /* No celular, o recordatório vai para cima do quadro, para não cobrir a captura. */
+        .shot-panel {
+          aspect-ratio: auto;
+        }
+        .shot-panel .caption {
+          position: relative;
+          max-width: none;
+          border-right: 0;
+        }
+        .shot-panel > picture img {
+          aspect-ratio: 16 / 10;
+          height: auto;
+        }
+        .actions {
           flex-direction: column;
         }
-        .cta-actions .button {
+        .actions .button {
           width: 100%;
+        }
+        .platform {
+          grid-template-columns: 36px minmax(0, 1fr);
+          gap: 4px 16px;
+        }
+        .platform > .icon {
+          width: 28px;
+          height: 28px;
+        }
+        .platform .actions {
+          grid-column: 1 / -1;
+          margin-top: 12px;
+        }
+        .footer-main {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
+        }
+        .footer-links {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .footer-links a {
+          display: inline-block;
+          padding: 5px 0;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -561,7 +712,19 @@
     </style>
   </head>
   <body>
-    <header>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-windows" viewBox="0 0 24 24"><path d="M3 5.3 10.4 4.3v7.2H3zM11.4 4.1 21 2.8v8.7h-9.6zM3 12.5h7.4v7.2L3 18.7zM11.4 12.5H21v8.7l-9.6-1.3z" /></symbol>
+      <symbol id="i-android" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2.8 18.5a9.2 9.2 0 0 1 18.4 0zM8.4 13.6a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zm7.2 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z" /><path d="m6.9 10.6-1.9-3.3m12.1 3.3 1.9-3.3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" /></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+      <symbol id="i-sync" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" /><path d="M10 19v-3.96 3.15" /><path d="M7 19h5" /><rect width="6" height="10" x="16" y="12" rx="2" /></symbol>
+      <symbol id="i-trocar" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></symbol>
+      <symbol id="i-lista" viewBox="0 0 24 24"><path d="M13 5h8" /><path d="M13 12h8" /><path d="M13 19h8" /><path d="m3 17 2 2 4-4" /><path d="m3 7 2 2 4-4" /></symbol>
+      <symbol id="i-backup" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></symbol>
+      <symbol id="i-aviso" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol>
+    </svg>
+
+    <header class="topbar">
       <div class="wrap">
         <a class="brand" href="#" aria-label="Prancha, início">
           <svg viewBox="64 64 896 896" aria-hidden="true">
@@ -572,190 +735,175 @@
           </svg>
           Prancha
         </a>
-        <nav aria-label="Atalhos da página">
-          <a href="#recursos">Recursos</a>
-          <a href="downloads">Versões</a>
-          <a href="visao-geral">Visão geral</a>
-          <a class="nav-download" href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64-setup.exe">Baixar</a>
+        <nav aria-label="Páginas">
+          <a class="nav-text" href="downloads">Versões</a>
+          <a class="nav-text" href="visao-geral">Visão geral</a>
+          <a class="nav-icon" href="https://github.com/CAKeysama/prancha" aria-label="Código no GitHub"><svg class="icon icon-solid" aria-hidden="true"><use href="#i-github" /></svg></a>
+          <a class="nav-download" href="#baixar">Baixar</a>
         </nav>
       </div>
     </header>
 
     <main>
-      <section class="hero wrap" id="baixar">
-        <h1>Seus quadrinhos, num só lugar.</h1>
-        <p class="lede">As HQs do seu computador e as séries que você acompanha na mesma biblioteca, sempre na página em que você parou.</p>
-        <div class="cta-actions">
-          <a class="button" href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64-setup.exe">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12" />
-              <path d="m7 10 5 5 5-5" />
-              <path d="M5 21h14" />
-            </svg>
-            Baixar para Windows
-          </a>
-          <a class="button button-secondary" href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64_pt-BR.msi">Baixar versão MSI</a>
-        </div>
-        <p class="meta">
-          Gratuito · Windows 10 e 11 (64 bits) · 11,2 MB ·
-          Código aberto (MIT) ·
-          <a href="downloads">Todas as versões</a>
-        </p>
-        <figure class="shot">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="assets/prints/inicio-light-1000.webp 1000w, assets/prints/inicio-light-2000.webp 2000w" sizes="(max-width: 1008px) 100vw, 960px" />
-            <img
-              src="assets/prints/inicio-dark-1000.webp"
-              srcset="assets/prints/inicio-dark-1000.webp 1000w, assets/prints/inicio-dark-2000.webp 2000w"
-              sizes="(max-width: 1008px) 100vw, 960px"
-              width="2000"
-              height="1250"
-              alt="Início do Prancha: Ultra Equipado em destaque para continuar do capítulo 246, e abaixo as HQs em andamento com o progresso de cada uma"
-              fetchpriority="high" decoding="async"
-            />
-          </picture>
-        </figure>
-      </section>
-
-      <section class="read wrap" id="recursos">
-        <div class="copy">
-          <h2>Clicar, ler, seguir.</h2>
-          <p>Escolha o capítulo e leia na hora, sem baixar nada. No fim dele, uma barra discreta marca onde começa o próximo, e você só continua rolando.</p>
-          <p>Webtoons abrem em coluna estreita e contínua. Nas HQs, a passagem vem ao virar a página.</p>
-        </div>
-        <figure class="strip">
-          <img
-            src="assets/prints/leitor-alto-1000.webp"
-            width="1000"
-            height="3500"
-            alt="Leitor do Prancha no fim de um capítulo de Ultra Equipado: a barra “A partir daqui: Capítulo 246” e, logo abaixo, o começo do capítulo seguinte"
-            loading="lazy"
-            decoding="async"
-          />
-        </figure>
-      </section>
-
-      <section class="split wrap">
-        <div class="copy">
-          <h2>Tudo na mesma biblioteca.</h2>
-          <p>Favorite uma série e ela entra junto das suas HQs, com favoritos, coleções e a marcação de onde parou. O início já abre no que você estava lendo.</p>
-        </div>
-        <figure class="shot">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="assets/prints/biblioteca-light-1000.webp 1000w, assets/prints/biblioteca-light-2000.webp 2000w" sizes="(max-width: 900px) 100vw, 680px" />
-            <img
-              src="assets/prints/biblioteca-dark-1000.webp"
-              srcset="assets/prints/biblioteca-dark-1000.webp 1000w, assets/prints/biblioteca-dark-2000.webp 2000w"
-              sizes="(max-width: 900px) 100vw, 680px"
-              width="2000"
-              height="1250"
-              alt="Minha biblioteca com Ultra Equipado ao lado de HQs do computador, com estrelas de favorito e o progresso de leitura"
-              loading="lazy" decoding="async"
-            />
-          </picture>
-        </figure>
-      </section>
-
-      <section class="split flip wrap">
-        <div class="copy">
-          <h2>Cada série com sua página.</h2>
-          <p>Capítulos, favorito, coleções e a opção de acompanhar sem baixar nada. Se preferir guardar, baixe um capítulo ou a obra inteira.</p>
-        </div>
-        <figure class="shot">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="assets/prints/obra-light-1000.webp 1000w, assets/prints/obra-light-2000.webp 2000w" sizes="(max-width: 900px) 100vw, 680px" />
-            <img
-              src="assets/prints/obra-dark-1000.webp"
-              srcset="assets/prints/obra-dark-1000.webp 1000w, assets/prints/obra-dark-2000.webp 2000w"
-              sizes="(max-width: 900px) 100vw, 680px"
-              width="2000"
-              height="1250"
-              alt="Página de Ultra Equipado com capa, sinopse, botões de favoritar, coleções e acompanhar, e a lista de capítulos"
-              loading="lazy" decoding="async"
-            />
-          </picture>
-        </figure>
-      </section>
-
-      <section class="split wrap">
-        <div class="copy">
-          <h2>Procure em todas as fontes.</h2>
-          <p>Explorar reúne as fontes que você instalou: populares, recentes e o que você acompanha, com uma busca só.</p>
-        </div>
-        <figure class="shot">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="assets/prints/explorar-light-1000.webp 1000w, assets/prints/explorar-light-2000.webp 2000w" sizes="(max-width: 900px) 100vw, 680px" />
-            <img
-              src="assets/prints/explorar-dark-1000.webp"
-              srcset="assets/prints/explorar-dark-1000.webp 1000w, assets/prints/explorar-dark-2000.webp 2000w"
-              sizes="(max-width: 900px) 100vw, 680px"
-              width="2000"
-              height="1250"
-              alt="Tela Explorar com as obras populares de uma fonte instalada, em uma grade de capas"
-              loading="lazy" decoding="async"
-            />
-          </picture>
-        </figure>
-      </section>
-
-      <section class="split flip wrap">
-        <div class="copy">
-          <h2>Só aparece se você quiser.</h2>
-          <p>O Prancha continua sendo um leitor do que é seu. Ler pelas fontes é um plugin: instale quando quiser e remova quando cansar.</p>
-          <p class="note">O app não vem com obras nem fontes. Você escolhe os repositórios, e ele avisa antes de instalar código de terceiros. A primeira fonte externa baixa um programa de terceiros de 343 MB.</p>
-        </div>
-        <figure class="shot">
-          <picture>
-            <source media="(prefers-color-scheme: light)" srcset="assets/prints/plugins-light-1000.webp 1000w, assets/prints/plugins-light-2000.webp 2000w" sizes="(max-width: 900px) 100vw, 680px" />
-            <img
-              src="assets/prints/plugins-dark-1000.webp"
-              srcset="assets/prints/plugins-dark-1000.webp 1000w, assets/prints/plugins-dark-2000.webp 2000w"
-              sizes="(max-width: 900px) 100vw, 680px"
-              width="2000"
-              height="562"
-              alt="Tela Plugins com o plugin Fontes de leitura instalado"
-              loading="lazy" decoding="async"
-            />
-          </picture>
-        </figure>
-      </section>
-
-      <section class="wrap" aria-label="Mais recursos">
-        <dl class="more">
-          <div>
-            <dt>Do seu jeito</dt>
-            <dd>Página única, dupla, vertical ou webtoon, e modo mangá, da direita para a esquerda.</dd>
+      <section class="hero wrap">
+        <div>
+          <h1>Seus quadrinhos, num só lugar.</h1>
+          <p class="lede">HQs, mangás e webtoons do computador, do celular e das fontes que você escolher, na mesma biblioteca.</p>
+          <div class="actions" data-platforms>
+            <a class="button" data-download="exe" href="https://github.com/CAKeysama/prancha/releases/download/v0.14.2/Prancha_0.14.2_x64-setup.exe">
+              <svg class="icon icon-solid" aria-hidden="true"><use href="#i-windows" /></svg>
+              Baixar para Windows
+            </a>
+            <a class="button button-secondary" data-download="apk" data-android hidden href="https://github.com/CAKeysama/prancha/releases">
+              <svg class="icon icon-solid" aria-hidden="true"><use href="#i-android" /></svg>
+              Baixar para Android
+            </a>
           </div>
-          <div>
-            <dt>Balão por balão</dt>
-            <dd>Na Leitura Guiada, a página fica inteira e cada balão salta para fora, maior, na ordem de leitura.</dd>
+          <p class="hero-note">Gratuito e de código aberto. <a href="#baixar">Outras opções</a></p>
+        </div>
+        <figure class="devices">
+          <div class="window">
+            <picture>
+              <source media="(prefers-color-scheme: light)" srcset="assets/telas/inicio-light-1280.webp 1280w, assets/telas/inicio-light-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 680px" />
+              <img
+                src="assets/telas/inicio-dark-1280.webp"
+                srcset="assets/telas/inicio-dark-1280.webp 1280w, assets/telas/inicio-dark-2560.webp 2560w"
+                sizes="(max-width: 1000px) 100vw, 680px"
+                width="2560"
+                height="1600"
+                alt="Início do Prancha no Windows: Solo Leveling em destaque para continuar do capítulo 176, e abaixo os mangás e manhwas em andamento"
+                fetchpriority="high"
+                decoding="async"
+              />
+            </picture>
           </div>
-          <div>
-            <dt>Sem surpresa</dt>
-            <dd>O app avisa quando há versão nova e só atualiza se você mandar.</dd>
+          <div class="phone">
+            <picture>
+              <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-inicio-light.webp" />
+              <img src="assets/telas/celular-inicio-dark.webp" width="824" height="1830" alt="Início do Prancha no Android, com a barra de navegação embaixo" decoding="async" />
+            </picture>
           </div>
-          <div>
-            <dt>Sem conta</dt>
-            <dd>Nada de cadastro. Suas HQs ficam no seu computador e abrem sem internet.</dd>
-          </div>
-        </dl>
-        <ul class="formats" aria-label="Formatos aceitos">
-          <li class="formats-label">Seus formatos favoritos</li>
-          <li>CBZ</li>
-          <li>CBR</li>
-          <li>CB7</li>
-          <li>CBT</li>
-          <li>PDF</li>
-          <li>Pastas de imagens</li>
-        </ul>
+        </figure>
       </section>
 
-      <section class="closing wrap" aria-label="Baixar">
-        <h2>Pronto para ler?</h2>
-        <p>Sua próxima história está a um clique.</p>
-        <div class="cta-actions">
-          <a class="button" href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64-setup.exe">Baixar o Prancha</a>
-          <a class="button button-secondary" href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64_pt-BR.msi">Escolher versão MSI</a>
+      <section class="wrap" id="recursos" aria-labelledby="recursos-titulo">
+        <div class="sheet">
+          <h2 class="sheet-title" id="recursos-titulo">Tudo o que você lê, do seu jeito.</h2>
+          <div class="panels">
+            <figure class="panel shot-panel p-leitor">
+              <figcaption class="caption">
+                <h3>Leia do seu jeito</h3>
+                <p>Página única, dupla, rolagem ou webtoon, e mangá da direita para a esquerda.</p>
+              </figcaption>
+              <picture>
+                <img src="assets/telas/leitor-1280.webp" srcset="assets/telas/leitor-1280.webp 1280w, assets/telas/leitor-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 760px" width="2560" height="1600" alt="Leitor do Prancha no Windows com um capítulo de The Beginning After the End" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
+
+            <figure class="panel p-tira">
+              <img src="assets/telas/tira.webp" width="824" height="4800" alt="Um capítulo de Eleceed em rolagem contínua no leitor do Android" loading="lazy" decoding="async" />
+            </figure>
+
+            <figure class="panel shot-panel p-biblio">
+              <figcaption class="caption">
+                <h3>Seus arquivos e suas séries juntos</h3>
+                <ul class="formats" aria-label="Formatos">
+                  <li>CBZ</li>
+                  <li>CBR</li>
+                  <li>CB7</li>
+                  <li>CBT</li>
+                  <li>PDF</li>
+                  <li>Pastas</li>
+                </ul>
+              </figcaption>
+              <picture>
+                <source media="(prefers-color-scheme: light)" srcset="assets/telas/biblioteca-light-1280.webp 1280w, assets/telas/biblioteca-light-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 760px" />
+                <img src="assets/telas/biblioteca-dark-1280.webp" srcset="assets/telas/biblioteca-dark-1280.webp 1280w, assets/telas/biblioteca-dark-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 760px" width="2560" height="1600" alt="Minha biblioteca com mangás do computador e manhwas das fontes, com favoritos e o progresso de leitura" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
+
+            <figure class="panel p-cel">
+              <figcaption class="caption">
+                <h3>No celular também</h3>
+                <p>O mesmo Prancha no Android, feito para o toque.</p>
+              </figcaption>
+              <picture>
+                <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-obra-light.webp" />
+                <img src="assets/telas/celular-obra-dark.webp" width="824" height="1830" alt="Página de Omniscient Reader's Viewpoint no Android, com os botões de favoritar, coleções e acompanhar e a lista de capítulos" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
+
+            <figure class="panel shot-panel p-fontes">
+              <figcaption class="caption">
+                <h3>Procure em todas as fontes</h3>
+                <p>Extensões do Prancha e repositórios do Mihon. Leia online ou baixe.</p>
+              </figcaption>
+              <picture>
+                <source media="(prefers-color-scheme: light)" srcset="assets/telas/explorar-light-1280.webp 1280w, assets/telas/explorar-light-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 760px" />
+                <img src="assets/telas/explorar-dark-1280.webp" srcset="assets/telas/explorar-dark-1280.webp 1280w, assets/telas/explorar-dark-2560.webp 2560w" sizes="(max-width: 1000px) 100vw, 760px" width="2560" height="1600" alt="Tela Explorar com as obras de uma fonte instalada, em uma grade de capas" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
+
+            <div class="panel text-panel p-sync">
+              <svg class="icon" aria-hidden="true"><use href="#i-sync" /></svg>
+              <h3>Continue no outro aparelho</h3>
+              <p>Com a conta, que é opcional, o que você lê online passa do PC para o celular e volta.</p>
+            </div>
+            <div class="panel text-panel p-trocar">
+              <svg class="icon" aria-hidden="true"><use href="#i-trocar" /></svg>
+              <h3>Troque de fonte sem perder nada</h3>
+              <p>Lidos, marcadores e capítulos baixados vão junto.</p>
+            </div>
+            <div class="panel text-panel p-mal">
+              <svg class="icon" aria-hidden="true"><use href="#i-lista" /></svg>
+              <h3>MyAnimeList em dia</h3>
+              <p>Cada capítulo lido atualiza a sua lista.</p>
+            </div>
+            <div class="panel text-panel p-backup">
+              <svg class="icon" aria-hidden="true"><use href="#i-backup" /></svg>
+              <h3>Cópias de segurança</h3>
+              <p>Uma por dia, sozinha, e outra quando você quiser.</p>
+            </div>
+            <div class="panel text-panel p-aviso">
+              <svg class="icon" aria-hidden="true"><use href="#i-aviso" /></svg>
+              <h3>Capítulo novo, aviso na hora</h3>
+              <p>Acompanhe uma série e o Prancha avisa quando sair mais.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="get wrap" id="baixar" aria-labelledby="baixar-titulo">
+        <h2 id="baixar-titulo">Baixe o Prancha</h2>
+        <p>Gratuito, sem anúncios e de código aberto.</p>
+        <div class="platforms" data-platforms>
+          <div class="platform">
+            <svg class="icon icon-solid" aria-hidden="true"><use href="#i-windows" /></svg>
+            <div>
+              <h3>Windows</h3>
+              <p>Windows 10 e 11 (64 bits) · <span data-size="exe">12,3 MB</span></p>
+            </div>
+            <div class="actions">
+              <a class="button" data-download="exe" href="https://github.com/CAKeysama/prancha/releases/download/v0.14.2/Prancha_0.14.2_x64-setup.exe">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                Instalador
+              </a>
+              <a class="button button-secondary" data-download="msi" href="https://github.com/CAKeysama/prancha/releases/download/v0.14.2/Prancha_0.14.2_x64_pt-BR.msi">MSI</a>
+            </div>
+          </div>
+          <div class="platform" data-android hidden>
+            <svg class="icon icon-solid" aria-hidden="true"><use href="#i-android" /></svg>
+            <div>
+              <h3>Android</h3>
+              <p>Android 7 ou mais novo (64 bits) · <span data-size="apk"></span></p>
+            </div>
+            <div class="actions">
+              <a class="button" data-download="apk" href="https://github.com/CAKeysama/prancha/releases">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                APK
+              </a>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -763,24 +911,21 @@
     <footer>
       <div class="wrap">
         <div class="footer-main">
-          <div class="footer-brand">
-            <a class="brand" href="#" aria-label="Prancha, voltar ao início">
-              <svg viewBox="64 64 896 896" aria-hidden="true">
-                <rect x="64" y="64" width="896" height="896" rx="200" fill="var(--accent-emphasis)" />
-                <rect x="232" y="224" width="250" height="576" rx="36" fill="#fff" />
-                <rect x="542" y="224" width="250" height="258" rx="36" fill="#fff" />
-                <rect x="542" y="542" width="250" height="258" rx="36" fill="#fff" fill-opacity="0.72" />
-              </svg>
-              Prancha
-            </a>
-            <p>Leitor de quadrinhos para Windows, que funciona sem internet.</p>
-          </div>
+          <a class="brand" href="#" aria-label="Prancha, voltar ao início">
+            <svg viewBox="64 64 896 896" aria-hidden="true">
+              <rect x="64" y="64" width="896" height="896" rx="200" fill="var(--accent-emphasis)" />
+              <rect x="232" y="224" width="250" height="576" rx="36" fill="#fff" />
+              <rect x="542" y="224" width="250" height="258" rx="36" fill="#fff" />
+              <rect x="542" y="542" width="250" height="258" rx="36" fill="#fff" fill-opacity="0.72" />
+            </svg>
+            Prancha
+          </a>
           <nav class="footer-links" aria-label="Rodapé">
             <div>
               <h2>Baixar</h2>
               <ul>
-                <li><a href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64-setup.exe">Instalador</a></li>
-                <li><a href="https://github.com/CAKeysama/prancha/releases/download/v0.4.0/Prancha_0.4.0_x64_pt-BR.msi">Versão MSI</a></li>
+                <li><a data-download="exe" href="https://github.com/CAKeysama/prancha/releases/download/v0.14.2/Prancha_0.14.2_x64-setup.exe">Windows</a></li>
+                <li data-android hidden><a data-download="apk" href="https://github.com/CAKeysama/prancha/releases">Android</a></li>
                 <li><a href="downloads">Todas as versões</a></li>
               </ul>
             </div>
@@ -789,8 +934,8 @@
               <ul>
                 <li><a href="https://github.com/CAKeysama/prancha">Código no GitHub</a></li>
                 <li><a href="https://github.com/CAKeysama/prancha/blob/main/CHANGELOG.md">O que mudou</a></li>
-                <li><a href="visao-geral">Visão geral do projeto</a></li>
-                <li><a href="https://github.com/CAKeysama/prancha/blob/main/LICENSE">Licença MIT</a></li>
+                <li><a href="visao-geral">Visão geral</a></li>
+                <li><a href="https://github.com/CAKeysama/prancha/blob/main/docs/PRIVACIDADE.md">Privacidade</a></li>
               </ul>
             </div>
             <div>
@@ -803,19 +948,29 @@
           </nav>
         </div>
         <div class="footer-meta">
-          <span>Prancha 0.4.0 · Código aberto (MIT)</span>
+          <span>Prancha <span data-fill="version">0.14.2</span>, licença <a href="https://github.com/CAKeysama/prancha/blob/main/LICENSE">MIT</a></span>
           <details>
             <summary>Verificar o download (SHA-256)</summary>
-            <p>EXE <code>229bcf20e2b5aa1c683bfa04d09d19787b265ab59e7f63f4030ee8d36b9a6d3c</code></p>
-            <p>MSI <code>238a02d60ebd05e84e62b5a9707cb17c17f0e09d04580ea525edd6203d40e1d0</code></p>
+            <p>EXE <code data-sha="exe">fd78689b71ddb47e82152edd3840aade4ffd984ddf03261c4223bd840eee1a3a</code></p>
+            <p>MSI <code data-sha="msi">ee9e2a2a1681d6b1c3a205f22e5ad2f041e5c6b271b1803f5db8ed25da2c7d30</code></p>
+            <p data-android hidden>APK <code data-sha="apk"></code></p>
           </details>
         </div>
-        <p class="credits">
-          Imagens do próprio app. <em>Ultra Equipado</em> (Overgeared): história de Lee Dong Wook e Park Saenal, arte de Team Argo, estúdio Redice, lida por uma fonte externa.
-          <a href="https://www.peppercarrot.com"><em>Pepper&amp;Carrot</em></a>: David Revoy, <a href="https://creativecommons.org/licenses/by/4.0/deed.pt-br">CC BY 4.0</a>.
-          <em>Dreams of the Rarebit Fiend</em>: Winsor McCay, domínio público. As obras são de seus autores e não acompanham o Prancha.
-        </p>
+        <p class="credits">As obras das imagens pertencem a seus autores e editoras e não acompanham o Prancha.</p>
       </div>
     </footer>
+
+    <script>
+      // No Android, o botão do Android vem primeiro (quando a versão tem APK).
+      if (/\bAndroid\b/.test(navigator.userAgent)) {
+        for (const group of document.querySelectorAll("[data-platforms]")) {
+          const android = group.querySelector(":scope > [data-android]:not([hidden])");
+          if (android) {
+            group.prepend(android);
+            group.querySelectorAll(":scope > .button").forEach((b) => b.classList.toggle("button-secondary", b !== android));
+          }
+        }
+      }
+    </script>
   </body>
 </html>
