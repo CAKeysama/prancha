@@ -13,7 +13,7 @@ O site ganha a mesma aparência do aplicativo. Nada muda no aplicativo.
 
 ## [0.18.0] - 2026-12-24
 
-Você escolhe se as fontes da conta entram sozinhas em cada aparelho, e o app Android deixa de fechar junto com uma atualização do Google Play Services.
+Você escolhe se as fontes da conta entram sozinhas em cada aparelho.
 
 ### Novidades
 
@@ -21,7 +21,7 @@ Você escolhe se as fontes da conta entram sozinhas em cada aparelho, e o app An
 
 ### Correções
 
-- No Android, o Prancha podia fechar sozinho quando o Google Play Services se atualizava com o app aberto.
+- No Android, o Prancha deixa de pedir ao Google Play Services fontes de emoji que não usa. Fica mais raro o app fechar sozinho quando o Play Services se atualiza, o que ainda pode acontecer por causa do WebView do sistema.
 
 ## [0.17.0] - 2026-12-24
 
