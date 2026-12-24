@@ -8,6 +8,8 @@ out="$2"
 mkdir -p "$out"
 adb wait-for-device
 adb install -r "$apk"
+# Os apps do sistema também escrevem muito nos primeiros segundos: com o espaço padrão, o registro da queda some.
+adb logcat -G 16M || true
 adb logcat -c
 adb shell am start -W -n app.prancha/.MainActivity
 # O núcleo, as extensões do Mihon e a interface sobem nos primeiros segundos; 45 s cobrem um emulador lento.
@@ -23,7 +25,10 @@ if [ -n "$crash" ]; then
 fi
 if [ -z "$pid" ]; then
   echo "::error::O app não está mais aberto 45 s depois de abrir."
-  tail -n 80 "$out/logcat.txt"
+  # O próprio Android guarda por que cada processo terminou: falta de memória, sinal, saída pelo app.
+  adb shell dumpsys activity exit-info app.prancha | tee "$out/saida.txt" || true
+  echo "O que o registro diz do app:"
+  grep -E 'app\.prancha|lowmemorykiller|lmkd|am_kill|am_proc_died|libprancha' "$out/logcat.txt" | tail -n 80 || true
   exit 1
 fi
 echo "O app abriu e continua aberto (processo $pid)."
