@@ -189,4 +189,12 @@ O site em <https://prancha-beta.vercel.app> sai da pasta `site/`. O `pages.yml` 
 
 A pasta também leva a página `visao-geral.html` e a função `api/github-metrics.mjs`, que a Vercel publica junto, sem configuração extra. Elas buscam os números no GitHub enquanto o site está no ar, com cache de 15 minutos. Detalhes em [METRICAS_DO_PROJETO.md](METRICAS_DO_PROJETO.md).
 
-As capturas do site ficam no git, em `site/assets/telas`, e mostram só as obras de demonstração do Prancha (`extensions/demo`). Para refazer, abra o app no navegador com o backend simulado (o mesmo jeito das prévias de interface), nas larguras de 1280 px (PC) e 412 px (Android), em tema claro e escuro, e salve em WebP: 1280 e 2560 px de largura para as do PC, 824 px para as do celular.
+As capturas do site mostram obras de terceiros, então ficam fora do git, em `site/assets/telas`. O workflow baixa do próprio site no ar as que o `site/index.html` usa. Uma captura nova ainda não está lá, e o workflow falha avisando qual falta. Nesse caso, publique uma vez à mão, de dentro da pasta `site`, nunca da raiz, porque da raiz a Vercel publica o aplicativo e arquivos ignorados pelo git:
+
+```bash
+npm run site:build
+cd site
+vercel deploy --prod
+```
+
+Uma captura refeita com o mesmo nome também só muda no site com esse deploy à mão. Para refazer, abra o app no navegador com o backend simulado (o mesmo jeito das prévias de interface), nas larguras de 1280 px (PC) e 412 px (Android), em tema claro e escuro, e salve em WebP: 1280 e 2560 px de largura para as do PC, 824 px para as do celular.

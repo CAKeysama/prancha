@@ -16,7 +16,7 @@ Site novo: o Prancha aparece no Windows e no Android, com capturas novas e o que
 
 ### Observações
 
-- As capturas mostram só as obras de demonstração do Prancha e agora ficam no git, em `site/assets/telas`. As antigas, com obras de terceiros, saem do site, e o workflow não precisa mais buscá-las no site no ar.
+- As capturas mostram mangás e manhwas atuais, que pertencem a seus autores e editoras. Por isso ficam fora do git, em `site/assets/telas`, e o workflow as traz do site no ar.
 
 ## [0.15.0] - 2026-12-24
 

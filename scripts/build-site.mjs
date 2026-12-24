@@ -34,7 +34,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const manifest = await buildDownloads();
   const release = manifest.releases[0];
   if (!release) throw new Error("Nenhuma versão publicada ainda.");
-  // As fontes do site ficam no git, em site/fonts; as capturas, em site/assets/telas (mostram só as obras de demonstração).
+  // As fontes do site ficam no git, em site/fonts; as capturas mostram obras de terceiros e ficam fora do git, em site/assets/telas.
   mkdirSync(join(site, "assets"), { recursive: true });
   copyFileSync(join(ROOT, "assets", "app-icon.svg"), join(site, "assets", "favicon.svg"));
   const html = fillSite(readFileSync(join(site, "index.html"), "utf8"), release);

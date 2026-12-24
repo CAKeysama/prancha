@@ -96,6 +96,20 @@ jobs:
         with:
           node-version: 22
 
+      # As capturas mostram obras de terceiros e ficam fora do git: vêm do próprio site no ar.
+      # Uma captura nova precisa de um deploy à mão, uma vez, da pasta site. Ver docs/RELEASING.md.
+      - name: Traz as capturas do site no ar
+        env:
+          SITE_URL: https://prancha-beta.vercel.app
+        run: |
+          mkdir -p site/assets/telas
+          for file in $(grep -oE 'assets/telas/[A-Za-z0-9._-]+' site/index.html | sort -u); do
+            if ! curl -fsS --retry 3 -o "site/$file" "$SITE_URL/$file"; then
+              echo "::error::$file não está em $SITE_URL. Publique a pasta site à mão uma vez, com a captura nova."
+              exit 1
+            fi
+          done
+
       - name: Atualiza versão, links, tamanhos e SHA-256 com a release mais recente (o Android só com APK)
         env:
           GITHUB_TOKEN: ${{ github.token }}
