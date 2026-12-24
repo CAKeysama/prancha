@@ -11,6 +11,8 @@
 pub mod api;
 pub mod matching;
 pub mod oauth;
+#[cfg(target_os = "linux")]
+mod linux_vault;
 pub mod vault;
 
 use std::path::PathBuf;
@@ -559,7 +561,11 @@ impl Mal {
             return Err(SyncError::Expired);
         }
         // Um banco copiado de outro computador ou de outra conta do Windows não abre: é como uma sessão vencida.
-        let tokens: Option<Tokens> = self.vault.open(&account.secret).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
+        let tokens: Option<Tokens> = match self.vault.open(&account.secret) {
+            Ok(plain) => serde_json::from_slice(&plain).ok(),
+            Err(e) if e.code() == vault::LOCKED => return Err(e.into()),
+            Err(_) => None,
+        };
         let Some(tokens) = tokens else {
             self.mark_expired(&conn)?;
             return Err(SyncError::Expired);

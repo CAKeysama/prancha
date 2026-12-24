@@ -164,6 +164,109 @@ jobs:
         shell: bash
         run: rm -rf target/extensions-wasm
 
+  # O mesmo backend no Linux: o que depende do sistema (o servidor das fontes do Mihon, o cofre das contas, os caminhos) tem
+  # código próprio lá. Os testes são os do Windows, e as dependências saem otimizadas pelo mesmo motivo.
+  backend-linux:
+    name: Testes do backend no Linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Prepara o Rust
+        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-deps-opt2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Bibliotecas do WebKitGTK
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+
+      - name: Frontend de mentira para o Tauri embutir
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html><title>Prancha</title>' > apps/desktop/dist/index.html
+
+      # O projeto do Android já é compilado no job do Windows e no do APK.
+      - run: >-
+          cargo test --locked --workspace --exclude prancha-android --config 'profile.dev.package."*".opt-level=2'
+          --lib --test backend --test content --test extensions
+
+  # Os pacotes de teste do Linux: um AppImage, que roda em qualquer distribuição, e um .deb. Ficam nos artefatos da execução;
+  # nada vai para as releases. Compila no Ubuntu 22.04 porque o app só abre em sistemas com a glibc deste ou mais nova.
+  linux:
+    name: App Linux (pacotes de teste)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      # Sem o LTO da versão publicada, para compilar mais rápido.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepara o Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Bibliotecas do WebKitGTK e ferramentas dos pacotes
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf webkit2gtk-driver xvfb dbus-x11
+
+      - run: npm ci
+
+      # A assinatura das atualizações só existe na publicação.
+      - name: Gera o AppImage e o .deb
+        run: npm run tauri build -- --ci --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        env:
+          PRANCHA_MAL_CLIENT_ID: ${{ vars.MAL_CLIENT_ID }}
+
+      - name: Separa os pacotes
+        run: |
+          mkdir pacotes
+          cp target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb pacotes/
+          ls -l pacotes
+
+      - name: Abre o AppImage e usa o app
+        env:
+          # O executor não tem o FUSE 2: o AppImage se extrai antes de abrir.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: xvfb-run -a dbus-run-session node scripts/linux-smoke.mjs pacotes/*.AppImage "$RUNNER_TEMP/linux/appimage"
+
+      - name: Instala o .deb e usa o app
+        run: |
+          sudo apt-get install -y ./pacotes/*.deb
+          xvfb-run -a dbus-run-session node scripts/linux-smoke.mjs /usr/bin/prancha "$RUNNER_TEMP/linux/deb"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-telas
+          path: ${{ runner.temp }}/linux
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prancha-linux
+          path: pacotes
+          if-no-files-found: error
+          retention-days: 14
+
   # O app Android (apps/android) usa o mesmo núcleo e os mesmos comandos. Gera o APK de depuração com o SDK e o NDK
   # que já vêm no Ubuntu do GitHub, inclusive o código em C e C++ (UnRAR, SQLite, ring) e o plugin Kotlin de arquivos.
   # O APK fica nos artefatos da execução, para testar no celular; nada vai para as releases.
@@ -391,7 +494,7 @@ jobs:
   # Um nome só para a proteção dos branches: passa apenas quando todas as verificações passam.
   checks:
     name: Tipos, lint, testes e backend
-    needs: [frontend, backend, android, android-release]
+    needs: [frontend, backend, backend-linux, linux, android, android-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -235,7 +235,7 @@ Opcional e desligada até a pessoa aceitar (Configurações › Privacidade, ou 
 
 `backup.rs`. O backup é o próprio banco SQLite, copiado por `VACUUM INTO` (consistente, sem parar o app): um backup antigo sobe pelas mesmas migrações de `db.rs`, sem um segundo formato para manter. Decisões do mantenedor em [specs/M01-backup.md](roadmap/specs/M01-backup.md).
 
-**Automáticas** em `<dados>/backups/auto/`: `db::open` copia antes de migrar um banco em uso (ficam 2) e não migra se faltar espaço (o dobro do banco, conferido com `GetDiskFreeSpaceExW`), o que cai no diálogo de erro de abertura; uma diária na thread de início, depois da espera da verificação da biblioteca (ficam 4); e uma antes de cada restauração (ficam 2). Cada cópia é gravada como `.parcial` e só então renomeada.
+**Automáticas** em `<dados>/backups/auto/`: `db::open` copia antes de migrar um banco em uso (ficam 2) e não migra se faltar espaço (o dobro do banco, conferido com `GetDiskFreeSpaceExW` no Windows e `statvfs` no Linux), o que cai no diálogo de erro de abertura; uma diária na thread de início, depois da espera da verificação da biblioteca (ficam 4); e uma antes de cada restauração (ficam 2). Cada cópia é gravada como `.parcial` e só então renomeada.
 
 **Portátil** `.prancha-backup`: ZIP com `manifest.json` (`format: 1`, só ganha campos opcionais) e `prancha.db`. A cópia perde, com `secure_delete` e `VACUUM`, `mal_account`, as chaves `telemetry.*` e `diagnostics.*`, `extension_storage` e o histórico de importações. Os pacotes `.wasm` não vão: a prévia lista as extensões sem pacote neste computador, que se reinstalam pelo repositório (com a assinatura conferida de novo).
 
@@ -254,6 +254,20 @@ Local e sempre ligado; nada sai do computador. `diagnostics.rs` registra o `taur
 **Relatório.** `diagnostics_report` monta o texto só quando a pessoa pede: versões, sistema, contagens, extensões instaladas e as últimas linhas do registro e do `updates.log`, filtradas, até 64 KB. Nunca títulos, caminhos, nomes de coleções ou o identificador da telemetria.
 
 **Testes E2E.** Em builds de depuração, `PRANCHA_E2E_FAULT=screen|reader` faz `diagnostics_status` devolver `e2eFault`, e a interface falha de propósito na tela indicada até "Tentar de novo". Em produção o campo não existe.
+
+## Linux
+
+O mesmo aplicativo de desktop, com o WebKitGTK 4.1 no lugar do WebView2. Os pacotes (`tauri.linux.conf.json`) são um AppImage e um `.deb`, por enquanto só como artefato do CI: nada do Linux entra nas releases, no `latest.json` ou nos sites.
+
+**O que muda em relação ao Windows:**
+
+- **Tokens das contas.** `mal/linux_vault.rs` cifra com AES-256-GCM, com uma chave aleatória guardada no chaveiro do sistema pelo Secret Service. Chaveiro bloqueado devolve `vault_locked` e não vence a sessão: a conta espera ele abrir.
+- **Suwayomi.** O pacote é o `tar.gz` oficial do Linux, com o Java junto, conferido por tamanho e SHA-256. O processo é aberto com `PR_SET_PDEATHSIG`, para o Java fechar com o Prancha mesmo numa queda.
+- **Verificação dos sites.** O Wayland não deixa esconder nem posicionar uma janela de fora da tela, então a tentativa automática fica desligada e a opção não aparece. A pessoa usa "Verificar no site".
+- **Placas NVIDIA.** Com o driver proprietário, o `main.rs` define `WEBKIT_DISABLE_DMABUF_RENDERER=1` antes de abrir a janela, porque o WebKitGTK pode mostrar a tela em branco. Quem já define a variável tem a escolha respeitada.
+- **Endereços das páginas e capas.** O protocolo é `prancha://localhost/`, e não `http://prancha.localhost/`.
+
+**Testes.** O CI roda os testes do backend no Linux e abre os dois pacotes com `scripts/linux-smoke.mjs`, pelo `WebKitWebDriver`: configuração inicial, importação de uma pasta, capa e página. Dois testes ficam fora por dependerem do ambiente: `linux_vault` (precisa de um chaveiro aberto) e `the_real_component_unpacks_starts_and_stops` (precisa do pacote do Suwayomi em `PRANCHA_SUWAYOMI_PACKAGE`).
 
 ## Limites de segurança (`formats/mod.rs`)
 

@@ -266,7 +266,11 @@ impl Account {
             return Err(CallError::Expired);
         }
         // Um banco copiado de outro computador ou de outra conta do sistema não abre: é como uma sessão vencida.
-        let tokens: Option<Tokens> = self.vault.open(&secret).ok().and_then(|plain| serde_json::from_slice(&plain).ok());
+        let tokens: Option<Tokens> = match self.vault.open(&secret) {
+            Ok(plain) => serde_json::from_slice(&plain).ok(),
+            Err(e) if e.code() == vault::LOCKED => return Err(e.into()),
+            Err(_) => None,
+        };
         let Some(tokens) = tokens else {
             self.mark_expired(&conn)?;
             return Err(CallError::Expired);

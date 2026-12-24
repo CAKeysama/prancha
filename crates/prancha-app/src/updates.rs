@@ -569,7 +569,7 @@ pub fn describe(error: &UpdaterError) -> AppError {
             AppError::user("disk", "Falta espaço em disco para instalar a atualização. Libere espaço e tente novamente.")
         }
         UpdaterError::Io(e) if e.kind() == ErrorKind::PermissionDenied => {
-            AppError::user("permission", "O Windows não permitiu abrir o instalador. Verifique suas permissões e tente novamente.")
+            AppError::user("permission", "O sistema não permitiu abrir o instalador. Verifique suas permissões e tente novamente.")
         }
         _ => AppError::user("install", "Não foi possível abrir o instalador. A versão atual continua funcionando."),
     }

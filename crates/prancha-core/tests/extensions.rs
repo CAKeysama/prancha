@@ -764,7 +764,7 @@ fn starting_the_component_does_not_depend_on_earlier_network_use() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
     let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
-    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+    for file in [suwayomi::JAVA, "bin/Suwayomi-Server.jar"] {
         std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
         std::fs::write(component.join(file), b"falso").unwrap();
     }
@@ -4828,7 +4828,7 @@ impl StoreSuwayomi {
 fn core_with_store_bridge(fake: &StoreSuwayomi) -> (tempfile::TempDir, Core) {
     let (dir, core) = core();
     let component = dir.path().join("suwayomi").join(suwayomi::VERSION);
-    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+    for file in [suwayomi::JAVA, "bin/Suwayomi-Server.jar"] {
         std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
         std::fs::write(component.join(file), b"falso").unwrap();
     }
@@ -4973,7 +4973,7 @@ fn real_store_keiyoushi_today_installs_astratoons_through_a_real_suwayomi() {
     let start = |dir: &std::path::Path| {
         let core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
         let component = dir.join("suwayomi").join(suwayomi::VERSION);
-        for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+        for file in [suwayomi::JAVA, "bin/Suwayomi-Server.jar"] {
             std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
             std::fs::write(component.join(file), b"falso").unwrap();
         }
@@ -5018,7 +5018,7 @@ fn real_core(dir: &std::path::Path, base: &str) -> Core {
     let mut core = Core::init(dir.to_path_buf(), Arc::new(|_, _| {})).unwrap();
     core.net = Arc::new(Net::new(true));
     let component = dir.join("suwayomi").join(suwayomi::VERSION);
-    for file in ["jre/bin/javaw.exe", "bin/Suwayomi-Server.jar"] {
+    for file in [suwayomi::JAVA, "bin/Suwayomi-Server.jar"] {
         std::fs::create_dir_all(component.join(file).parent().unwrap()).unwrap();
         std::fs::write(component.join(file), b"falso").unwrap();
     }
@@ -5117,7 +5117,7 @@ fn real_toonlivre_reaches_the_site_through_the_suwayomi_started_by_prancha() {
     std::fs::create_dir_all(component.join("bin")).unwrap();
     std::fs::create_dir_all(component.join("jre/bin")).unwrap();
     std::os::unix::fs::symlink(&jar, component.join("bin/Suwayomi-Server.jar")).unwrap();
-    std::os::unix::fs::symlink(&java, component.join("jre/bin/javaw.exe")).unwrap();
+    std::os::unix::fs::symlink(&java, component.join(suwayomi::JAVA)).unwrap();
     let core = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
 
     let preview = repository::preview(&core, &keiyoushi).unwrap();

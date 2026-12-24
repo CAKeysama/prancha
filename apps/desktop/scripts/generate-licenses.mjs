@@ -1,6 +1,7 @@
 // Gera src/generated/licenses.json com as dependências distribuídas no aplicativo
 // (crates Rust de produção e pacotes npm de produção) e o aviso de licença do UnRAR.
 // Uso: npm run licenses
+// A lista junta Windows e Linux, para sair igual em qualquer computador que a gere.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,11 +9,12 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const TARGETS = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
 
 function rustDeps() {
   const out = execFileSync(
     "cargo",
-    ["tree", "--manifest-path", join(root, "src-tauri", "Cargo.toml"), "-e", "normal", "--prefix", "none", "-f", "{p}|{l}"],
+    ["tree", "--manifest-path", join(root, "src-tauri", "Cargo.toml"), "-e", "normal", ...TARGETS.flatMap((t) => ["--target", t]), "--prefix", "none", "-f", "{p}|{l}"],
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   const seen = new Map();

@@ -1,16 +1,19 @@
 //! Onde os tokens do MyAnimeList ficam guardados. Nunca em texto: no Windows, cifrados pela DPAPI do sistema,
 //! presa à conta do Windows de quem usa o Prancha. Outro usuário do computador, ou uma cópia do banco levada para
-//! outra máquina, não consegue abrir. No Android, por uma chave do Keystore que não sai do aparelho. Sem um cofre
-//! do sistema, a conexão não é guardada.
+//! outra máquina, não consegue abrir. No Android, por uma chave do Keystore que não sai do aparelho. No Linux, por uma
+//! chave guardada no chaveiro do sistema (`linux_vault.rs`). Sem um cofre do sistema, a conexão não é guardada.
 
 use crate::error::{AppError, AppResult};
+
+/// O cofre existe, mas está trancado: os dados continuam bons e a sessão não venceu.
+pub const LOCKED: &str = "vault_locked";
 
 pub trait Vault: Send + Sync {
     fn seal(&self, plain: &[u8]) -> AppResult<Vec<u8>>;
     fn open(&self, sealed: &[u8]) -> AppResult<Vec<u8>>;
 }
 
-fn unavailable() -> AppError {
+pub(super) fn unavailable() -> AppError {
     AppError::user("mal_vault", "Não foi possível usar o cofre do sistema para guardar a conexão com o MyAnimeList.")
 }
 
@@ -20,27 +23,31 @@ pub fn system() -> Box<dyn Vault> {
     {
         Box::new(Dpapi)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        Box::new(super::linux_vault::Keyring::default())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Box::new(Registered)
     }
 }
 
-/// Fora do Windows, o cofre vem de quem monta o app: no Android, o Keystore pelo plugin Kotlin, que se registra
+/// Fora do Windows e do Linux, o cofre vem de quem monta o app: no Android, o Keystore pelo plugin Kotlin, que se registra
 /// ao abrir. Sem registro, a conexão não é guardada.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 static REGISTERED: std::sync::OnceLock<std::sync::Arc<dyn Vault>> = std::sync::OnceLock::new();
 
 /// Registra o cofre do sistema. Só a primeira chamada vale.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn register(vault: std::sync::Arc<dyn Vault>) {
     let _ = REGISTERED.set(vault);
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 struct Registered;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Vault for Registered {
     fn seal(&self, plain: &[u8]) -> AppResult<Vec<u8>> {
         match REGISTERED.get() {

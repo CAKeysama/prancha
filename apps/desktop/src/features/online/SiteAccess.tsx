@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { TitledHint } from "../../components/Hint";
 import { Cookie } from "lucide-react";
 import { useSettings } from "../../app/settings-context";
-import { IS_ANDROID } from "../../app/platform";
+import { IS_ANDROID, IS_LINUX } from "../../app/platform";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/Dialog";
 import { Select, Switch } from "../../components/Form";
@@ -23,7 +23,7 @@ const AUTO_VERIFY_HINT = IS_ANDROID
 
 /**
  * Como as fontes chegam aos sites: a passagem automática da verificação anti-robô, o DNS sobre HTTPS e, no Android,
- * limpar os cookies dos sites. Fica em Plugins e em Configurações › Rede, onde o Mihon põe as mesmas opções.
+ * limpar os cookies dos sites. No Linux a verificação é sempre pela janela do site, então a primeira opção não aparece. Fica em Plugins e em Configurações › Rede, onde o Mihon põe as mesmas opções.
  * `anchor` marca cada opção para a pesquisa das configurações levar até ela.
  */
 export function SiteAccessSettings({ anchor = (_id, children) => children }: { anchor?: (id: string, children: ReactNode) => ReactNode }) {
@@ -47,21 +47,22 @@ export function SiteAccessSettings({ anchor = (_id, children) => children }: { a
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
-      {anchor(
-        "verificacao-automatica",
-        <Switch
-          label="Passar sozinho pela verificação anti-robô"
-          description={AUTO_VERIFY_HINT}
-          checked={settings["sources.autoVerify"]}
-          onChange={(value) => void update("sources.autoVerify", value)}
-        />,
-      )}
+      {!IS_LINUX &&
+        anchor(
+          "verificacao-automatica",
+          <Switch
+            label="Passar sozinho pela verificação anti-robô"
+            description={AUTO_VERIFY_HINT}
+            checked={settings["sources.autoVerify"]}
+            onChange={(value) => void update("sources.autoVerify", value)}
+          />,
+        )}
       {anchor(
         "dns",
         <Select
           label="DNS sobre HTTPS"
           hint="Se a sua internet bloqueia ou desvia o endereço de um site de leitura, escolha um provedor público: os nomes passam a ser resolvidos por HTTPS, e a sua operadora não vê quais sites você abre. Se o provedor não responder, o Prancha usa o DNS do sistema."
-          className="border-t border-border pt-4"
+          className={IS_LINUX ? undefined : "border-t border-border pt-4"}
           value={settings["sources.dns"]}
           onChange={(e) => void update("sources.dns", e.target.value as SourcesDns)}
         >
