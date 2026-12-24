@@ -9,11 +9,14 @@ use serde_json::{Map, Value, json};
 
 use super::{MAX_BATCH, MAX_BATCH_BYTES, Remote, apply, chapter_key, series_key};
 use crate::account::CallError;
+use crate::extensions::address;
 use crate::db::now_ms;
 use crate::error::AppResult;
 
 const MAX_TITLE: usize = 512;
 const MAX_URL: usize = 2048;
+/// O maior endereço de obra que a nuvem aceita.
+const MAX_ITEM: usize = 1024;
 
 /// O que sai num envio, na ordem em que a nuvem precisa: a obra antes dos capítulos dela, a pasta antes das obras.
 #[derive(Default)]
@@ -127,12 +130,7 @@ fn collect(conn: &Connection, full: bool, taken: &[(String, i64)]) -> AppResult<
         collections(conn, &mut out)?;
     }
 
-    // Só extensões do Prancha: as obras do Mihon dependem do banco do Suwayomi de cada PC.
-    let syncable: HashSet<String> = {
-        let mut statement = conn.prepare("SELECT id FROM installed_extensions WHERE coalesce(json_extract(entry, '$.runtime'), '') <> ?1")?;
-        let rows = statement.query_map([crate::extensions::suwayomi::RUNTIME], |r| r.get(0))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let native = native_extensions(conn)?;
     let ids: Vec<i64> = if full {
         let mut statement = conn.prepare(&format!("SELECT o.id FROM online_series o WHERE {}", in_library("o")))?;
         let rows = statement.query_map([], |r| r.get(0))?;
@@ -145,7 +143,7 @@ fn collect(conn: &Connection, full: bool, taken: &[(String, i64)]) -> AppResult<
         taken.iter().filter(|(k, _)| k == "series").map(|(_, id)| *id).collect()
     };
     for id in ids {
-        series(conn, id, &syncable, &mut out)?;
+        series(conn, id, &native, &mut out)?;
     }
 
     // Obras que saíram do banco: a remoção só sobe se a nuvem conhece a obra e ela não voltou a este aparelho.
@@ -172,6 +170,32 @@ fn collect(conn: &Connection, full: bool, taken: &[(String, i64)]) -> AppResult<
     Ok(out)
 }
 
+/// As extensões do Prancha instaladas.
+fn native_extensions(conn: &Connection) -> AppResult<HashSet<String>> {
+    let mut statement = conn.prepare("SELECT id FROM installed_extensions WHERE coalesce(json_extract(entry, '$.runtime'), '') <> ?1")?;
+    let rows = statement.query_map([crate::extensions::suwayomi::RUNTIME], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A chave da obra e as mudanças que ela mandaria para a nuvem, sem mandar. `None`: ela não tem o que passar.
+pub(super) fn snapshot(conn: &Connection, id: i64) -> AppResult<Option<(String, Vec<Value>)>> {
+    let mut out = Outgoing::default();
+    series(conn, id, &native_extensions(conn)?, &mut out)?;
+    let key = out.series.first().and_then(|change| change["key"].as_str()).map(str::to_string);
+    Ok(key.map(|key| (key, out.into_changes())))
+}
+
+/// A capa que serve em outro aparelho: o endereço da imagem. O PC só sabe a obra de onde a capa sai, então vale a que a
+/// nuvem já tinha.
+fn portable_cover(conn: &Connection, key: &str, cover: Option<String>) -> AppResult<Option<String>> {
+    let portable = |cover: &str| cover.starts_with("https://") || cover.starts_with("http://") || address::cover_address(cover).is_some();
+    if cover.as_deref().is_none_or(portable) {
+        return Ok(cover);
+    }
+    let known: Option<String> = conn.query_row("SELECT json_extract(data, '$.cover_url') FROM sync_remote_series WHERE series_key = ?1", [key], |r| r.get(0)).optional()?.flatten();
+    Ok(known)
+}
+
 /// A mesma regra de `sources::library_series`: o que mantém uma obra na biblioteca.
 fn in_library(o: &str) -> String {
     format!(
@@ -186,7 +210,7 @@ fn clip(text: Option<String>, limit: usize) -> Option<String> {
     text.map(|t| t.chars().take(limit).collect::<String>()).filter(|t| !t.trim().is_empty())
 }
 
-fn series(conn: &Connection, id: i64, syncable: &HashSet<String>, out: &mut Outgoing) -> AppResult<()> {
+fn series(conn: &Connection, id: i64, native: &HashSet<String>, out: &mut Outgoing) -> AppResult<()> {
     type Row = (String, String, String, String, Option<String>, bool, bool, String, Option<String>, i64, i64, bool);
     type Meta = (Option<i64>, Option<i64>, Option<i64>, Option<i64>);
     let Some(((extension, source, remote, title, cover, following, favorite, sort, mode, created_at, updated_at, listed), (following_at, favorite_at, sort_at, mode_at))): Option<(Row, Meta)> = conn
@@ -209,7 +233,8 @@ fn series(conn: &Connection, id: i64, syncable: &HashSet<String>, out: &mut Outg
     else {
         return Ok(());
     };
-    if !syncable.contains(&extension) {
+    // As do Mihon só pelo endereço: o número antigo não diz nada a outro aparelho.
+    if !(native.contains(&extension) || address::is_portable(&source, &remote)) || remote.chars().count() > MAX_ITEM {
         return Ok(());
     }
     let key = series_key(&extension, &source, &remote);
@@ -229,7 +254,7 @@ fn series(conn: &Connection, id: i64, syncable: &HashSet<String>, out: &mut Outg
     change.insert("item_key".into(), json!(remote));
     if let Some(title) = clip(Some(title), MAX_TITLE) {
         change.insert("title".into(), json!(title));
-        change.insert("cover_url".into(), json!(cover.filter(|c| c.len() <= MAX_URL)));
+        change.insert("cover_url".into(), json!(portable_cover(conn, &key, cover)?.filter(|c| c.len() <= MAX_URL)));
         change.insert("meta_at".into(), json!(updated_at));
     }
     // Sem data anotada, só sobe um valor diferente do padrão, com a data em que a obra entrou no aparelho.

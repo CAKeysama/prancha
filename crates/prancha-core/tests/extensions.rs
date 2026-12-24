@@ -19,7 +19,7 @@ use http::{Reply, serve};
 use prancha_core::core::Core;
 use prancha_core::error::AppError;
 use prancha_core::extensions::reading::{self, ReadState};
-use prancha_core::extensions::{downloads, install, sources, suwayomi, updates};
+use prancha_core::extensions::{downloads, identity, install, sources, suwayomi, updates};
 use prancha_core::library;
 use prancha_core::notifications;
 use prancha_core::extensions::net::{Access, Limits, Net, NetError, Request};
@@ -646,7 +646,7 @@ fn a_real_keiyoushi_extension_goes_from_the_link_to_an_image() {
 
     let series = sources::open_series(&core, popular.results[0].id, None).unwrap();
     assert_eq!(series.source_error, None);
-    let pages = suwayomi::pages(&core, &series.chapters[0].remote_id, None).unwrap();
+    let pages = suwayomi::pages(&core, &series.series.remote_id, &series.chapters[0].remote_id, None).unwrap();
     let image = suwayomi::image(&core, &pages[0].url, Limits { max_bytes: 32 * 1024 * 1024, timeout: Duration::from_secs(60) }, None).unwrap();
     assert!(image.is_success());
     assert!(image.body.len() > 1000, "{}", image.body.len());
@@ -1770,58 +1770,150 @@ struct FakeWork {
     details: Vec<String>,
     /// A consulta da obra falha com esta mensagem.
     failure: Option<String>,
+    /// Os números dos capítulos na fonte. Vazio: só o capítulo 1.
+    chapters: Vec<u32>,
+    /// O endereço na fonte. Vazio: o título.
+    path: String,
+}
+
+impl FakeWork {
+    fn url(&self) -> String {
+        format!("/obra/{}", if self.path.is_empty() { &self.title } else { &self.path })
+    }
+
+    fn remote_id(&self) -> String {
+        format!("{BRIDGED_SOURCE}:{}", self.url())
+    }
+}
+
+fn work_with_chapters(title: &str, chapters: impl IntoIterator<Item = u32>) -> FakeWork {
+    FakeWork { chapters: chapters.into_iter().collect(), ..fake_work(title, &["Ação"], &["Ação"]) }
 }
 
 fn fake_work(title: &str, listed: &[&str], details: &[&str]) -> FakeWork {
     let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect();
-    FakeWork { title: title.to_string(), listed: names(listed), details: names(details), failure: None }
+    FakeWork { title: title.to_string(), listed: names(listed), details: names(details), ..Default::default() }
 }
 
 struct FakeSuwayomi {
     server: http::Server,
     works: Arc<std::sync::Mutex<Vec<FakeWork>>>,
+    /// O banco dele: o número e o endereço de cada obra que já viu. Outro PC tem outros números.
+    numbers: Arc<std::sync::Mutex<Vec<(u64, String)>>>,
+    first: u64,
+}
+
+/// O número de um capítulo no banco do componente de mentira.
+fn fake_chapter_number(manga: u64, index: usize) -> u64 {
+    manga * 1000 + index as u64
 }
 
 impl FakeSuwayomi {
     fn new(works: Vec<FakeWork>, check_delay: Duration) -> Self {
+        Self::numbered_from(1, works, check_delay)
+    }
+
+    /// Com o banco começando neste número, como o de outro PC.
+    fn numbered_from(first: u64, works: Vec<FakeWork>, check_delay: Duration) -> Self {
         let works = Arc::new(std::sync::Mutex::new(works));
         let shared = works.clone();
+        let numbers: Arc<std::sync::Mutex<Vec<(u64, String)>>> = Arc::default();
+        let known = numbers.clone();
         let image = common::png(20, 30, 7);
         let server = serve(move |seen| {
             if seen.path.ends_with("/thumbnail") {
                 return Reply::ok(image.clone()).header("Content-Type", "image/png");
             }
             let works = shared.lock().unwrap();
+            let mut known = known.lock().unwrap();
+            let mut number_of = |url: &str| match known.iter().find(|(_, known)| known == url) {
+                Some((number, _)) => *number,
+                None => {
+                    let number = first + known.len() as u64;
+                    known.push((number, url.to_string()));
+                    number
+                }
+            };
+            // O registro de uma obra pelo endereço: um backup do Mihon, enviado como arquivo.
+            if let Some(at) = seen.body.windows(2).position(|bytes| bytes == [0x1f, 0x8b]) {
+                let mut backup = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut flate2::bufread::GzDecoder::new(&seen.body[at..]), &mut backup);
+                for work in works.iter().filter(|work| backup.windows(work.url().len()).any(|part| part == work.url().as_bytes())) {
+                    number_of(&work.url());
+                }
+                return Reply::ok(json!({ "data": { "restoreBackup": { "id": "1" } } }).to_string());
+            }
             let call: Value = serde_json::from_slice(&seen.body).unwrap();
+            let variables = &call["variables"];
             let query = call["query"].as_str().unwrap();
             let data = |field: &str, value: Value| Reply::ok(json!({ "data": { field: value } }).to_string());
             if query.contains("fetchSourceManga") {
-                let mangas: Vec<Value> = works.iter().enumerate().map(|(at, work)| json!({ "id": at + 1, "title": work.title, "thumbnailUrl": format!("/api/v1/manga/{}/thumbnail", at + 1), "genre": work.listed })).collect();
+                let query = variables["q"].as_str().unwrap_or_default().to_lowercase();
+                let listed = works.iter().filter(|work| work.title.to_lowercase().contains(&query));
+                let mangas: Vec<Value> = listed.map(|work| json!({ "url": work.url(), "title": work.title, "thumbnailUrl": format!("/api/v1/manga/{}/thumbnail", number_of(&work.url())), "genre": work.listed })).collect();
                 return data("fetchSourceManga", json!({ "hasNextPage": false, "mangas": mangas }));
             }
+            if query.contains("{mangas(") {
+                let wanted: Vec<u64> = match variables["u"].as_str() {
+                    Some(url) => known.iter().filter(|(_, known)| known == url).map(|(number, _)| *number).collect(),
+                    None => variables["n"].as_array().unwrap().iter().filter_map(Value::as_u64).collect(),
+                };
+                let nodes: Vec<Value> = known
+                    .iter()
+                    .filter(|(number, _)| wanted.contains(number))
+                    .filter_map(|(number, url)| works.iter().find(|work| work.url() == *url).map(|work| json!({ "id": number, "url": url, "title": work.title, "sourceId": BRIDGED_SOURCE })))
+                    .collect();
+                return data("mangas", json!({ "nodes": nodes }));
+            }
+            let id = variables["i"].as_u64().or(variables["m"].as_u64()).unwrap();
+            if query.contains("fetchChapterPages") {
+                return data("fetchChapterPages", json!({ "pages": [format!("/api/v1/chapter/{id}/page/0")] }));
+            }
+            let Some(work) = known.iter().find(|(number, _)| *number == id).and_then(|(_, url)| works.iter().find(|work| work.url() == *url)) else {
+                return Reply::ok(json!({ "errors": [{ "message": "obra desconhecida" }], "data": null }).to_string());
+            };
             if query.contains("fetchManga") {
-                let id = call["variables"]["i"].as_u64().unwrap() as usize;
-                let work = &works[id - 1];
                 if let Some(message) = &work.failure {
                     return Reply::ok(json!({ "errors": [{ "message": message }], "data": null }).to_string()).after(check_delay);
                 }
                 let manga = json!({ "id": id, "title": work.title, "author": "Autoria", "artist": null, "description": "Sinopse", "status": "ONGOING", "genre": work.details, "thumbnailUrl": format!("/api/v1/manga/{id}/thumbnail") });
                 return data("fetchManga", json!({ "manga": manga })).after(check_delay);
             }
+            let chapters: Vec<Value> = if work.chapters.is_empty() { &[1][..] } else { &work.chapters }
+                .iter()
+                .enumerate()
+                .map(|(at, chapter)| json!({ "id": fake_chapter_number(id, at), "url": format!("{}/{chapter}", work.url()), "name": format!("Capítulo {chapter}"), "chapterNumber": chapter, "sourceOrder": at, "uploadDate": "1620684028000" }))
+                .collect();
             if query.contains("fetchChapters") {
-                return data("fetchChapters", json!({ "chapters": [{ "id": 7, "name": "Capítulo 1", "chapterNumber": 1, "sourceOrder": 1, "uploadDate": "1620684028000" }] }));
+                return data("fetchChapters", json!({ "chapters": chapters }));
+            }
+            if query.contains("{chapters(") {
+                let nodes: Vec<Value> = chapters.into_iter().filter(|chapter| variables["u"].is_null() || chapter["url"] == variables["u"]).collect();
+                return data("chapters", json!({ "nodes": nodes }));
             }
             Reply::status(404)
         });
-        FakeSuwayomi { server, works }
+        FakeSuwayomi { server, works, numbers, first }
     }
 
     fn checks(&self) -> usize {
         self.server.seen().iter().filter(|seen| String::from_utf8_lossy(&seen.body).contains("fetchManga(")).count()
     }
 
+    /// O número que uma obra tem (ou ganha agora) no banco deste componente.
+    fn number(&self, work: &FakeWork) -> u64 {
+        let mut numbers = self.numbers.lock().unwrap();
+        if let Some((number, _)) = numbers.iter().find(|(_, url)| *url == work.url()) {
+            return *number;
+        }
+        let number = self.first + numbers.len() as u64;
+        numbers.push((number, work.url()));
+        number
+    }
+
     fn checks_of(&self, remote_id: &str) -> usize {
-        self.server.seen().iter().filter_map(|seen| serde_json::from_slice::<Value>(&seen.body).ok()).filter(|call| call["query"].as_str().is_some_and(|query| query.contains("fetchManga(")) && call["variables"]["i"].to_string() == remote_id).count()
+        let number = self.numbers.lock().unwrap().iter().find(|(_, url)| remote_id.ends_with(url.as_str())).unwrap().0.to_string();
+        self.server.seen().iter().filter_map(|seen| serde_json::from_slice::<Value>(&seen.body).ok()).filter(|call| call["query"].as_str().is_some_and(|query| query.contains("fetchManga(")) && call["variables"]["i"].to_string() == number).count()
     }
 }
 
@@ -2087,6 +2179,293 @@ fn details_that_stop_bringing_genres_do_not_take_away_a_classification() {
     let view = sources::open_series(&core, id, None).unwrap();
     assert_eq!(view.series.genres, ["Ação"]);
     assert_eq!(titles(&bridged_list(&core)), ["Obra"]);
+}
+
+// ---------------------------------------------------------------------------
+// Do número antigo do Mihon ao endereço
+// ---------------------------------------------------------------------------
+
+/// Uma obra como o PC registrava até a 0.15: com os números do banco do componente, os três primeiros capítulos lidos,
+/// o quarto no meio, um marcador nele e o quinto baixado.
+fn numbered_series(core: &Core, number: u64, title: &str, chapters: &[u32]) -> i64 {
+    let mut conn = core.db();
+    conn.execute(
+        "INSERT INTO online_series (extension_id, source_id, remote_id, title, cover_url, classification, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 'known', 1, 1)",
+        rusqlite::params![BRIDGED, BRIDGED_SOURCE, number.to_string(), title, format!("/api/v1/manga/{number}/thumbnail")],
+    )
+    .unwrap();
+    let id = conn.last_insert_rowid();
+    let mut ids = Vec::new();
+    for (at, chapter) in chapters.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO online_chapters (series_id, remote_id, title, number, sort_order) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![id, fake_chapter_number(number, at).to_string(), format!("Capítulo {chapter}"), chapter.to_string(), at as i64],
+        )
+        .unwrap();
+        ids.push(conn.last_insert_rowid());
+    }
+    sources::set_favorite(&conn, id, true).unwrap();
+    let folder = library::create_collection(&conn, &format!("Pasta de {title}")).unwrap();
+    sources::add_series_to_collection(&mut conn, folder, &[id]).unwrap();
+    reading::set_read(&mut conn, &ids[..3], true).unwrap();
+    sources::save_chapter_progress(&conn, ids[3], 7, 20, 0.5).unwrap();
+    conn.execute("INSERT INTO bookmarks (chapter_id, page_index, created_at) VALUES (?1, 7, 1)", [ids[3]]).unwrap();
+    conn.execute("UPDATE online_chapters SET file_path = 'cinco.cbz' WHERE id = ?1", [ids[4]]).unwrap();
+    id
+}
+
+/// Tudo o que a pessoa tem numa obra, sem os identificadores da fonte.
+fn kept(core: &Core, id: i64) -> Value {
+    let conn = core.db();
+    let mut rows = conn
+        .prepare(
+            "SELECT c.id, c.title, c.completed_at, c.file_path, q.page_index, q.page_count, (SELECT count(*) FROM bookmarks b WHERE b.chapter_id = c.id)
+               FROM online_chapters c LEFT JOIN chapter_progress q ON q.chapter_id = c.id WHERE c.series_id = ?1 ORDER BY c.id",
+        )
+        .unwrap();
+    let chapters: Vec<Value> = rows
+        .query_map([id], |r| Ok(json!([r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?, r.get::<_, Option<i64>>(5)?, r.get::<_, i64>(6)?])))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let folders: i64 = conn.query_row("SELECT count(*) FROM series_collections WHERE series_id = ?1", [id], |r| r.get(0)).unwrap();
+    let favorite: bool = conn.query_row("SELECT favorite FROM online_series WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    json!({ "chapters": chapters, "folders": folders, "favorite": favorite })
+}
+
+fn remote_ids(core: &Core, id: i64) -> (String, Vec<String>) {
+    let conn = core.db();
+    let series = conn.query_row("SELECT remote_id FROM online_series WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    let mut statement = conn.prepare("SELECT remote_id FROM online_chapters WHERE series_id = ?1 ORDER BY sort_order, id").unwrap();
+    let chapters = statement.query_map([id], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    (series, chapters)
+}
+
+fn notice_count(core: &Core) -> i64 {
+    core.db().query_row("SELECT count(*) FROM notifications", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn the_library_of_this_pc_gets_addresses_and_keeps_everything() {
+    let farol = work_with_chapters("Farol", 1..=6);
+    let fake = FakeSuwayomi::numbered_from(45, vec![farol.clone()], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    let id = numbered_series(&core, fake.number(&farol), "Farol", &[1, 2, 3, 4, 5, 6]);
+    sources::set_following(&core.db(), id, true).unwrap();
+    core.db()
+        .execute("INSERT INTO mal_links (extension_id, source_id, remote_id, mal_id, origin, linked_at) VALUES (?1, ?2, '45', 7, 'manual', 1)", [BRIDGED, BRIDGED_SOURCE])
+        .unwrap();
+    // Só passou numa lista, e o número não existe mais no componente: não há o que guardar.
+    core.db().execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at) VALUES (?1, ?2, '999', 'Vista', 1, 1)", [BRIDGED, BRIDGED_SOURCE]).unwrap();
+    let before = kept(&core, id);
+
+    identity::settle(&core).unwrap();
+    assert_eq!(kept(&core, id), before);
+    let (series, chapters) = remote_ids(&core, id);
+    assert_eq!(series, farol.remote_id());
+    assert_eq!(chapters, (1..=6).map(|n| format!("{}/{n}", farol.remote_id())).collect::<Vec<_>>());
+    assert_eq!(stored_id(&core, "Vista"), None);
+    let link: String = core.db().query_row("SELECT remote_id FROM mal_links WHERE mal_id = 7", [], |r| r.get(0)).unwrap();
+    assert_eq!(link, series);
+    assert_eq!(fake.checks(), 0, "a conversão não consulta nenhuma fonte");
+
+    // A obra abre, lê e mostra a capa pelo endereço, sem capítulo novo de mentira nem obra em dobro em Explorar.
+    let view = sources::open_series(&core, id, None).unwrap();
+    assert_eq!((view.source_error, view.chapters.len()), (None, 6));
+    assert_eq!(kept(&core, id), before);
+    assert_eq!(notice_count(&core), 0);
+    assert_eq!(sources::open_chapter(&core, view.chapters[5].id, None).unwrap().page_count, 1);
+    assert!(sources::cover(&core, id).unwrap().is_some());
+    assert_eq!(bridged_list(&core).results.iter().map(|series| series.id).collect::<Vec<_>>(), [id]);
+}
+
+#[test]
+fn a_number_that_belongs_to_another_series_here_is_not_converted_to_it() {
+    // O backup é de outro PC: aqui o número 45 é de "Outra".
+    let (other, farol) = (work_with_chapters("Outra", 900..=910), work_with_chapters("Farol", 1..=6));
+    let fake = FakeSuwayomi::numbered_from(45, vec![other.clone(), farol.clone()], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    let id = numbered_series(&core, fake.number(&other), "Farol", &[1, 2, 3, 4, 5]);
+    let before = kept(&core, id);
+
+    assert_eq!(sources::cover(&core, id).unwrap(), None, "a capa do número 45 seria a de Outra");
+    identity::settle(&core).unwrap();
+    assert_eq!(remote_ids(&core, id).0, "45", "sem conferir, fica como estava");
+    assert_eq!(kept(&core, id), before);
+
+    // Ao abrir, ela é procurada na fonte pelo título, e os capítulos casam pelo número. O 6 é novo de verdade.
+    let view = sources::open_series(&core, id, None).unwrap();
+    assert_eq!((view.source_error.as_deref(), view.series.title.as_str(), view.chapters.len()), (None, "Farol", 6));
+    assert_eq!(remote_ids(&core, id).0, farol.remote_id());
+    let after = kept(&core, id);
+    assert_eq!(after["chapters"].as_array().unwrap()[..5], before["chapters"].as_array().unwrap()[..]);
+    assert_eq!(after["folders"], before["folders"]);
+    assert_eq!(stored_id(&core, "Outra"), None);
+}
+
+#[test]
+fn a_backup_restored_on_another_pc_finds_its_series_again() {
+    use prancha_core::backup;
+    let farol = work_with_chapters("Farol", 1..=6);
+    let old = FakeSuwayomi::numbered_from(45, vec![farol.clone()], Duration::ZERO);
+    let (dir, core) = core_with_bridge(&old);
+    let id = numbered_series(&core, old.number(&farol), "Farol", &[1, 2, 3, 4, 5, 6]);
+    let before = kept(&core, id);
+    let file = dir.path().join("meu.prancha-backup");
+    backup::export(&core.paths.db, dir.path(), &file, "0.15.0").unwrap();
+
+    let other = tempfile::tempdir().unwrap();
+    drop(Core::init(other.path().to_path_buf(), Arc::new(|_, _| {})).unwrap());
+    backup::prepare_restore(other.path(), &backup::Source::File { path: file.display().to_string() }).unwrap();
+    backup::apply_pending(other.path());
+    let core = Arc::new(Core::init(other.path().to_path_buf(), Arc::new(|_, _| {})).unwrap());
+    let new = FakeSuwayomi::numbered_from(45, vec![work_with_chapters("Outra", 900..=910), farol.clone()], Duration::ZERO);
+    suwayomi::attach(&core, &new.server.base).unwrap();
+
+    // Abrir direto o capítulo que estava no meio também serve: não precisa passar pela página da obra.
+    let chapter = before["chapters"][3][0].as_i64().unwrap();
+    let session = sources::open_chapter(&core, chapter, None).unwrap();
+    assert_eq!(session.series_title, "Farol");
+    assert_eq!(remote_ids(&core, id).0, farol.remote_id());
+    let after = kept(&core, id);
+    for (was, now) in before["chapters"].as_array().unwrap().iter().zip(after["chapters"].as_array().unwrap()) {
+        assert_eq!((&was[1], &was[2], &was[4], &was[6]), (&now[1], &now[2], &now[4], &now[6]));
+    }
+    assert_eq!((&after["folders"], &after["favorite"]), (&before["folders"], &before["favorite"]));
+}
+
+#[test]
+fn a_series_that_cannot_be_told_apart_waits_as_it_was() {
+    let same = |path: &str, chapters| FakeWork { path: path.into(), ..work_with_chapters("Farol", chapters) };
+    for works in [vec![same("a", 1..=6), same("b", 1..=6)], vec![same("a", 50..=60)], vec![work_with_chapters("Farol Alto", 1..=6)], vec![]] {
+        let count = works.len();
+        let fake = FakeSuwayomi::new(works, Duration::ZERO);
+        let (_dir, core) = core_with_bridge(&fake);
+        let id = numbered_series(&core, 45, "Farol", &[1, 2, 3, 4, 5]);
+        let before = kept(&core, id);
+        let view = sources::open_series(&core, id, None).unwrap();
+        assert!(view.source_error.is_some_and(|error| error.contains("Trocar de fonte")), "{count}");
+        assert_eq!((remote_ids(&core, id).0.as_str(), kept(&core, id)), ("45", before));
+    }
+    // Duas com o mesmo título, e só uma tem os capítulos: é ela.
+    let right = same("b", 1..=6);
+    let fake = FakeSuwayomi::new(vec![same("a", 50..=60), right.clone(), same("c", 1..=2)], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    let id = numbered_series(&core, 45, "Farol", &[1, 2, 3, 4, 5]);
+    assert_eq!(sources::open_series(&core, id, None).unwrap().source_error, None);
+    assert_eq!(remote_ids(&core, id).0, right.remote_id());
+}
+
+#[test]
+fn a_series_already_stored_with_its_address_becomes_one_with_the_old_one() {
+    let farol = work_with_chapters("Farol", 1..=6);
+    let fake = FakeSuwayomi::numbered_from(45, vec![farol.clone()], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    let twin = bridged_list(&core).results[0].id;
+    let view = sources::open_series(&core, twin, None).unwrap();
+    let chapter = |n: usize| view.chapters.iter().find(|chapter| chapter.title == format!("Capítulo {n}")).unwrap().id;
+    // Na outra cópia: o 5 lido, o 4 mais adiante e o 6 baixado.
+    reading::set_read(&mut core.db(), &[chapter(5)], true).unwrap();
+    sources::set_following(&core.db(), twin, true).unwrap();
+    core.db().execute("UPDATE online_chapters SET file_path = 'seis.cbz' WHERE id = ?1", [chapter(6)]).unwrap();
+
+    let id = numbered_series(&core, 45, "Farol", &[1, 2, 3, 4, 5]);
+    std::thread::sleep(Duration::from_millis(5));
+    sources::save_chapter_progress(&core.db(), chapter(4), 12, 20, 0.1).unwrap();
+    // A lista anterior já encerrou a conversão desta abertura do app: abrir a obra pede a dela.
+    assert_eq!(sources::open_series(&core, id, None).unwrap().source_error, None);
+
+    assert_eq!(code(sources::card(&core.db(), twin)), "series_not_found");
+    let after = kept(&core, id);
+    let row = |n: usize| after["chapters"].as_array().unwrap().iter().find(|row| row[1] == json!(format!("Capítulo {n}"))).unwrap().clone();
+    assert_eq!(after["chapters"].as_array().unwrap().len(), 6);
+    assert!((1..=3).chain([5]).all(|n| row(n)[2].is_i64()), "{after}");
+    assert_eq!((row(4)[4].clone(), row(4)[6].clone()), (json!(12), json!(1)), "a posição mais nova, com o marcador daqui");
+    assert_eq!((row(5)[3].clone(), row(6)[3].clone()), (json!("cinco.cbz"), json!("seis.cbz")));
+    let flags: (bool, bool) = core.db().query_row("SELECT favorite, following FROM online_series WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(flags, (true, true));
+}
+
+#[test]
+fn a_series_known_only_by_its_address_opens_on_this_pc() {
+    // Veio da sincronização: o componente nunca viu a obra.
+    let farol = work_with_chapters("Farol", 1..=6);
+    let fake = FakeSuwayomi::new(vec![farol.clone()], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    core.db()
+        .execute(
+            "INSERT INTO online_series (extension_id, source_id, remote_id, title, cover_url, favorite, created_at, updated_at) VALUES (?1, ?2, ?3, 'Farol', ?4, 1, 1, 1)",
+            [BRIDGED, BRIDGED_SOURCE, &farol.remote_id(), &format!("{BRIDGED_SOURCE}:capa https://exemplo.com/c.jpg")],
+        )
+        .unwrap();
+    let id = stored_id(&core, "Farol").unwrap();
+    assert!(sources::cover(&core, id).unwrap().is_some(), "a capa que o Android guardou");
+    let view = sources::open_series(&core, id, None).unwrap();
+    assert_eq!((view.source_error, view.chapters.len()), (None, 6));
+    let chapter = view.chapters[0].id;
+    core.db().execute("UPDATE online_chapters SET remote_id = ?2 WHERE id = ?1", rusqlite::params![chapter, format!("{}/sumiu", farol.remote_id())]).unwrap();
+    assert_eq!(code(sources::open_chapter(&core, chapter, None)), "chapter_gone");
+}
+
+/// Com o Suwayomi de verdade e a fonte Local dele, sem internet: `PRANCHA_SUWAYOMI_URL` é o endereço do servidor no ar, sem
+/// senha, e `PRANCHA_SUWAYOMI_LOCAL` a pasta de obras locais dele.
+#[test]
+#[ignore = "precisa de um Suwayomi no ar"]
+fn a_real_suwayomi_converts_registers_and_reads_by_address() {
+    let (Ok(url), Ok(folder)) = (std::env::var("PRANCHA_SUWAYOMI_URL"), std::env::var("PRANCHA_SUWAYOMI_LOCAL")) else { return };
+    let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+    let place = |title: &str| {
+        for chapter in 1..=5 {
+            let path = std::path::Path::new(&folder).join(title).join(format!("Capitulo {chapter}"));
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join("001.png"), common::png(40, 60, chapter)).unwrap();
+        }
+    };
+    let (known, unseen) = (format!("Farol {tag}"), format!("Aurora {tag}"));
+    place(&known);
+    let fake = FakeSuwayomi::new(Vec::new(), Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    suwayomi::attach(&core, &url).unwrap();
+    core.db().execute("UPDATE extension_sources SET source_id = '0'", []).unwrap();
+    let found = sources::search(&core, BRIDGED, "0", &known, 1, None, None).unwrap();
+    let id = found.results[0].id;
+    let view = sources::open_series(&core, id, None).unwrap();
+    assert_eq!((view.source_error, view.chapters.len()), (None, 5));
+    let addressed = remote_ids(&core, id);
+    assert!(addressed.0.starts_with("0:") && addressed.1.iter().all(|remote| remote.starts_with("0:")), "{addressed:?}");
+    let read = view.chapters[1].id;
+    reading::set_read(&mut core.db(), &[read], true).unwrap();
+    let before = kept(&core, id);
+
+    // De volta aos números deste servidor, como a 0.15 guardava.
+    let numbers: Vec<i64> = (1..=500).collect();
+    let work = suwayomi::works_by_number(&core, &numbers).unwrap().unwrap().into_iter().find(|work| work.remote_id == addressed.0).unwrap();
+    core.db().execute("UPDATE online_series SET remote_id = ?2 WHERE id = ?1", rusqlite::params![id, work.number.to_string()]).unwrap();
+    for (number, chapter) in suwayomi::chapters_by_number(&core, &work).unwrap() {
+        core.db().execute("UPDATE online_chapters SET remote_id = ?2 WHERE remote_id = ?1", rusqlite::params![chapter.chapter.id, number.to_string()]).unwrap();
+    }
+    assert!(remote_ids(&core, id).1.iter().all(|remote| !remote.contains(':')));
+    // A conversão desta abertura já passou: o app abre de novo.
+    let core = {
+        let data = core.paths.data_dir.clone();
+        drop(core);
+        Arc::new(Core::init(data, Arc::new(|_, _| {})).unwrap())
+    };
+    suwayomi::attach(&core, &url).unwrap();
+    identity::settle(&core).unwrap();
+    assert_eq!((remote_ids(&core, id), kept(&core, id)), (addressed, before));
+    let session = sources::open_chapter(&core, read, None).unwrap();
+    assert_eq!(session.page_count, 1);
+    assert!(!sources::chapter_page(&core, read, 0).unwrap().0.is_empty());
+
+    // Uma obra que este servidor nunca viu, como a que chega pela sincronização.
+    place(&unseen);
+    core.db()
+        .execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, favorite, created_at, updated_at) VALUES (?1, '0', ?2, ?3, 1, 1, 1)", [BRIDGED, &format!("0:{unseen}"), &unseen])
+        .unwrap();
+    let view = sources::open_series(&core, stored_id(&core, &unseen).unwrap(), None).unwrap();
+    assert_eq!((view.source_error, view.chapters.len()), (None, 5));
+    assert!(!sources::chapter_page(&core, view.chapters[0].id, 0).unwrap().0.is_empty());
 }
 
 // ---------------------------------------------------------------------------

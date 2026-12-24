@@ -21,7 +21,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::address::{self, decode, encode};
 use super::doh::Provider;
+use super::identity::NumberedWork;
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use super::signing::sha256_hex;
@@ -441,6 +443,27 @@ impl Client {
         read_reply_with(&response.body, field, on_error)
     }
 
+    /// Entrega um backup ao servidor, só com as obras: nada de categorias, configurações ou histórico.
+    fn register(&self, backup: &[u8]) -> AppResult<()> {
+        const QUERY: &str = "mutation($b:Upload!){restoreBackup(input:{backup:$b,flags:{includeManga:true,includeChapters:false,includeCategories:false,includeTracking:false,includeHistory:false,includeClientData:false,includeServerSettings:false}}){id}}";
+        // O envio de arquivo do GraphQL: a operação, o lugar do arquivo nela e o arquivo.
+        let boundary = "prancha-registro";
+        let mut body = Vec::new();
+        for (name, value) in [("operations", json!({ "query": QUERY, "variables": { "b": null } }).to_string()), ("map", json!({ "0": ["variables.b"] }).to_string())] {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"obra.tachibk\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+        body.extend_from_slice(backup);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let request = self.http.post(format!("{}/api/graphql", self.base)).basic_auth(USER, Some(&self.password)).header(CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")).body(body);
+        let response = net::send_local(request, Limits { max_bytes: MAX_REPLY_BYTES, timeout: CALL_TIMEOUT }, None).map_err(call_error)?;
+        // O servidor responde antes de terminar, e às vezes com um erro só do aviso de andamento: quem confere é a consulta.
+        if let Err(error) = read_reply_with::<Value>(&response.body, "restoreBackup", source_error) {
+            log::warn!("suwayomi: registro de obra: {error}");
+        }
+        Ok(())
+    }
+
     fn image(&self, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
         if !path.starts_with("/api/v1/") {
             return Err(NetError::Blocked("caminho inesperado".into()));
@@ -611,6 +634,11 @@ pub fn install_extension(core: &Core, repository_url: &str, fingerprint: &str, e
     Ok(BridgeInstall { sources: extension.source.nodes.into_iter().map(to_source).collect(), version: extension.version_name })
 }
 
+/// O componente está baixado (ou já no ar), então dá para falar com ele sem baixar nada.
+pub fn available(core: &Core) -> bool {
+    is_complete(&root(core).join(VERSION)) || core.suwayomi.server.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
 /// Tira o Java da memória. Os arquivos ficam, e o próximo uso inicia de novo.
 pub fn stop(core: &Core) {
     *core.suwayomi.server.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -694,8 +722,10 @@ struct MangaPage {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MangaRow {
-    id: i64,
+    /// O endereço da obra na fonte. O número dela no banco do componente nunca sai deste módulo.
+    url: String,
     title: String,
+    /// Só diz se a obra tem capa: o caminho leva o número dela.
     thumbnail_url: Option<String>,
     #[serde(default)]
     genre: Vec<String>,
@@ -709,7 +739,6 @@ struct MangaReply {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MangaDetails {
-    id: i64,
     title: String,
     author: Option<String>,
     artist: Option<String>,
@@ -721,6 +750,25 @@ struct MangaDetails {
 }
 
 #[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+struct Numbered {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredManga {
+    id: i64,
+    url: String,
+    title: String,
+    source_id: String,
+}
+
+#[derive(Deserialize)]
 struct ChaptersReply {
     chapters: Vec<ChapterRow>,
 }
@@ -729,6 +777,7 @@ struct ChaptersReply {
 #[serde(rename_all = "camelCase")]
 struct ChapterRow {
     id: i64,
+    url: String,
     name: String,
     chapter_number: f64,
     source_order: i64,
@@ -742,16 +791,25 @@ struct PagesReply {
     pages: Vec<String>,
 }
 
-/// O Mihon não classifica obra por obra, e uma fonte marcada como segura ainda traz obras adultas.
-/// A ponte não inventa uma classificação para a obra: quem lê os gêneros, a descrição e o título é `rating`.
-fn to_search_page(page: MangaPage) -> SearchPage {
-    SearchPage {
-        results: page.mangas.into_iter().map(|m| SearchResult { rating: None, id: m.id.to_string(), title: m.title, cover_url: m.thumbnail_url, summary: None, author: None, status: None }).collect(),
-        has_more: page.has_next_page,
-    }
+/// A capa de uma obra: o componente busca a imagem na fonte, pelo endereço da obra.
+const COVER: &str = "obra ";
+
+/// A capa que o PC guarda para a obra. O componente não informa o endereço da imagem no site.
+pub fn cover_of(remote_id: &str) -> Option<String> {
+    decode(remote_id).ok().map(|(source_id, url)| encode(source_id, &format!("{COVER}{url}")))
 }
 
-fn to_details(manga: MangaDetails) -> ComicDetails {
+/// O Mihon não classifica obra por obra, e uma fonte marcada como segura ainda traz obras adultas.
+/// A ponte não inventa uma classificação para a obra: quem lê os gêneros, a descrição e o título é `rating`.
+fn to_search_page(source_id: &str, page: MangaPage) -> SearchPage {
+    let result = |m: MangaRow| {
+        let id = encode(source_id, &m.url);
+        SearchResult { rating: None, cover_url: m.thumbnail_url.and_then(|_| cover_of(&id)), id, title: m.title, summary: None, author: None, status: None }
+    };
+    SearchPage { results: page.mangas.into_iter().map(result).collect(), has_more: page.has_next_page }
+}
+
+fn to_details(remote_id: &str, manga: MangaDetails) -> ComicDetails {
     let status = match manga.status.as_deref() {
         Some("ONGOING") => Some(PublicationStatus::Ongoing),
         Some("COMPLETED" | "PUBLISHING_FINISHED") => Some(PublicationStatus::Completed),
@@ -761,13 +819,13 @@ fn to_details(manga: MangaDetails) -> ComicDetails {
     };
     let mut authors: Vec<String> = manga.author.into_iter().chain(manga.artist).collect();
     authors.dedup();
-    ComicDetails { rating: None, id: manga.id.to_string(), title: manga.title, synopsis: manga.description, cover_url: manga.thumbnail_url, authors, genres: manga.genre, status, language: None }
+    ComicDetails { rating: None, id: remote_id.to_string(), title: manga.title, synopsis: manga.description, cover_url: manga.thumbnail_url.and_then(|_| cover_of(remote_id)), authors, genres: manga.genre, status, language: None }
 }
 
-fn to_chapter(chapter: ChapterRow) -> SourceChapter {
+fn to_chapter(source_id: &str, chapter: ChapterRow) -> SourceChapter {
     let group = chapter.scanlator.filter(|name| !name.trim().is_empty());
     let chapter = Chapter {
-        id: chapter.id.to_string(),
+        id: encode(source_id, &chapter.url),
         title: chapter.name,
         // O servidor usa -1 quando a fonte não numera, e 0 quando não informa a data.
         number: (chapter.chapter_number >= 0.0).then(|| chapter.chapter_number.to_string()),
@@ -781,8 +839,138 @@ fn to_pages(paths: Vec<String>) -> Vec<Page> {
     paths.into_iter().enumerate().map(|(index, url)| Page { index: index as u32, url, headers: Vec::new() }).collect()
 }
 
-fn number(remote_id: &str) -> AppResult<i64> {
-    remote_id.parse().map_err(|_| failed("source_data", "Esta obra veio de outra instalação do componente."))
+// O componente só atende pelos números do banco dele, que mudam de um PC para outro. Aqui, cada endereço vira o número
+// da vez na hora de chamar.
+
+const STORED_MANGA: &str = "id url title sourceId";
+/// O registro de uma obra no componente é só uma gravação local.
+const REGISTER_WAIT: Duration = Duration::from_secs(10);
+const REGISTER_STEP: Duration = Duration::from_millis(50);
+
+fn stored_manga(client: &Client, source_id: &str, url: &str, cancel: Option<&Cancel>) -> AppResult<Option<i64>> {
+    let found: Nodes<Numbered> = client.graphql(
+        "mangas",
+        "query($s:LongString!,$u:String!){mangas(condition:{sourceId:$s,url:$u}){nodes{id}}}",
+        json!({ "s": source_id, "u": url }),
+        cancel,
+    )?;
+    Ok(found.nodes.first().map(|manga| manga.id))
+}
+
+/// O número da obra no componente. A que ele ainda não conhece (veio da sincronização, de um backup, ou o componente foi
+/// baixado de novo) é registrada pelo endereço, sem consultar a fonte.
+fn manga_number(core: &Core, client: &Client, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<i64> {
+    let (source_id, url) = decode(remote_id)?;
+    if let Some(id) = stored_manga(client, source_id, url, cancel)? {
+        return Ok(id);
+    }
+    // Algumas extensões usam o título para montar o pedido.
+    let known: Option<(String, Option<String>)> = {
+        use rusqlite::OptionalExtension;
+        core.db().query_row("SELECT title, cover_url FROM online_series WHERE source_id = ?1 AND remote_id = ?2", [source_id, remote_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?
+    };
+    let (title, cover) = known.unwrap_or_else(|| (url.to_string(), None));
+    client.register(&registration(source_id, url, &title, cover.as_deref().and_then(address::cover_address))?)?;
+    let deadline = Instant::now() + REGISTER_WAIT;
+    loop {
+        if let Some(id) = stored_manga(client, source_id, url, cancel)? {
+            return Ok(id);
+        }
+        if Instant::now() >= deadline {
+            return Err(failed("source_data", "O componente destas extensões não registrou esta obra. Tente de novo."));
+        }
+        std::thread::sleep(REGISTER_STEP);
+    }
+}
+
+fn varint(out: &mut Vec<u8>, mut value: u64) {
+    while value > 0x7f {
+        out.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn bytes_field(out: &mut Vec<u8>, field: u64, bytes: &[u8]) {
+    varint(out, field << 3 | 2);
+    varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+/// Um backup do Mihon com uma obra só: é o jeito que o componente tem de receber uma obra pelo endereço.
+/// Campos de `BackupManga.kt` da v2.4.2366: fonte 1, endereço 2, título 3, capa 9 e `favorite` 100. Fora da biblioteca
+/// dele, o componente não a consulta sozinho.
+fn registration(source_id: &str, url: &str, title: &str, cover: Option<&str>) -> AppResult<Vec<u8>> {
+    // O número da fonte é um inteiro de 64 bits com sinal, escrito sem sinal no protobuf.
+    let source = source_id.parse::<i64>().map_err(|_| failed("source_data", "Esta fonte não é do Mihon."))? as u64;
+    let mut manga = Vec::new();
+    varint(&mut manga, 1 << 3);
+    varint(&mut manga, source);
+    bytes_field(&mut manga, 2, url.as_bytes());
+    bytes_field(&mut manga, 3, title.as_bytes());
+    if let Some(cover) = cover {
+        bytes_field(&mut manga, 9, cover.as_bytes());
+    }
+    varint(&mut manga, 100 << 3);
+    varint(&mut manga, 0);
+    let mut backup = Vec::new();
+    bytes_field(&mut backup, 1, &manga);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&backup)?;
+    Ok(gzip.finish()?)
+}
+
+fn chapter_number(core: &Core, client: &Client, series_id: &str, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<i64> {
+    let gone = || failed("chapter_gone", "Este capítulo não está mais na lista da fonte.");
+    let manga = manga_number(core, client, series_id, cancel)?;
+    let (_, url) = decode(chapter_id).map_err(|_| gone())?;
+    let stored: Nodes<Numbered> = client.graphql(
+        "chapters",
+        "query($m:Int!,$u:String!){chapters(condition:{mangaId:$m,url:$u}){nodes{id}}}",
+        json!({ "m": manga, "u": url }),
+        cancel,
+    )?;
+    if let Some(chapter) = stored.nodes.first() {
+        return Ok(chapter.id);
+    }
+    // O componente ainda não tem a lista desta obra: busca na fonte.
+    fetch_chapters(client, manga, cancel)?.into_iter().find(|chapter| chapter.url == url).map(|chapter| chapter.id).ok_or_else(gone)
+}
+
+fn fetch_chapters(client: &Client, manga: i64, cancel: Option<&Cancel>) -> AppResult<Vec<ChapterRow>> {
+    let reply: ChaptersReply = client.graphql(
+        "fetchChapters",
+        "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id url name chapterNumber sourceOrder uploadDate scanlator}}}",
+        json!({ "i": manga }),
+        cancel,
+    )?;
+    Ok(reply.chapters)
+}
+
+/// As obras que o componente deste PC guarda com estes números, para converter o que o Prancha registrou até a 0.15
+/// (ver `identity.rs`). `None`: não há componente aqui.
+pub fn works_by_number(core: &Core, numbers: &[i64]) -> AppResult<Option<Vec<NumberedWork>>> {
+    if !available(core) {
+        return Ok(None);
+    }
+    let found: Nodes<StoredManga> = client(core)?.graphql(
+        "mangas",
+        &format!("query($n:[Int!]){{mangas(filter:{{id:{{in:$n}}}}){{nodes{{{STORED_MANGA}}}}}}}"),
+        json!({ "n": numbers }),
+        None,
+    )?;
+    Ok(Some(found.nodes.into_iter().map(|m| NumberedWork { number: m.id, remote_id: encode(&m.source_id, &m.url), source_id: m.source_id, title: m.title }).collect()))
+}
+
+/// Os capítulos que o componente guarda para uma obra, com os números, sem consultar a fonte.
+pub fn chapters_by_number(core: &Core, work: &NumberedWork) -> AppResult<Vec<(i64, SourceChapter)>> {
+    let found: Nodes<ChapterRow> = client(core)?.graphql(
+        "chapters",
+        "query($m:Int!){chapters(condition:{mangaId:$m}){nodes{id url name chapterNumber sourceOrder uploadDate scanlator}}}",
+        json!({ "m": work.number }),
+        None,
+    )?;
+    Ok(found.nodes.into_iter().map(|chapter| (chapter.id, to_chapter(&work.source_id, chapter))).collect())
 }
 
 pub enum Browse<'a> {
@@ -800,26 +988,32 @@ pub fn browse(core: &Core, source_id: &str, kind: Browse, page: u32, cancel: Opt
     };
     let found: MangaPage = client(core)?.graphql(
         "fetchSourceManga",
-        "mutation($s:LongString!,$t:FetchSourceMangaType!,$p:Int!,$q:String){fetchSourceManga(input:{source:$s,type:$t,page:$p,query:$q}){hasNextPage mangas{id title thumbnailUrl genre}}}",
+        "mutation($s:LongString!,$t:FetchSourceMangaType!,$p:Int!,$q:String){fetchSourceManga(input:{source:$s,type:$t,page:$p,query:$q}){hasNextPage mangas{url title thumbnailUrl genre}}}",
         json!({ "s": source_id, "t": kind, "p": page.max(1), "q": query }),
         cancel,
     )?;
-    let genres = found.mangas.iter().map(|manga| (manga.id.to_string(), manga.genre.clone())).collect();
-    Ok((to_search_page(found), genres))
+    let genres = found.mangas.iter().map(|manga| (encode(source_id, &manga.url), manga.genre.clone())).collect();
+    Ok((to_search_page(source_id, found), genres))
 }
 
 pub fn details(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<ComicDetails> {
-    let reply: MangaReply = client(core)?.graphql("fetchManga", "mutation($i:Int!){fetchManga(input:{id:$i}){manga{id title author artist description status genre thumbnailUrl}}}", json!({ "i": number(remote_id)? }), cancel)?;
-    Ok(to_details(reply.manga))
+    let client = client(core)?;
+    let id = manga_number(core, &client, remote_id, cancel)?;
+    let reply: MangaReply = client.graphql("fetchManga", "mutation($i:Int!){fetchManga(input:{id:$i}){manga{title author artist description status genre thumbnailUrl}}}", json!({ "i": id }), cancel)?;
+    Ok(to_details(remote_id, reply.manga))
 }
 
 pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<SourceChapter>> {
-    let reply: ChaptersReply = client(core)?.graphql("fetchChapters", "mutation($i:Int!){fetchChapters(input:{mangaId:$i}){chapters{id name chapterNumber sourceOrder uploadDate scanlator}}}", json!({ "i": number(remote_id)? }), cancel)?;
-    Ok(reply.chapters.into_iter().map(to_chapter).collect())
+    let client = client(core)?;
+    let (source_id, _) = decode(remote_id)?;
+    let id = manga_number(core, &client, remote_id, cancel)?;
+    Ok(fetch_chapters(&client, id, cancel)?.into_iter().map(|chapter| to_chapter(source_id, chapter)).collect())
 }
 
-pub fn pages(core: &Core, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Page>> {
-    let reply: PagesReply = client(core)?.graphql("fetchChapterPages", "mutation($i:Int!){fetchChapterPages(input:{chapterId:$i}){pages}}", json!({ "i": number(chapter_id)? }), cancel)?;
+pub fn pages(core: &Core, series_id: &str, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Page>> {
+    let client = client(core)?;
+    let id = chapter_number(core, &client, series_id, chapter_id, cancel)?;
+    let reply: PagesReply = client.graphql("fetchChapterPages", "mutation($i:Int!){fetchChapterPages(input:{chapterId:$i}){pages}}", json!({ "i": id }), cancel)?;
     Ok(to_pages(reply.pages))
 }
 
@@ -839,10 +1033,13 @@ struct SourceAddress {
 /// O endereço no site da fonte: do capítulo, da obra ou, sem eles, o da própria fonte.
 pub fn site_address(core: &Core, source_id: &str, series: Option<&str>, chapter: Option<&str>) -> AppResult<String> {
     let client = client(core)?;
-    let page = |name: &str, query: &str, id: Option<&str>| -> AppResult<Option<String>> {
+    let page = |name: &str, query: &str, id: Option<i64>| -> AppResult<Option<String>> {
         let Some(id) = id else { return Ok(None) };
-        Ok(client.graphql::<PageAddress>(name, query, json!({ "i": number(id)? }), None)?.real_url)
+        Ok(client.graphql::<PageAddress>(name, query, json!({ "i": id }), None)?.real_url)
     };
+    // Isto serve para a pessoa passar pela verificação do site: se a própria consulta esbarrar nela, vale a página da obra.
+    let chapter = series.zip(chapter).and_then(|(series, chapter)| chapter_number(core, &client, series, chapter, None).ok());
+    let series = series.and_then(|series| manga_number(core, &client, series, None).ok());
     if let Some(address) = page("chapter", "query($i:Int!){chapter(id:$i){realUrl}}", chapter)?.filter(|address| !address.is_empty()) {
         return Ok(address);
     }
@@ -853,14 +1050,31 @@ pub fn site_address(core: &Core, source_id: &str, series: Option<&str>, chapter:
     source.home_url.or(source.base_url).filter(|address| !address.is_empty()).ok_or_else(|| failed("source_data", "Esta fonte não informa o endereço do site."))
 }
 
-/// Capas e páginas chegam pelo servidor local, com um caminho no lugar do endereço.
-/// Uma capa vinda do Suwayomi é um caminho no servidor local, que busca a imagem na fonte.
+/// Uma capa que este módulo sabe buscar: a do PC ([`cover_of`]) ou a que veio do Android, com o endereço da imagem.
 pub fn is_cover_path(path: &str) -> bool {
-    path.starts_with("/api/v1/")
+    address::cover_address(path).is_some() || decode(path).is_ok_and(|(_, payload)| payload.starts_with(COVER))
 }
 
+/// Páginas chegam pelo servidor local, com um caminho no lugar do endereço. Capas saem da obra, que o servidor conhece
+/// pelo número.
 pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
-    client(core).map_err(|e| NetError::Network(e.to_string()))?.image(path, limits, cancel)
+    let network = |e: AppError| NetError::Network(e.to_string());
+    let client = client(core).map_err(network)?;
+    let Some(work) = cover_work(core, path).map_err(network)? else { return client.image(path, limits, cancel) };
+    let id = manga_number(core, &client, &work, cancel).map_err(network)?;
+    client.image(&format!("/api/v1/manga/{id}/thumbnail"), limits, cancel)
+}
+
+/// A obra de uma capa. `None`: o caminho não é de uma capa.
+fn cover_work(core: &Core, path: &str) -> AppResult<Option<String>> {
+    if let Some((source_id, url)) = decode(path).ok().and_then(|(source_id, payload)| Some((source_id, payload.strip_prefix(COVER)?))) {
+        return Ok(Some(encode(source_id, url)));
+    }
+    if address::cover_address(path).is_none() {
+        return Ok(None);
+    }
+    use rusqlite::OptionalExtension;
+    Ok(core.db().query_row("SELECT remote_id FROM online_series WHERE cover_url = ?1", [path], |r| r.get(0)).optional()?)
 }
 
 #[cfg(test)]
@@ -900,17 +1114,18 @@ mod tests {
     // Respostas copiadas do Suwayomi v2.4.2366 rodando a extensão do Webtoons.com.
     #[test]
     fn real_replies_become_prancha_types() {
-        let page: MangaPage = read_reply(br#"{"data":{"fetchSourceManga":{"hasNextPage":true,"mangas":[{"id":1,"title":"Hero Killer","thumbnailUrl":"/api/v1/manga/1/thumbnail"}]}}}"#, "fetchSourceManga").unwrap();
-        let page = to_search_page(page);
+        let page: MangaPage = read_reply(br#"{"data":{"fetchSourceManga":{"hasNextPage":true,"mangas":[{"url":"/en/hero-killer/list?title_no=2745","title":"Hero Killer","thumbnailUrl":"/api/v1/manga/1/thumbnail"}]}}}"#, "fetchSourceManga").unwrap();
+        let page = to_search_page("55", page);
         assert!(page.has_more);
-        assert_eq!((page.results[0].id.as_str(), page.results[0].cover_url.as_deref()), ("1", Some("/api/v1/manga/1/thumbnail")));
+        assert_eq!((page.results[0].id.as_str(), page.results[0].cover_url.as_deref()), ("55:/en/hero-killer/list?title_no=2745", Some("55:obra /en/hero-killer/list?title_no=2745")));
+        assert!(is_cover_path(page.results[0].cover_url.as_deref().unwrap()), "a capa passa pela conferência de sources::safe_cover");
 
-        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000","scanlator":"Grupo A"},{"id":8,"name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0","scanlator":" "},{"id":9,"name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1","scanlator":null}]}}}"#, "fetchChapters").unwrap();
-        let chapters: Vec<SourceChapter> = reply.chapters.into_iter().map(to_chapter).collect();
+        let reply: ChaptersReply = read_reply(br#"{"data":{"fetchChapters":{"chapters":[{"id":7,"url":"/ep/1","name":"Episode 1 (ch. 1)","chapterNumber":1,"sourceOrder":1,"uploadDate":"1620684028000","scanlator":"Grupo A"},{"id":8,"url":"/ep/x","name":"Extra","chapterNumber":-1,"sourceOrder":2,"uploadDate":"0","scanlator":" "},{"id":9,"url":"/ep/2.5","name":"Meio","chapterNumber":2.5,"sourceOrder":3,"uploadDate":"1","scanlator":null}]}}}"#, "fetchChapters").unwrap();
+        let chapters: Vec<SourceChapter> = reply.chapters.into_iter().map(|chapter| to_chapter("55", chapter)).collect();
         // O grupo vem da fonte; em branco ou ausente é "sem grupo".
         assert_eq!(chapters.iter().map(|c| c.group.as_deref()).collect::<Vec<_>>(), vec![Some("Grupo A"), None, None]);
         let chapters: Vec<Chapter> = chapters.into_iter().map(|c| c.chapter).collect();
-        assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at, chapters[0].order), ("7", Some("1"), Some(1_620_684_028_000), 1));
+        assert_eq!((chapters[0].id.as_str(), chapters[0].number.as_deref(), chapters[0].published_at, chapters[0].order), ("55:/ep/1", Some("1"), Some(1_620_684_028_000), 1));
         assert_eq!((chapters[1].number.as_deref(), chapters[1].published_at), (None, None));
         assert_eq!(chapters[2].number.as_deref(), Some("2.5"));
 
@@ -920,19 +1135,42 @@ mod tests {
     }
 
     #[test]
+    fn the_registration_is_a_mihon_backup_with_one_series_outside_the_library() {
+        // Uma fonte com número maior que i64::MAX/2 e sem capa: o formato inteiro, byte a byte.
+        let read = |bytes: &[u8]| {
+            let mut out = Vec::new();
+            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(bytes), &mut out).unwrap();
+            out
+        };
+        let plain = read(&registration("300", "/a", "T", None).unwrap());
+        assert_eq!(plain, [&[0x0a, 13][..], &[0x08, 0xac, 0x02], &[0x12, 2], b"/a", &[0x1a, 1], b"T", &[0xa0, 0x06, 0]].concat());
+        let with_cover = read(&registration("300", "/a", "T", Some("https://x")).unwrap());
+        assert!(with_cover.windows(11).any(|w| w == [&[0x4a, 9][..], b"https://x"].concat()));
+        assert_eq!(registration("abc", "/a", "T", None).unwrap_err().code(), "source_data");
+    }
+
+    #[test]
+    fn covers_come_from_the_series_or_from_the_address_android_keeps() {
+        assert!(is_cover_path("55:obra /manga/1") && is_cover_path("55:capa https://site/c.jpg"));
+        for other in ["/api/v1/manga/1/thumbnail", "55:/manga/1", "https://site/c.jpg", "55:capa file:///c.jpg"] {
+            assert!(!is_cover_path(other), "{other}");
+        }
+    }
+
+    #[test]
     fn details_fill_what_the_screen_shows() {
-        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"id":1,"title":"T","author":"A","artist":"A","description":"D","status":"ON_HIATUS","genre":["Action"],"thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
-        let details = to_details(reply.manga);
+        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"title":"T","author":"A","artist":"A","description":"D","status":"ON_HIATUS","genre":["Action"],"thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
+        let details = to_details("55:/obra", reply.manga);
         assert_eq!(details.authors, ["A"]);
         assert!(matches!(details.status, Some(PublicationStatus::Hiatus)));
-        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"id":1,"title":"T","author":null,"artist":null,"description":null,"status":"UNKNOWN","thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
-        assert!(to_details(reply.manga).status.is_none());
+        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"title":"T","author":null,"artist":null,"description":null,"status":"UNKNOWN","thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
+        assert!(to_details("55:/obra", reply.manga).status.is_none());
     }
 
     #[test]
     fn the_bridge_does_not_rate_a_series_by_itself() {
-        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"id":1,"title":"T","author":null,"artist":null,"description":null,"status":"ONGOING","genre":["Ecchi","Young Adult"],"thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
-        let details = to_details(reply.manga);
+        let reply: MangaReply = read_reply(br#"{"data":{"fetchManga":{"manga":{"title":"T","author":null,"artist":null,"description":null,"status":"ONGOING","genre":["Ecchi","Young Adult"],"thumbnailUrl":null}}}}"#, "fetchManga").unwrap();
+        let details = to_details("55:/obra", reply.manga);
         assert!(details.rating.is_none());
         assert_eq!(details.genres, ["Ecchi", "Young Adult"]);
     }

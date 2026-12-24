@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::address::{decode, encode};
 use super::net::{Access, Cancel, Limits, NetError, Request, Response};
+use super::identity::NumberedWork;
 use super::sources::SourceChapter;
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
 use crate::core::Core;
@@ -92,15 +94,6 @@ fn call(command: &str, args: Value, cancel: Option<&Cancel>) -> AppResult<Value>
 
 fn reply<T: for<'de> Deserialize<'de>>(value: Value) -> AppResult<T> {
     serde_json::from_value(value).map_err(|e| failed("source_data", format!("Resposta inesperada da extensão: {e}.")))
-}
-
-/// `<fonte>:<endereço>`. As fontes do Mihon têm números como identificador, então o primeiro `:` separa.
-fn encode(source_id: &str, payload: &str) -> String {
-    format!("{source_id}:{payload}")
-}
-
-fn decode(id: &str) -> AppResult<(&str, &str)> {
-    id.split_once(':').filter(|(source, _)| !source.is_empty() && source.bytes().all(|b| b.is_ascii_digit())).ok_or_else(|| failed("source_data", "Esta obra veio de outra instalação do Prancha."))
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +206,25 @@ pub fn clear_cookies() -> AppResult<()> {
         return Ok(());
     }
     call("clearCookies", json!({}), None).map(|_| ())
+}
+
+/// As extensões já podem ser chamadas.
+pub fn available(_core: &Core) -> bool {
+    HOST.get().is_some()
+}
+
+/// Só o banco do Suwayomi, no Windows, conhece as obras pelos números antigos (ver `identity.rs`).
+pub fn works_by_number(_core: &Core, _numbers: &[i64]) -> AppResult<Option<Vec<NumberedWork>>> {
+    Ok(None)
+}
+
+pub fn chapters_by_number(_core: &Core, _work: &NumberedWork) -> AppResult<Vec<(i64, SourceChapter)>> {
+    Ok(Vec::new())
+}
+
+/// A capa de uma obra que chegou sem o endereço da imagem: vem com os detalhes, na primeira consulta à fonte.
+pub fn cover_of(_remote_id: &str) -> Option<String> {
+    None
 }
 
 /// Nada fica rodando à parte para parar: as extensões estão dentro do app.
@@ -385,7 +397,8 @@ fn to_pages(source_id: &str, rows: Vec<PageRow>) -> Vec<Page> {
         .collect()
 }
 
-pub fn pages(_core: &Core, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Page>> {
+/// `series_id` só serve ao Windows, onde o componente guarda os capítulos por obra.
+pub fn pages(_core: &Core, _series_id: &str, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Page>> {
     let (source_id, url) = decode(chapter_id)?;
     let rows: Vec<PageRow> = reply(call("pages", json!({ "source": source_id, "url": url }), cancel)?["items"].take())?;
     Ok(to_pages(source_id, rows))
@@ -398,14 +411,15 @@ pub fn site_address(_core: &Core, source_id: &str, series: Option<&str>, chapter
     reply["url"].as_str().filter(|address| !address.is_empty()).map(str::to_string).ok_or_else(|| failed("source_data", "Esta fonte não informa o endereço do site."))
 }
 
+/// Uma capa do Mihon é `<fonte>:capa <endereço>` (ver [`cover`]): o app busca a imagem com o cliente da própria fonte.
+pub fn is_cover_path(path: &str) -> bool {
+    super::address::cover_address(path).is_some()
+}
+
 static IMAGE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Capas e páginas passam pela extensão, que sabe os cabeçalhos que o site pede. O lado Kotlin grava a imagem num
 /// arquivo, e o corpo vem de lá, sem passar a imagem inteira pela ponte.
-/// Uma capa do Mihon é `<fonte>:capa <endereço>` (ver [`cover`]): o app busca a imagem com o cliente da própria fonte.
-pub fn is_cover_path(path: &str) -> bool {
-    decode(path).ok().and_then(|(_, payload)| payload.strip_prefix("capa ")).is_some_and(|url| url.starts_with("https://") || url.starts_with("http://"))
-}
 
 pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -> Result<Response, NetError> {
     let (source_id, payload) = decode(path).map_err(|e| NetError::Blocked(e.to_string()))?;
@@ -448,14 +462,6 @@ mod tests {
         assert!(!is_cover_path("1:pagina {}"), "página, não capa");
         assert!(!is_cover_path("1:capa file:///sdcard/x.jpg"));
         assert!(!is_cover_path("abc:capa https://site/capa.jpg"));
-    }
-
-    #[test]
-    fn ids_carry_the_source_in_front() {
-        let id = encode("9124545289113350724", "/manga/a:b?c=1");
-        assert_eq!(decode(&id).unwrap(), ("9124545289113350724", "/manga/a:b?c=1"));
-        assert_eq!(decode("7").unwrap_err().code(), "source_data");
-        assert_eq!(decode("abc:/x").unwrap_err().code(), "source_data", "id do Suwayomi ou de outra fonte");
     }
 
     #[test]

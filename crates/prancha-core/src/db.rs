@@ -28,6 +28,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0014_chapter_groups.sql"),
     include_str!("../migrations/0015_bookmarks.sql"),
     include_str!("../migrations/0016_sync.sql"),
+    include_str!("../migrations/0017_mihon_address.sql"),
 ];
 
 pub fn schema_version() -> i64 {

@@ -289,24 +289,127 @@ fn uma_falha_no_envio_mantem_a_fila_e_o_erro() {
     assert_eq!(cloud.state.lock().unwrap().rows.get(&key).unwrap().1["favorite"], json!(true));
 }
 
+const MIHON: &str = "mihon.ext";
+
+/// Um aparelho na conta, com uma extensão do Mihon.
+fn mihon_device() -> (tempfile::TempDir, Core) {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::init(dir.path().to_path_buf(), Arc::new(|_, _| {})).unwrap();
+    let conn = core.db();
+    conn.execute(
+        "INSERT INTO installed_extensions (id, repository_id, repository_name, public_key, key_fingerprint, name, version, entry, file_name, sha256, installed_at, updated_at)
+         VALUES (?1, 'r', 'R', 'k', 'f', 'Mihon', '1.0.0', ?2, 'e', 'h', 1, 1)",
+        params![MIHON, json!({ "runtime": crate::extensions::suwayomi::RUNTIME }).to_string()],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO sync_account (id, user_id, provider, secret, expires_at, signed_in_at) VALUES (1, 'u1', 'google', x'00', 0, 0)", []).unwrap();
+    drop(conn);
+    (dir, core)
+}
+
+/// Uma obra do Mihon, favorita, com três capítulos.
+fn mihon_series(core: &Core, remote: &str, cover: &str, chapters: impl Fn(u32) -> String) -> i64 {
+    let id = {
+        let conn = core.db();
+        conn.execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, cover_url, created_at, updated_at) VALUES (?1, '123', ?2, 'Farol', ?3, 1000, 1000)", params![MIHON, remote, cover]).unwrap();
+        let id = conn.last_insert_rowid();
+        sources::set_favorite(&conn, id, true).unwrap();
+        id
+    };
+    mihon_chapters(core, id, chapters);
+    id
+}
+
+fn mihon_chapters(core: &Core, id: i64, remote: impl Fn(u32) -> String) {
+    let chapters: Vec<SourceChapter> = (1..=3).map(|n| Chapter { id: remote(n), title: format!("Capítulo {n}"), number: Some(n.to_string()), published_at: None, order: n }.into()).collect();
+    sources::store_chapters(&mut core.db(), id, &chapters).unwrap();
+}
+
+fn address_of(n: u32) -> String {
+    format!("123:/obra/farol/{n}")
+}
+
+fn read(core: &Core, series: i64, remote: &str) {
+    let id = chapter(core, series, remote);
+    crate::extensions::reading::complete(&mut core.db(), id).unwrap();
+}
+
+fn is_read(core: &Core, chapter: i64) -> bool {
+    core.db().query_row("SELECT completed_at IS NOT NULL AND NOT manual_unread FROM online_chapters WHERE id = ?1", [chapter], |r| r.get(0)).unwrap()
+}
+
 #[test]
-fn obras_do_mihon_e_hqs_locais_nao_sobem() {
+fn obras_do_mihon_sobem_pelo_endereco_e_nunca_pelo_numero() {
     let cloud = FakeCloud::default();
-    let (_a, pc, _) = device();
+    let (_a, pc) = mihon_device();
+    mihon_series(&pc, "45", "/api/v1/manga/45/thumbnail", |n| format!("{}", 450 + n));
+    sync(&pc, &cloud);
+    assert!(cloud.state.lock().unwrap().rows.keys().all(|key| !key.starts_with("series|")), "o número só vale no PC");
+
+    let farol = mihon_series(&pc, "123:/obra/farol", "123:obra /obra/farol", address_of);
+    read(&pc, farol, &address_of(1));
+    sync(&pc, &cloud);
+    let key = series_key(MIHON, "123", "123:/obra/farol");
+    let sent = cloud.state.lock().unwrap().rows.get(&format!("series|{key}")).unwrap().1.clone();
+    assert_eq!((&sent["title"], &sent["cover_url"]), (&json!("Farol"), &Value::Null), "a capa do PC não serve em outro aparelho");
+
+    // O celular lê o segundo capítulo, e o PC recebe.
+    let (_b, phone) = mihon_device();
+    sync(&phone, &cloud);
+    let on_phone: i64 = phone.db().query_row("SELECT id FROM online_series WHERE remote_id = '123:/obra/farol' AND favorite = 1", [], |r| r.get(0)).unwrap();
+    assert_eq!(apply::series_waiting_for_chapters(&phone.db(), 10).unwrap(), [(on_phone, true)]);
+    mihon_chapters(&phone, on_phone, address_of);
+    assert!(is_read(&phone, chapter(&phone, on_phone, &address_of(1))));
+    phone.db().execute("UPDATE online_series SET cover_url = '123:capa https://site/c.jpg', updated_at = ?2 WHERE id = ?1", params![on_phone, now_ms() + 10]).unwrap();
+    read(&phone, on_phone, &address_of(2));
+    sync(&phone, &cloud);
+    sync(&pc, &cloud);
+    assert!(is_read(&pc, chapter(&pc, farol, &address_of(2))));
+
+    // O PC muda a obra depois: a capa que o celular mandou continua na nuvem.
+    let in_cloud = || cloud.state.lock().unwrap().rows.get(&format!("series|{key}")).unwrap().1.clone();
+    assert_eq!(in_cloud()["cover_url"], json!("123:capa https://site/c.jpg"));
+    pc.db().execute("UPDATE online_series SET title = 'Farol de Papel', updated_at = ?2 WHERE id = ?1", params![farol, now_ms() + 20]).unwrap();
+    sources::set_following(&pc.db(), farol, true).unwrap();
+    sync(&pc, &cloud);
+    let row = in_cloud();
+    assert_eq!((&row["title"], &row["cover_url"]), (&json!("Farol de Papel"), &json!("123:capa https://site/c.jpg")));
+}
+
+#[test]
+fn a_obra_com_o_numero_antigo_espera_a_troca_em_vez_de_aparecer_em_dobro() {
+    let cloud = FakeCloud::default();
+    let (_a, phone) = mihon_device();
+    let on_phone = mihon_series(&phone, "123:/obra/farol", "123:capa https://site/c.jpg", address_of);
+    read(&phone, on_phone, &address_of(1));
+    sync(&phone, &cloud);
+
+    let (_b, pc) = mihon_device();
+    let farol = mihon_series(&pc, "45", "/api/v1/manga/45/thumbnail", |n| format!("{}", 450 + n));
+    let read_here = chapter(&pc, farol, "452");
+    crate::extensions::reading::complete(&mut pc.db(), read_here).unwrap();
+    sync(&pc, &cloud);
+    let count = |core: &Core| core.db().query_row("SELECT count(*) FROM online_series", [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count(&pc), 1, "a obra da nuvem espera no espelho");
+
+    // A troca, como identity::rebind faz, e o que a nuvem sabia entra.
     {
         let conn = pc.db();
-        conn.execute(
-            "INSERT INTO installed_extensions (id, repository_id, repository_name, public_key, key_fingerprint, name, version, entry, file_name, sha256, installed_at, updated_at)
-             VALUES ('mihon.ext', 'r', 'R', 'k', 'f', 'Mihon', '1.0.0', ?1, 'e', 'h', 1, 1)",
-            [json!({ "runtime": crate::extensions::suwayomi::RUNTIME }).to_string()],
-        )
+        quietly(&conn, || {
+            conn.execute("UPDATE online_series SET remote_id = '123:/obra/farol' WHERE id = ?1", [farol])?;
+            for n in 1..=3 {
+                conn.execute("UPDATE online_chapters SET remote_id = ?3 WHERE series_id = ?1 AND remote_id = ?2", params![farol, format!("{}", 450 + n), address_of(n)])?;
+            }
+            Ok(conn.execute("INSERT INTO sync_dirty (kind, ref) VALUES ('series', ?1) ON CONFLICT DO NOTHING", [farol])?)
+        })
         .unwrap();
-        conn.execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, favorite, created_at, updated_at) VALUES ('mihon.ext', '123', '45', 'Do Mihon', 1, 1, 1)", []).unwrap();
     }
+    series_identified(&pc, &mut pc.db()).unwrap();
+    assert!(is_read(&pc, chapter(&pc, farol, &address_of(1))) && is_read(&pc, read_here));
     sync(&pc, &cloud);
-    let cloud = cloud.state.lock().unwrap();
-    assert!(cloud.rows.values().all(|(_, v)| v["extension_id"] != json!("mihon.ext")));
-    assert!(cloud.rows.values().all(|(_, v)| !v.to_string().contains("Do Mihon")));
+    sync(&phone, &cloud);
+    assert!(is_read(&phone, chapter(&phone, on_phone, &address_of(2))), "o que foi lido no PC antes da troca chega ao celular");
+    assert_eq!((count(&pc), count(&phone)), (1, 1));
 }
 
 #[test]
