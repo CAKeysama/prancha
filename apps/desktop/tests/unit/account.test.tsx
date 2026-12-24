@@ -113,6 +113,15 @@ describe("conta", () => {
     expect(await screen.findByRole("button", { name: "Explorar" })).toBeInTheDocument();
   });
 
+  it("a instalação automática das fontes vem ligada e pode ser desligada neste aparelho", async () => {
+    const user = await openAccount();
+    const choice = await screen.findByRole("switch", { name: /Instalar as fontes da conta/ });
+    expect(choice).toBeChecked();
+    await user.click(choice);
+    expect(choice).not.toBeChecked();
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sync.installSources")?.args.value).toBe(false));
+  });
+
   it("mostra o erro da última sincronização", async () => {
     handlers.account_status = () => signedIn;
     handlers.account_devices = () => [];

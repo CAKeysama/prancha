@@ -57,7 +57,7 @@ Quando a pessoa adiciona um repositório no formato do Keiyoushi, e só com o av
 - Só extensões e fontes marcadas exatamente como `SAFE` são registradas. O que o servidor devolve passa pelos mesmos limites de texto, e o CBZ é conferido antes de entrar na biblioteca.
 - WebUI, bandeja, navegador embutido e FlareSolverr ficam desligados.
 
-Com a conta do Prancha, os repositórios e as extensões que a pessoa instalou em um aparelho são instalados nos outros sem perguntar de novo, inclusive as do Mihon, com a chave que ela já confirmou ([SINCRONIZACAO.md](../SINCRONIZACAO.md)). Quem tomar a conta do Google ou do Discord dela pode, por esse caminho, instalar uma extensão nos aparelhos. Sair da conta ou remover o plugin **Fontes de leitura** desliga isso no aparelho.
+Com a conta do Prancha, os repositórios e as extensões que a pessoa instalou em um aparelho são instalados nos outros sem perguntar de novo, inclusive as do Mihon, com a chave que ela já confirmou ([SINCRONIZACAO.md](../SINCRONIZACAO.md)). Quem tomar a conta do Google ou do Discord dela pode, por esse caminho, instalar uma extensão nos aparelhos. Para desligar isso em um aparelho, use **Instalar as fontes da conta** em Configurações › Conta.
 
 O que o Prancha **não** garante:
 

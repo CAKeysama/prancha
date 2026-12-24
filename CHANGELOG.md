@@ -3,13 +3,25 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.17.1] - 2026-12-24
+## [0.18.1] - 2026-12-24
 
 O site ganha a mesma aparência do aplicativo. Nada muda no aplicativo.
 
 ### Melhorias
 
 - **Site com a cara do app**: a página inicial, Versões e a Visão geral passam a ter a barra lateral, o cabeçalho das telas, os botões, os cartões, os ícones e as cores do Prancha no PC. No celular, a navegação fica embaixo, como no app do Android. Cada parte da página inicial é uma tela do app: Início, Leitor, Minha biblioteca, Explorar, No celular, Mais recursos e Baixar.
+
+## [0.18.0] - 2026-12-24
+
+Você escolhe se as fontes da conta entram sozinhas em cada aparelho, e o app Android deixa de fechar junto com uma atualização do Google Play Services.
+
+### Novidades
+
+- **Instalar as fontes da conta**: em Configurações › Conta, desligue para que os repositórios e as extensões dos seus outros aparelhos não entrem sozinhos neste. Vem ligada, e desligar não remove o que já está instalado.
+
+### Correções
+
+- No Android, o Prancha podia fechar sozinho quando o Google Play Services se atualizava com o app aberto.
 
 ## [0.17.0] - 2026-12-24
 

@@ -367,15 +367,11 @@ pub fn complete(core: &Core) -> AppResult<Completed> {
 /// outro aparelho não remove nada aqui, e o que a pessoa removeu aqui não volta sozinho. Um repositório só entra com a
 /// chave em que a pessoa confiou no outro aparelho, e a extensão passa pelas mesmas conferências da instalação manual.
 fn complete_catalog(core: &Core) -> AppResult<(usize, usize)> {
-    // A pessoa desligou a leitura online neste aparelho.
-    if crate::library::get_setting(&core.db(), "plugins.online")? == Some(Value::Bool(false)) {
-        return Ok((0, 0));
-    }
     let mut repositories = 0;
     let missing = apply::missing_repositories(&core.db())?;
     for repository in missing {
         let key = format!("repositorio:{}", repository.url);
-        if core.sync.is_resting(&key) || !Account::is_signed_in(&core.db())? {
+        if core.sync.is_resting(&key) || !installs_sources(&core.db())? {
             continue;
         }
         core.sync.rest(key);
@@ -397,7 +393,7 @@ fn complete_catalog(core: &Core) -> AppResult<(usize, usize)> {
     for extension in missing {
         let key = format!("extensao:{}", extension.id);
         // No Android, as do Mihon esperam o lado Kotlin abrir, sem gastar uma tentativa.
-        if (extension.bridged && !crate::extensions::suwayomi::can_install(core)) || core.sync.is_resting(&key) || !Account::is_signed_in(&core.db())? {
+        if (extension.bridged && !crate::extensions::suwayomi::can_install(core)) || core.sync.is_resting(&key) || !installs_sources(&core.db())? {
             continue;
         }
         core.sync.rest(key);
@@ -413,6 +409,12 @@ fn complete_catalog(core: &Core) -> AppResult<(usize, usize)> {
         }
     }
     Ok((repositories, extensions))
+}
+
+/// Com conta, e sem a pessoa ter desligado a leitura online ou só a instalação automática neste aparelho.
+fn installs_sources(conn: &Connection) -> AppResult<bool> {
+    let off = |choice| Ok::<_, crate::error::AppError>(crate::library::get_setting(conn, choice)? == Some(Value::Bool(false)));
+    Ok(Account::is_signed_in(conn)? && !off("plugins.online")? && !off("sync.installSources")?)
 }
 
 /// As fontes da conta chegaram: a leitura online aparece neste aparelho, e as telas abertas mostram o que entrou.

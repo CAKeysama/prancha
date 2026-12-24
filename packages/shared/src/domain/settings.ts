@@ -69,6 +69,8 @@ export interface Settings {
   "sources.autoVerify": boolean;
   /** DNS sobre HTTPS para os sites das fontes, contra bloqueio ou desvio no DNS do provedor de internet. */
   "sources.dns": SourcesDns;
+  /** Instalar neste aparelho os repositórios e as extensões que a conta tem em outro. */
+  "sync.installSources": boolean;
   /** O que entra na central de notificações. */
   "notifications.chapters": boolean;
   "notifications.updates": boolean;
@@ -120,6 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "plugins.online": false,
   "sources.autoVerify": true,
   "sources.dns": "system",
+  "sync.installSources": true,
   "notifications.chapters": true,
   "notifications.updates": true,
   "notifications.downloadsCompleted": true,
