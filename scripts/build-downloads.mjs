@@ -72,7 +72,7 @@ const inline = (s) =>
 export const megabytes = (bytes) => `${(bytes / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
 
 const DOWNLOAD_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>';
+  '<svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg>';
 
 function renderNotes(release) {
   return release.sections
@@ -94,7 +94,7 @@ function renderFiles(release) {
 
 function renderLatest(release) {
   if (!release) {
-    return `<section class="latest" aria-labelledby="versao-atual"><h2 id="versao-atual">Ainda não há versão publicada</h2><p class="muted">Quando a primeira versão sair, os instaladores aparecem aqui e em <a href="${REPO_URL}/releases">Releases</a>.</p></section>`;
+    return `<section class="card latest" aria-labelledby="versao-atual"><h2 id="versao-atual">Ainda não há versão publicada</h2><p class="muted">Quando a primeira versão sair, os instaladores aparecem aqui e em <a href="${REPO_URL}/releases">Releases</a>.</p></section>`;
   }
   const find = (suffix) => release.assets.find((a) => a.name.endsWith(suffix));
   const [primary, msi, apk] = PACKAGES.map(find);
@@ -105,10 +105,10 @@ function renderLatest(release) {
   const size = primary ? ` · ${megabytes(primary.size)}` : "";
   // O APK é só para ARM de 64 bits, e o Tauri exige o Android 7 (API 24) ou mais novo.
   const android = apk ? ` · Android 7 ou mais novo (64 bits), ${megabytes(apk.size)}` : "";
-  return `<section class="latest" aria-labelledby="versao-atual">
+  return `<section class="card latest" aria-labelledby="versao-atual">
           <h2 id="versao-atual">Prancha ${release.version}</h2>
           <p class="meta">${longDate(release.date)} · Windows 10 e 11 (64 bits)${size}${android}</p>
-          <div class="cta-actions">${buttons.join("")}</div>
+          <div class="actions">${buttons.join("")}</div>
           ${renderHashes(release)}
         </section>`;
 }
