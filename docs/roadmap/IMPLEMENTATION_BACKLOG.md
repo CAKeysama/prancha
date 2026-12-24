@@ -40,7 +40,7 @@ Tarefas técnicas que saíram da [auditoria Mihon → Prancha](../audits/MIHON_C
 | A1 | Fila única de tarefas em segundo plano | AUSENTE | P1 | M | M02, M03 | `NOT_STARTED` |
 | M04 | Verificação periódica e inteligente | PARCIAL | P1 | G | A1 | `NOT_STARTED` |
 | M19 | Downloads automáticos e limpeza após ler | AUSENTE | P2 | M | M04 | `NOT_STARTED` |
-| M16 | Migração entre fontes | AUSENTE | P2 | G | M24 | `NOT_STARTED` |
+| M16 | Migração entre fontes | AUSENTE | P2 | G | M24 | `TESTING` (0.17.0) |
 | A5 | Dividir `commands.rs` por área | — | P3 | P | — | `NOT_STARTED` |
 | A3 | Conexões SQLite só de leitura | — | P3 | M | medição | `NOT_STARTED` |
 | A4 | Modelo unificado local e online | — | P2 | GG | M01 | `NOT_STARTED` |
@@ -261,7 +261,7 @@ E1–E12 (funcionalidades existentes que evoluem) estão distribuídas nos itens
 | ID | Descrição | Dependências | Critério central | Status |
 |---|---|---|---|---|
 | M19 | Baixar capítulos novos por coleção ou obra (desligado por padrão) e apagar depois de ler com atraso | M04 | Nunca apaga arquivo importado nem capítulo com marcador | `NOT_STARTED` |
-| M16 | "Trocar fonte" com busca por similaridade e cópia de estado por número de capítulo | M24 | Migração não envia nada ao MAL; falha no meio não deixa estado misto | `NOT_STARTED` |
+| M16 | "Trocar fonte" com busca por similaridade e cópia de estado por número de capítulo | M24 | Migração não envia nada ao MAL; falha no meio não deixa estado misto | `TESTING` (0.17.0; uma obra por vez, sem lote) |
 | A5 | Dividir `commands.rs` (1.643 linhas) por área quando um PR já tocar o arquivo | — | Nenhuma mudança de comportamento | `NOT_STARTED` |
 | A3 | Conexões só de leitura ao lado do `Mutex<Connection>` | Medição da espera no mutex | Só fazer se a medição mostrar espera relevante | `NOT_STARTED` |
 

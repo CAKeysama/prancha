@@ -1,13 +1,14 @@
 # Aviso de privacidade do Prancha
 
-O Prancha funciona no seu computador e não tem conta. Suas HQs, o progresso, os favoritos, as coleções e as obras que você acompanha ficam só na pasta de dados do aplicativo.
+O Prancha funciona no seu computador sem conta. Suas HQs, o progresso, os favoritos, as coleções e as obras que você acompanha ficam só na pasta de dados do aplicativo, a menos que você entre na conta do Prancha para sincronizar a leitura online entre aparelhos.
 
 ## Quando o Prancha usa a internet
 
 - **Atualizações:** para saber se há uma versão nova, o Prancha consulta as releases do projeto no GitHub.
 - **Fontes de leitura (plugin opcional):** quando você usa repositórios e extensões, o Prancha fala com os sites dessas fontes para buscar obras, capas e páginas. Se você escolher um DNS sobre HTTPS (Plugins › Acesso aos sites), os nomes desses sites são consultados no provedor escolhido (AdGuard, Cloudflare ou Google), que passa a vê-los no lugar da sua operadora; o padrão é o DNS do sistema.
 - **Telemetria (opcional, desligada até você aceitar):** estatísticas de uso enviadas ao servidor do projeto. Detalhes abaixo.
-- **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador. Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
+- **MyAnimeList (opcional, só com a conta conectada):** o Prancha procura no catálogo do MAL o título, o autor e o número de capítulos das obras das fontes que você abre, e atualiza os capítulos lidos na sua lista quando você termina um capítulo. Você entra pelo site do MAL, e o Prancha não vê sua senha; o acesso fica cifrado pelo Windows neste computador (no Android, por uma chave do próprio celular, no Android Keystore). Desconectar apaga esse acesso. Detalhes em [MYANIMELIST.md](MYANIMELIST.md).
+- **Conta do Prancha (opcional, só se você entrar):** com o Google ou o Discord, para continuar a leitura online em outro aparelho. Ficam na nuvem do projeto (Supabase), ligados à sua conta, o seu e-mail e nome como o provedor informa, os aparelhos (nome, sistema e versão do app), e o que a sincronização precisa: repositórios e extensões instalados, as obras das fontes que estão na biblioteca (título, endereço da capa, favorita, acompanhando, ordem e modo de leitura), o estado e a posição de cada capítulo, as pastas e as associações feitas à mão com o MyAnimeList. HQs do seu computador ou celular, capítulos baixados, imagens, logins de sites e os tokens do MyAnimeList nunca sobem. A conta não é ligada à telemetria. Em Configurações › Conta, você baixa tudo o que a conta guarda e apaga a conta com os dados. Detalhes em [SINCRONIZACAO.md](SINCRONIZACAO.md).
 
 ## Cópias de segurança
 
@@ -37,7 +38,7 @@ Mensagens de erro de terceiros (o WebView2, uma extensão) podem trazer algo que
 
 ### O que é enviado
 
-- Versão do Prancha, sistema (Windows, macOS ou Linux), arquitetura e tipo de instalador.
+- Versão do Prancha, sistema (Windows, macOS, Linux ou Android), arquitetura e tipo de instalador (ou APK, no Android).
 - Quantas vezes o app abriu por dia e se a vez anterior fechou de forma inesperada.
 - Por fonte de leitura, só o identificador técnico da extensão e da fonte: quantas buscas, obras e capítulos foram abertos e quantos erros houve.
 - Falhas por categoria, componente e código técnico (por exemplo, "network / sources / timeout"), somadas por hora.

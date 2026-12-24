@@ -85,7 +85,7 @@ jobs:
       # minutos salvando.
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}/src-tauri -> target
+          workspaces: ${{ env.DEV_DRIVE_WORKSPACE }} -> target
           # Muda junto com o opt-level das dependências abaixo, para não reaproveitar dependências compiladas de outro jeito.
           key: deps-opt2
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -98,7 +98,7 @@ jobs:
 
       - uses: actions/cache/restore@v6
         with:
-          path: ${{ env.DEV_DRIVE_WORKSPACE }}/src-tauri/target/extensions-wasm
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/target/extensions-wasm
           key: extensions-wasm-${{ steps.rustc.outputs.version }}-${{ hashFiles('extensions/**', 'scripts/build-demo-repo.mjs') }}
           restore-keys: extensions-wasm-${{ steps.rustc.outputs.version }}-
 
@@ -107,7 +107,7 @@ jobs:
       - name: Frontend de mentira para o Tauri embutir
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: bash
-        run: mkdir -p dist && echo '<!doctype html><title>Prancha</title>' > dist/index.html
+        run: mkdir -p apps/desktop/dist && echo '<!doctype html><title>Prancha</title>' > apps/desktop/dist/index.html
 
       # O índice do crates.io já está no cache: sem consultar a rede de novo, a busca leva segundos em vez de meio minuto.
       # Sem cache, ou com dependência nova, baixa o que faltar.
@@ -115,25 +115,26 @@ jobs:
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: bash
         run: |
-          for manifest in src-tauri/Cargo.toml extensions/Cargo.toml; do
+          for manifest in Cargo.toml extensions/Cargo.toml; do
             cargo fetch --locked --offline --manifest-path "$manifest" 2> /dev/null || cargo fetch --locked --manifest-path "$manifest"
           done
 
       # Os testes de detecção (--test guided) e o E2E usam páginas reais, que não vão para o git: rodam localmente, antes de cada versão.
+      # --workspace testa o núcleo (crates/prancha-core) e os comandos (crates/prancha-app) e compila o aplicativo de desktop.
       # As dependências saem otimizadas (o código do Prancha não): em modo debug, o Cranelift do wasmtime compila cada extensão
       # dos testes muito devagar. Só muda a velocidade, não o que é testado; elas ficam no cache e só recompilam quando mudam.
-      # Compila uma vez e roda os três conjuntos ao mesmo tempo: o das extensões é o mais longo, e os outros cabem dentro dele.
+      # Compila uma vez e roda os quatro conjuntos ao mesmo tempo: o das extensões é o mais longo, e os outros cabem dentro dele.
       - name: Testes do backend
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: bash
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
-          opt=(--manifest-path src-tauri/Cargo.toml --config 'profile.dev.package."*".opt-level=2')
-          cargo test "${opt[@]}" --lib --test backend --test extensions --no-run
+          opt=(--workspace --config 'profile.dev.package."*".opt-level=2')
+          cargo test "${opt[@]}" --lib --test backend --test content --test extensions --no-run
           mkdir -p test-logs
           pids=()
-          for suite in --lib "--test backend" "--test extensions"; do
+          for suite in --lib "--test backend" "--test content" "--test extensions"; do
             name="${suite#--test }"; name="${name#--}"
             # shellcheck disable=SC2086
             cargo test "${opt[@]}" $suite > "test-logs/$name.log" 2>&1 &
@@ -153,7 +154,7 @@ jobs:
       - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main'
         with:
-          path: ${{ env.DEV_DRIVE_WORKSPACE }}/src-tauri/target/extensions-wasm
+          path: ${{ env.DEV_DRIVE_WORKSPACE }}/target/extensions-wasm
           key: extensions-wasm-${{ steps.rustc.outputs.version }}-${{ hashFiles('extensions/**', 'scripts/build-demo-repo.mjs') }}
 
       # Já está no cache acima: sem isto, o rust-cache guardaria a mesma pasta de novo dentro do target.
@@ -161,7 +162,190 @@ jobs:
         if: github.ref == 'refs/heads/main'
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: bash
-        run: rm -rf src-tauri/target/extensions-wasm
+        run: rm -rf target/extensions-wasm
+
+  # O app Android (apps/android) usa o mesmo núcleo e os mesmos comandos. Gera o APK de depuração com o SDK e o NDK
+  # que já vêm no Ubuntu do GitHub, inclusive o código em C e C++ (UnRAR, SQLite, ring) e o plugin Kotlin de arquivos.
+  # O APK fica nos artefatos da execução, para testar no celular; nada vai para as releases.
+  android:
+    name: App Android (APK de teste)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      # O Rust otimizado deixa o APK de depuração com a velocidade real de leitura; o APK continua inspecionável.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepara o Rust
+        run: rustup toolchain install stable --profile minimal --target aarch64-linux-android --target x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: android
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: npm ci
+
+      # API 24 é o mínimo do Tauri para Android; o Tauri escolhe os compiladores do NDK a partir do NDK_HOME.
+      # ARM para celulares e x86_64 para o emulador do Android, num APK só.
+      - name: Gera o APK de depuração
+        working-directory: apps/android
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android build --debug --apk --target aarch64 --target x86_64 --ci
+
+      # O build passa mesmo quando falta o Kotlin de um plugin, e o app só fecha ao abrir no celular: confere as classes no APK.
+      - name: Confere os plugins Android no APK
+        run: |
+          apk=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          dex=$(mktemp -d)
+          unzip -q -o "$apk" 'classes*.dex' -d "$dex"
+          for class in app/tauri/dialog/DialogPlugin com/plugin/fs/FsPlugin app/tauri/notification/NotificationPlugin app/tauri/opener/OpenerPlugin app/prancha/FilesPlugin app/prancha/ScreenPlugin app/prancha/BackgroundPlugin app/prancha/DownloadService app/prancha/FollowWorker app/prancha/VaultPlugin app/prancha/UpdatePlugin app/prancha/MihonPlugin app/prancha/VerifyActivity eu/kanade/tachiyomi/source/online/HttpSource okhttp3/OkHttpClient org/jsoup/Jsoup rx/Observable uy/kohesive/injekt/api/InjektScope; do
+            if ! grep -q -a "L$class;" "$dex"/classes*.dex; then
+              echo "::error::O APK não tem a classe $class."
+              exit 1
+            fi
+          done
+          # O FollowWorker chama o Rust por este nome: sem ele, a verificação em segundo plano falha só no celular.
+          unzip -q -o "$apk" 'lib/*/libprancha_android_lib.so' -d "$dex"
+          for lib in "$dex"/lib/*/libprancha_android_lib.so; do
+            if ! grep -q -a "Java_app_prancha_PranchaNative_checkFollowing" "$lib"; then
+              echo "::error::$lib não exporta a ponte da verificação em segundo plano."
+              exit 1
+            fi
+          done
+
+      # Celulares com páginas de memória de 16 KB pedem bibliotecas nativas alinhadas a 16 KB; o Android 16 avisa no
+      # APK de depuração quando alguma não está. Por enquanto só mostra o resultado, sem barrar o build.
+      - name: Confere o alinhamento de 16 KB das bibliotecas nativas
+        run: |
+          apk=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          readelf="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          zipalign="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)zipalign"
+          libs=$(mktemp -d)
+          unzip -q -o "$apk" 'lib/*/*.so' -d "$libs"
+          for lib in "$libs"/lib/arm64-v8a/*.so "$libs"/lib/x86_64/*.so; do
+            aligns=$("$readelf" -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+            echo "${lib#"$libs"/}: LOAD $aligns"
+            for align in $aligns; do
+              if [ $((align)) -lt 16384 ]; then
+                echo "::warning::${lib#"$libs"/} não está alinhada a 16 KB (LOAD $align)."
+                break
+              fi
+            done
+          done
+          if ! "$zipalign" -c -P 16 4 "$apk"; then
+            "$zipalign" -c -P 16 -v 4 "$apk" | grep -i 'lib/' | grep -iv 'OK' || true
+            echo "::warning::As bibliotecas do APK não estão alinhadas a 16 KB dentro do arquivo."
+          fi
+
+      # Um APK só, com nome fixo e sem zip: o artefato baixa direto como .apk, e dá para instalar pelo navegador do celular.
+      - name: Separa o APK para o artefato
+        run: |
+          apks=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk')
+          if [ "$(printf '%s\n' "$apks" | wc -l)" -ne 1 ]; then
+            echo "::error::Era esperado um APK só (universal), e o build gerou: $apks"
+            exit 1
+          fi
+          cp "$apks" "$RUNNER_TEMP/prancha-android-debug.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/prancha-android-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  # O APK publicado passa pelo R8 (encolhe e renomeia o código Java e Kotlin) e o de teste acima não. Este gera um APK de
+  # release do mesmo jeito que o release.yml, assinado com uma chave descartável, e abre no emulador do Android: se uma
+  # regra do R8 faltar, o app fecha ao abrir aqui, e não no celular de quem instalou. Só x86_64, a arquitetura do emulador;
+  # o R8 é o mesmo para o ARM. O Rust sai menos otimizado que na versão publicada, para compilar mais rápido.
+  android-release:
+    name: App Android de release no emulador
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Prepara o Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+          key: android-release-x86_64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: npm ci
+
+      - name: Gera o APK de release com uma chave descartável
+        working-directory: apps/android
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export PRANCHA_KEYSTORE="$RUNNER_TEMP/descartavel.jks"
+          export PRANCHA_KEYSTORE_PASSWORD="descartavel" PRANCHA_KEY_ALIAS="descartavel" PRANCHA_KEY_PASSWORD="descartavel"
+          keytool -genkeypair -keystore "$PRANCHA_KEYSTORE" -alias descartavel -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass descartavel -keypass descartavel -dname "CN=Prancha CI" -noprompt
+          npx tauri android build --apk --target x86_64 --ci
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
+          if [ -z "$apk" ]; then
+            echo "::error::O build não gerou o APK de release."
+            exit 1
+          fi
+          cp "$apk" "$RUNNER_TEMP/prancha-release-x86_64.apk"
+
+      # As classes que a JNI acha pelo nome precisam chegar ao APK com o nome original.
+      - name: Confere as classes mantidas pelo R8
+        run: |
+          dex=$(mktemp -d)
+          unzip -q -o "$RUNNER_TEMP/prancha-release-x86_64.apk" 'classes*.dex' -d "$dex"
+          for class in com/squareup/zstd/ app/prancha/PranchaNative eu/kanade/tachiyomi/source/online/HttpSource uy/kohesive/injekt/api/FullTypeReference; do
+            if ! grep -q -a "L$class" "$dex"/classes*.dex; then
+              echo "::error::O R8 removeu ou renomeou $class."
+              exit 1
+            fi
+          done
+
+      - name: Liga a aceleração do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Abre o app no emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-release-emulador
+          path: ${{ runner.temp }}/emulador
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.
@@ -207,7 +391,7 @@ jobs:
   # Um nome só para a proteção dos branches: passa apenas quando todas as verificações passam.
   checks:
     name: Tipos, lint, testes e backend
-    needs: [frontend, backend]
+    needs: [frontend, backend, android, android-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
