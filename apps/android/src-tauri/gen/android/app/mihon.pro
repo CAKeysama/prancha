@@ -12,6 +12,12 @@
 -keep class kotlinx.** { *; }
 -keep class app.cash.quickjs.** { *; }
 -keep class androidx.preference.** { *; }
+# A descompressão zstd do OkHttp acha os campos destas classes pelo nome, pela JNI: renomeadas, o app cai na primeira
+# resposta zstd. E as extensões usam o OkioZstd ao buscar filtros. Como no Mihon.
+-keep class com.squareup.zstd.** { *; }
+# O Injekt lê o tipo genérico das subclasses de FullTypeReference: sem a assinatura, MihonExtensions.init falha
+# ("TypeReference constructed without actual type information") e o app fecha ao abrir. Como no Mihon.
+-keep,allowshrinking class * extends uy.kohesive.injekt.api.FullTypeReference
 -dontwarn okhttp3.**
 -dontwarn org.jsoup.**
 -dontwarn rx.**
