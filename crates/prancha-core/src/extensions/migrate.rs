@@ -151,7 +151,7 @@ impl Old {
 }
 
 /// A chave de comparação do capítulo: o número, em milésimos, ou o título normalizado quando não há número.
-fn chapter_key(number: Option<&str>, title: &str) -> Option<String> {
+pub(super) fn chapter_key(number: Option<&str>, title: &str) -> Option<String> {
     if let Some(value) = matching::chapter_value(number, title) {
         return Some(format!("n{}", (value * 1000.0).round() as i64));
     }

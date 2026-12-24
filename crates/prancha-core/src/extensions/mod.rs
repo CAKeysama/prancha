@@ -1,9 +1,11 @@
 //! Extensões de fontes de leitura: repositórios, execução em WebAssembly e downloads.
 
+pub mod address;
 pub mod chapter_feed;
 pub mod dns_proxy;
 pub mod doh;
 pub mod downloads;
+pub mod identity;
 pub mod install;
 pub mod migrate;
 pub mod mihon_store;

@@ -3,6 +3,24 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.16.0] - 2026-12-24
+
+As obras das fontes do Mihon passam a sincronizar entre o PC e o celular, e um backup restaurado em outro PC encontra as obras certas.
+
+### Novidades
+
+- **Obras do Mihon na sincronização**: com a conta do Prancha, as obras das extensões do Mihon que estão na biblioteca, os capítulos lidos, a página em que você parou, as pastas e as associações feitas à mão com o MyAnimeList passam entre o PC e o celular, como já acontecia com as fontes do Prancha. A extensão você instala em cada aparelho.
+
+### Correções
+
+- **Backup restaurado em outro PC**: no Windows, cada obra do Mihon era guardada por um número que só valia naquele computador, e em outro PC o mesmo número podia ser de outra obra. Agora vale o endereço da obra na fonte. Um backup antigo também serve: ao abrir ou verificar a obra, o Prancha a procura na fonte pelo título e pelos capítulos. Se não achar uma só, nada muda, e a página da obra avisa.
+- A biblioteca que já está no PC é convertida sozinha, depois da atualização, sem consultar os sites. Progresso, coleções, marcadores, capítulos baixados e associações com o MyAnimeList continuam onde estavam.
+
+### Observações
+
+- Atualize o Prancha nos dois aparelhos: a versão 0.15 no PC não abre uma obra do Mihon que veio do celular.
+- Bloqueios antigos de obras do Mihon feitos pelo número são refeitos quando a obra aparecer de novo.
+
 ## [0.15.0] - 2026-12-24
 
 O Prancha chega ao Android, com o APK nas releases: tudo o que a versão 0.14 trouxe para o Windows, menus compactos e telas que mostram só o que importa. A conta do Prancha sincroniza a leitura online entre o PC e o celular, e uma obra pode trocar de fonte sem perder o que já foi lido, no PC e no Android.

@@ -249,14 +249,13 @@ export function AccountSettings({
             </div>
           </div>
           <p id={about.id} hidden={about.hidden} className="mt-3 border-t border-border pt-3 text-sm text-muted">
-            Sobem só as obras das fontes do Prancha que estão na biblioteca, o
-            estado e a posição de cada capítulo, as pastas, as associações
-            feitas à mão com o MyAnimeList e os repositórios e extensões
-            instalados. HQs do {DEVICE} (PDF, CBZ, CBR, pastas), capítulos
-            baixados, imagens e logins de sites nunca saem daqui. Obras de
-            extensões do Mihon ainda não sincronizam. Você entra pelo site do
-            Google ou do Discord: o Prancha não vê sua senha e guarda o acesso
-            cifrado neste {DEVICE}.
+            Sobem só as obras das fontes que estão na biblioteca, o estado e a
+            posição de cada capítulo, as pastas, as associações feitas à mão com
+            o MyAnimeList e os repositórios e extensões instalados. HQs do{" "}
+            {DEVICE} (PDF, CBZ, CBR, pastas), capítulos baixados, imagens e
+            logins de sites nunca saem daqui. As extensões do Mihon você instala
+            em cada aparelho. Você entra pelo site do Google ou do Discord: o
+            Prancha não vê sua senha e guarda o acesso cifrado neste {DEVICE}.
           </p>
         </div>,
       )}

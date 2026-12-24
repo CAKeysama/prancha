@@ -674,11 +674,16 @@ fn existing_pages(temp: &Path) -> HashMap<usize, PathBuf> {
 
 fn download(core: &Arc<Core>, job: &Job) -> AppResult<()> {
     let id = job.id;
-    let info = chapter_info(&core.db(), id)?;
+    let mut info = chapter_info(&core.db(), id)?;
     let extension = install::runnable(core, &info.extension_id)?;
+    if extension.bridged {
+        let series: i64 = core.db().query_row("SELECT series_id FROM online_chapters WHERE id = ?1", [info.chapter_id], |r| r.get(0))?;
+        super::identity::ensure(core, series, Some(&job.cancel))?;
+        info = chapter_info(&core.db(), id)?;
+    }
     let source = sources::source_row(&core.db(), &info.extension_id, &info.source_id)?;
     let fetch_list = || -> AppResult<Vec<Page>> {
-        ordered_pages(if extension.bridged { suwayomi::pages(core, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })
+        ordered_pages(if extension.bridged { suwayomi::pages(core, &info.series_remote, &info.chapter_remote, Some(&job.cancel))? } else { core.engine()?.pages(&extension, Some(&job.cancel), &info.source_id, &info.chapter_remote)? })
     };
     // Capítulo lido inteiro há menos de 24 h: as páginas vêm do cache em disco, sem consultar a fonte (M07).
     let slot = core.page_cache.slot(&info.extension_id, &info.source_id, &info.series_remote, &info.chapter_remote);

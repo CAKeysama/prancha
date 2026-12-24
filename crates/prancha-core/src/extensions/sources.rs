@@ -16,6 +16,7 @@ use super::net::{Access, Cancel, Limits, Request};
 use super::page_cache::ChapterSlot;
 use super::runtime::{ComicDetails, Filter, Installed, Page, PublicationStatus, SearchPage};
 use super::suwayomi::{self, Browse};
+use super::identity;
 use super::reading::{self, ReadState};
 use super::{downloads, install, minors};
 use crate::core::Core;
@@ -30,7 +31,7 @@ const MAX_CHAPTERS: usize = 5000;
 const MAX_TITLE_CHARS: usize = 300;
 const MAX_TEXT_CHARS: usize = 4000;
 const MAX_NAMES: usize = 32;
-const MAX_REMOTE_ID_BYTES: usize = 1024;
+const MAX_REMOTE_ID_BYTES: usize = 4096;
 /// Nome de grupo de tradução guardado (o resto é cortado).
 const MAX_GROUP_CHARS: usize = 120;
 
@@ -313,6 +314,11 @@ pub fn card(conn: &Connection, id: i64) -> AppResult<SeriesCard> {
         .ok_or_else(|| AppError::user("series_not_found", "Esta obra não está mais registrada."))
 }
 
+/// Apaga a miniatura guardada de uma obra que saiu do banco.
+pub(super) fn forget_cover(core: &Core, id: i64) {
+    let _ = std::fs::remove_file(cover_cache_file(core, id));
+}
+
 fn cover_cache_file(core: &Core, id: i64) -> std::path::PathBuf {
     core.paths.covers.join(format!("online-{id}.jpg"))
 }
@@ -573,9 +579,18 @@ fn kind_filter(kind: Option<&str>) -> Vec<Filter> {
     kind.map(|value| Filter { name: "kind".into(), value: value.into() }).into_iter().collect()
 }
 
+/// Uma página de uma fonte do Mihon. Antes, as obras que ainda têm o número antigo ganham o endereço, para não aparecerem
+/// em dobro.
+fn browse_bridge(core: &Core, source_id: &str, kind: Browse, page: u32, cancel: Option<&Cancel>) -> AppResult<(SearchPage, HashMap<String, Vec<String>>)> {
+    if let Err(e) = identity::settle(core) {
+        log::warn!("identificação: conversão adiada: {e}");
+    }
+    suwayomi::browse(core, source_id, kind, page, cancel)
+}
+
 pub fn popular(core: &Core, extension_id: &str, source_id: &str, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
     let (extension, source) = usable(core, extension_id, source_id)?;
-    let (found, genres) = if extension.bridged { suwayomi::browse(core, source_id, Browse::Popular, page, cancel)? } else { (core.engine()?.popular(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
+    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Popular, page, cancel)? } else { (core.engine()?.popular(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
     store_page(core, &extension, source_id, &source, found, &genres, cancel)
 }
 
@@ -584,7 +599,7 @@ pub fn latest(core: &Core, extension_id: &str, source_id: &str, page: u32, kind:
     if !source.supports_latest {
         return Err(AppError::user("source_unsupported", "Esta fonte não informa atualizações recentes."));
     }
-    let (found, genres) = if extension.bridged { suwayomi::browse(core, source_id, Browse::Latest, page, cancel)? } else { (core.engine()?.latest(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
+    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Latest, page, cancel)? } else { (core.engine()?.latest(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
     store_page(core, &extension, source_id, &source, found, &genres, cancel)
 }
 
@@ -593,7 +608,7 @@ pub fn search(core: &Core, extension_id: &str, source_id: &str, query: &str, pag
     if !source.supports_search {
         return Err(AppError::user("source_unsupported", "Esta fonte não oferece pesquisa."));
     }
-    let (found, genres) = if extension.bridged { suwayomi::browse(core, source_id, Browse::Search(query.trim()), page, cancel)? } else { (core.engine()?.search(&extension, cancel, source_id, query.trim(), page, &kind_filter(kind))?, HashMap::new()) };
+    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Search(query.trim()), page, cancel)? } else { (core.engine()?.search(&extension, cancel, source_id, query.trim(), page, &kind_filter(kind))?, HashMap::new()) };
     store_page(core, &extension, source_id, &source, found, &genres, cancel)
 }
 
@@ -913,9 +928,13 @@ pub fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()
 
 /// Atualiza detalhes e capítulos. Se a fonte falhar, mostra o último conhecido e diz o motivo.
 pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<SeriesView> {
-    let series = card(&core.db(), id)?;
+    let mut series = card(&core.db(), id)?;
     let remote = (|| -> AppResult<_> {
         let (extension, source) = usable(core, &series.extension_id, &series.source_id)?;
+        if extension.bridged {
+            identity::ensure(core, id, cancel)?;
+            series = card(&core.db(), id)?;
+        }
         let details = if extension.bridged { suwayomi::details(core, &series.remote_id, cancel)? } else { core.engine()?.details(&extension, cancel, &series.source_id, &series.remote_id)? };
         let genres = clean_names(&details.genres);
         if minors::sexualizes_minors(&details_title(&details, &series.title), &genres) {
@@ -960,10 +979,14 @@ pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<S
 /// A página que a pessoa estava tentando abrir, para a verificação começar por ela.
 pub fn site_to_verify(core: &Core, chapter_id: Option<i64>, series_id: Option<i64>, source_id: Option<String>) -> AppResult<String> {
     if let Some(id) = chapter_id {
-        let chapter = chapter_row(&core.db(), id)?;
-        return suwayomi::site_address(core, &chapter.source_id, None, Some(&chapter.remote_id));
+        let chapter = addressed_chapter(core, id, None)?;
+        return suwayomi::site_address(core, &chapter.source_id, Some(&chapter.series_remote), Some(&chapter.remote_id));
     }
     if let Some(id) = series_id {
+        // Sem achar a obra na fonte, a verificação começa pela página inicial do site.
+        if let Err(e) = identity::ensure(core, id, None) {
+            log::warn!("identificação: obra {id} sem endereço: {e}");
+        }
         let series = card(&core.db(), id)?;
         return suwayomi::site_address(core, &series.source_id, Some(&series.remote_id), None);
     }
@@ -1021,6 +1044,16 @@ fn chapter_row(conn: &Connection, id: i64) -> AppResult<ChapterRow> {
     .ok_or_else(|| AppError::user("chapter_not_found", "Este capítulo não está mais registrado."))
 }
 
+/// O capítulo com o endereço dele na fonte, trocando antes o número antigo do Mihon se ele ainda estiver lá.
+fn addressed_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<ChapterRow> {
+    let chapter = chapter_row(&core.db(), id)?;
+    if !identity::is_numbered(&core.db(), chapter.series_id)? {
+        return Ok(chapter);
+    }
+    identity::ensure(core, chapter.series_id, cancel)?;
+    chapter_row(&core.db(), id)
+}
+
 /// O arquivo do capítulo, se ele está na biblioteca e continua no disco.
 fn local_file(conn: &Connection, comic_id: Option<i64>) -> Option<ComicFileInfo> {
     let info = library::file_info(conn, comic_id?).ok()?;
@@ -1028,7 +1061,7 @@ fn local_file(conn: &Connection, comic_id: Option<i64>) -> Option<ComicFileInfo>
 }
 
 fn fetch_pages(core: &Core, id: i64, chapter: &ChapterRow, extension: &Installed, cancel: Option<&Cancel>) -> AppResult<Arc<Vec<Page>>> {
-    let pages = if extension.bridged { suwayomi::pages(core, &chapter.remote_id, cancel)? } else { core.engine()?.pages(extension, cancel, &chapter.source_id, &chapter.remote_id)? };
+    let pages = if extension.bridged { suwayomi::pages(core, &chapter.series_remote, &chapter.remote_id, cancel)? } else { core.engine()?.pages(extension, cancel, &chapter.source_id, &chapter.remote_id)? };
     let pages = Arc::new(downloads::ordered_pages(pages)?);
     core.chapter_pages.put(id, pages.clone());
     core.page_cache.put_page_count(&cache_slot(core, chapter), pages.len());
@@ -1051,7 +1084,7 @@ pub fn neighbors(conn: &Connection, series_id: i64, id: i64) -> AppResult<(Optio
 
 /// Prepara a leitura: consulta as páginas na fonte, a não ser que o capítulo esteja baixado.
 pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<ChapterSession> {
-    let chapter = chapter_row(&core.db(), id)?;
+    let mut chapter = chapter_row(&core.db(), id)?;
     let local = local_file(&core.db(), chapter.comic_id);
     let (page_count, start, comic_id) = match local {
         Some(info) => {
@@ -1066,6 +1099,7 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
         }
         None => {
             let (extension, _) = usable(core, &chapter.extension_id, &chapter.source_id)?;
+            chapter = addressed_chapter(core, id, cancel)?;
             // Lido há menos de 24 h: o número de páginas já é conhecido, e as páginas vêm do cache.
             let count = match core.page_cache.page_count(&cache_slot(core, &chapter)) {
                 Some(count) => count as i64,
@@ -1119,6 +1153,7 @@ pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &
         return Ok(core.pages.read_page(&info, index)?);
     }
     let (extension, source) = usable(core, &chapter.extension_id, &chapter.source_id)?;
+    let chapter = addressed_chapter(core, id, None)?;
     let slot = cache_slot(core, &chapter);
     if let Some((bytes, kind)) = core.page_cache.page(&slot, index, false) {
         return Ok((bytes, mime_of(kind)));
@@ -1315,6 +1350,10 @@ fn library_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<((S
 pub fn check_library(core: &Core) -> AppResult<usize> {
     if !online_enabled(&core.db()) {
         return Ok(0);
+    }
+    // Antes de abrir cada obra: a biblioteca inteira ganha os endereços de uma vez, e a sincronização já pode levá-la.
+    if let Err(e) = identity::settle(core) {
+        log::warn!("identificação: conversão adiada: {e}");
     }
     let groups = library_to_check(&core.db(), now_ms() - LIBRARY_CHECK_FRESH_MS)?;
     let queue = Mutex::new(groups.into_iter());
@@ -1550,7 +1589,8 @@ pub fn cover(core: &Core, id: i64) -> AppResult<Option<Vec<u8>>> {
     let Some(url) = url else { return Ok(None) };
     // Extensão removida ou desabilitada: fica só o que já estava em cache.
     let Ok(extension) = install::runnable(core, &extension_id) else { return Ok(None) };
-    if !extension.grant.network {
+    // O caminho antigo da capa leva o número da obra no banco de um PC, que aqui pode ser o de outra.
+    if !extension.grant.network || (extension.bridged && !suwayomi::is_cover_path(&url)) {
         return Ok(None);
     }
     let _permit = core.cover_gate.enter();

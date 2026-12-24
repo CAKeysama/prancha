@@ -14,7 +14,7 @@ use crate::error::AppResult;
 const READER_MODES: [&str; 4] = ["single", "double", "vertical", "webtoon"];
 
 /// Roda `f` com os gatilhos quietos. O estado volta mesmo se `f` falhar.
-pub(super) fn quietly<T>(conn: &Connection, f: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+pub(crate) fn quietly<T>(conn: &Connection, f: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
     conn.execute("UPDATE sync_state SET applying = 1 WHERE id = 1", [])?;
     let result = f();
     conn.execute("UPDATE sync_state SET applying = 0 WHERE id = 1", [])?;
@@ -235,6 +235,10 @@ fn apply_series(core: &Core, conn: &Connection, key: &str, data: &Value, keys: &
                 return Ok((false, false));
             }
             let title = text(data, "title").filter(|t| !t.trim().is_empty()).unwrap_or_else(|| item.clone());
+            // A mesma obra ainda está aqui com o número antigo do Mihon: o estado espera no espelho pela troca.
+            if crate::extensions::identity::numbered_with_title(conn, &extension, &source, &title)? {
+                return Ok((false, false));
+            }
             let now = now_ms();
             conn.execute(
                 "INSERT INTO online_series (extension_id, source_id, remote_id, title, cover_url, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
@@ -247,7 +251,11 @@ fn apply_series(core: &Core, conn: &Connection, key: &str, data: &Value, keys: &
         }
     };
     conn.execute("UPDATE sync_remote_series SET series_id = ?2 WHERE series_key = ?1", params![key, id])?;
+    Ok((apply_fields(conn, id, data)? || created, created))
+}
 
+/// Acompanhar, favorita, ordem e modo de leitura, cada um pela própria data.
+fn apply_fields(conn: &Connection, id: i64, data: &Value) -> AppResult<bool> {
     type Local = (bool, bool, String, Option<String>, i64, Option<i64>, Option<i64>, Option<i64>, Option<i64>);
     let (following, favorite, sort, mode, created_at, following_at, favorite_at, sort_at, mode_at): Local = conn.query_row(
         "SELECT o.following, o.favorite, o.chapter_sort, o.reader_mode, o.created_at, m.following_at, m.favorite_at, m.chapter_sort_at, m.reader_mode_at
@@ -257,7 +265,7 @@ fn apply_series(core: &Core, conn: &Connection, key: &str, data: &Value, keys: &
     )?;
     // Sem data anotada, um valor diferente do padrão foi escolhido antes da sincronização existir.
     let local_at = |at: Option<i64>, customized: bool| at.unwrap_or(if customized { created_at } else { 0 });
-    let mut applied = created;
+    let mut applied = false;
     let mut set = |column: &str, meta: &str, value: &dyn rusqlite::ToSql, at: i64| -> AppResult<()> {
         conn.execute(&format!("UPDATE online_series SET {column} = ?2 WHERE id = ?1"), params![id, value])?;
         conn.execute(&format!("INSERT INTO sync_series_meta (series_id, {meta}) VALUES (?1, ?2) ON CONFLICT (series_id) DO UPDATE SET {meta} = excluded.{meta}"), params![id, at])?;
@@ -285,7 +293,29 @@ fn apply_series(core: &Core, conn: &Connection, key: &str, data: &Value, keys: &
             set("reader_mode", "reader_mode_at", &value, at)?;
         }
     }
-    Ok((applied, created))
+    Ok(applied)
+}
+
+/// Aplica em `id` as mudanças de outra cópia da mesma obra ([`super::merge_series`]).
+pub(super) fn merge(conn: &Connection, id: i64, key: &str, changes: &[Value]) -> AppResult<()> {
+    let mut chapters = Vec::new();
+    for change in changes {
+        match change["t"].as_str() {
+            Some("series") if change["removed"].as_bool() != Some(true) => {
+                apply_fields(conn, id, change)?;
+            }
+            Some("chapter") => chapters.extend(text(change, "key").map(|chapter| (chapter, change.clone()))),
+            Some("series_collection") => {
+                apply_membership(conn, id, change)?;
+            }
+            Some("mal_link") => {
+                apply_mal_link(conn, id, change)?;
+            }
+            _ => {}
+        }
+    }
+    apply_states(conn, key, id, chapters)?;
+    Ok(())
 }
 
 struct LocalChapter {
@@ -310,6 +340,10 @@ fn apply_chapters(conn: &Connection, key: &str, series_id: i64) -> AppResult<boo
         }
         out
     };
+    apply_states(conn, key, series_id, remote)
+}
+
+fn apply_states(conn: &Connection, key: &str, series_id: i64, remote: Vec<(String, Value)>) -> AppResult<bool> {
     if remote.is_empty() {
         return Ok(false);
     }
@@ -559,16 +593,16 @@ pub fn chapters_listed(conn: &Connection, series_id: i64) -> AppResult<()> {
 }
 
 /// Obras que vieram da nuvem com estado de capítulos e ainda não têm a lista de capítulos neste aparelho, de
-/// extensões do Prancha instaladas e ligadas.
-pub(super) fn series_waiting_for_chapters(conn: &Connection, limit: usize) -> AppResult<Vec<i64>> {
+/// extensões instaladas e ligadas, e se a extensão é do Mihon.
+pub(super) fn series_waiting_for_chapters(conn: &Connection, limit: usize) -> AppResult<Vec<(i64, bool)>> {
     let mut statement = conn.prepare(
-        "SELECT r.series_id FROM sync_remote_series r
+        "SELECT r.series_id, coalesce(json_extract(e.entry, '$.runtime'), '') = ?1 FROM sync_remote_series r
            JOIN online_series o ON o.id = r.series_id
-           JOIN installed_extensions e ON e.id = o.extension_id AND e.enabled = 1 AND coalesce(json_extract(e.entry, '$.runtime'), '') <> ?1
+           JOIN installed_extensions e ON e.id = o.extension_id AND e.enabled = 1
           WHERE EXISTS (SELECT 1 FROM sync_remote_chapters c WHERE c.series_key = r.series_key)
             AND NOT EXISTS (SELECT 1 FROM online_chapters c WHERE c.series_id = r.series_id)
           LIMIT ?2",
     )?;
-    let rows = statement.query_map(params![crate::extensions::suwayomi::RUNTIME, limit as i64], |r| r.get(0))?;
+    let rows = statement.query_map(params![crate::extensions::suwayomi::RUNTIME, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

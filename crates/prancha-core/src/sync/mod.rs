@@ -4,7 +4,8 @@
 //! - Um ciclo puxa o que mudou na nuvem para o espelho (`sync_remote_*`), aplica no aparelho pelas datas, adiciona os
 //!   repositórios e instala as extensões que faltam, e sobe o que mudou aqui. A nuvem aplica as mesmas regras de
 //!   conflito, então a ordem entre aparelhos não importa.
-//! - Só obras de extensões do Prancha sobem. As do Mihon dependem do banco do Suwayomi de cada PC e ficam de fora.
+//! - Sobem as obras das extensões do Prancha e as do Mihon, estas pelo endereço na fonte (extensions/address.rs). Uma que
+//!   ainda tem o número antigo do PC espera a troca (extensions/identity.rs).
 //! - Sem conta, nada sai do aparelho. HQs locais (PDF, CBZ, pastas) nunca sobem.
 
 mod apply;
@@ -28,6 +29,7 @@ use crate::error::AppResult;
 use crate::import::EVENT_LIBRARY;
 
 pub use apply::chapters_listed;
+pub(crate) use apply::quietly;
 
 pub const EVENT_CHANGED: &str = "sync:changed";
 /// De quanto em quanto tempo o serviço confere se há algo para subir.
@@ -279,6 +281,22 @@ fn pull(remote: &dyn Remote, conn: &mut Connection) -> Result<(Changed, usize), 
     Ok((changed, count))
 }
 
+/// Obras que tinham o número antigo ganharam o endereço: o que a nuvem sabia delas passa a valer aqui.
+pub(crate) fn series_identified(core: &Core, conn: &mut Connection) -> AppResult<()> {
+    let known: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM sync_remote_series)", [], |r| r.get(0))?;
+    if known {
+        apply::materialize(core, conn, &Changed { all: true, ..Default::default() })?;
+    }
+    Ok(())
+}
+
+/// Passa para `to` o que a pessoa fez em `from`, a mesma obra registrada duas vezes, como se `from` fosse outro aparelho.
+/// Roda dentro de [`quietly`].
+pub(crate) fn merge_series(conn: &Connection, from: i64, to: i64) -> AppResult<()> {
+    let Some((key, changes)) = push::snapshot(conn, from)? else { return Ok(()) };
+    apply::merge(conn, to, &key, &changes)
+}
+
 fn device(conn: &Connection) -> AppResult<Value> {
     let id: String = conn.query_row("SELECT device_id FROM sync_state WHERE id = 1", [], |r| r.get(0))?;
     let platform = if cfg!(target_os = "android") {
@@ -353,7 +371,10 @@ fn fetch_chapter_lists(core: &Core, conn: &Connection) {
             return;
         }
     };
-    for id in ids.into_iter().filter(|id| core.sync.first_try(format!("series:{id}"))).take(FETCH_PER_CYCLE) {
+    // As do Mihon precisam do componente já baixado: ele inicia aqui só porque há uma obra lida em outro aparelho para trazer.
+    let bridge = crate::extensions::suwayomi::available(core);
+    let ready = ids.into_iter().filter(|(_, bridged)| bridge || !bridged).map(|(id, _)| id);
+    for id in ready.filter(|id| core.sync.first_try(format!("series:{id}"))).take(FETCH_PER_CYCLE) {
         if let Err(e) = crate::extensions::sources::open_series(core, id, None) {
             log::info!("sincronização: capítulos da obra {id} não buscados: {e}");
         }
