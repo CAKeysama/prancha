@@ -26,11 +26,10 @@
       }
 
       .hero {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) min(600px, 48%);
-        align-items: center;
-        gap: 64px;
-        padding-block: 56px 72px;
+        padding-block: 72px 88px;
+      }
+      .hero .lead {
+        max-width: 50ch;
       }
       .hero .actions {
         margin-top: 32px;
@@ -43,57 +42,6 @@
         margin-top: 16px;
         color: var(--muted);
         font-size: 14px;
-      }
-
-      /* A marca do Prancha em tamanho grande: os três quadros brancos dela se abrem nas telas do aplicativo. */
-      .mark {
-        display: grid;
-        grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
-        gap: 3.6%;
-        aspect-ratio: 1;
-        padding: 6.4%;
-        border-radius: 13%;
-        background: #1f6feb;
-      }
-      .panel {
-        position: relative;
-        overflow: hidden;
-        border-radius: 20px;
-        background: #fff;
-      }
-      .panel:first-child {
-        grid-row: span 2;
-      }
-      .panel img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: top;
-        animation: open 600ms ease-out 500ms backwards;
-      }
-      .panel:nth-child(2) img {
-        animation-delay: 650ms;
-      }
-      .panel:nth-child(3) img {
-        animation-delay: 800ms;
-      }
-      /* Recortes: as capas da biblioteca e a página aberta no leitor. */
-      .panel-covers img {
-        position: absolute;
-        top: -31%;
-        left: -113%;
-        width: 317%;
-        max-width: none;
-        height: auto;
-      }
-      .panel-page img {
-        object-position: 57% 50%;
-        transform: scale(1.3);
-      }
-      @keyframes open {
-        from {
-          opacity: 0;
-        }
       }
 
       .section {
@@ -210,6 +158,7 @@
 
       .devices {
         position: relative;
+        margin-top: 64px;
         padding-right: 11%;
         padding-bottom: 56px;
       }
@@ -218,6 +167,27 @@
         right: 0;
         bottom: 0;
         width: 25%;
+      }
+
+      /* Imagem à esquerda, texto à direita, sem mudar a ordem de leitura. */
+      .split-flip {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      }
+      .split-flip > :first-child {
+        order: 1;
+      }
+
+      .phones {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 32px;
+      }
+      .phones .phone {
+        flex: 0 1 280px;
+      }
+      .phones .phone + .phone {
+        margin-top: 56px;
       }
 
       .features {
@@ -289,7 +259,7 @@
 
       .downloads {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
         gap: 16px;
       }
       .platform {
@@ -310,6 +280,13 @@
         color: var(--muted);
         font-size: 15px;
       }
+      .platform-soon .icon,
+      .platform-soon h3 {
+        color: var(--muted);
+      }
+      .platform-soon .badge {
+        margin-top: 10px;
+      }
       .hashes {
         margin-top: 24px;
         color: var(--muted);
@@ -320,13 +297,12 @@
       }
 
       @media (max-width: 1023.98px) {
-        .hero,
         .split {
           grid-template-columns: minmax(0, 1fr);
           gap: 48px;
         }
-        .mark {
-          max-width: 600px;
+        .split-flip > :first-child {
+          order: 0;
         }
         .features {
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -334,7 +310,6 @@
       }
       @media (max-width: 719.98px) {
         .hero {
-          gap: 40px;
           padding-block: 40px 40px;
         }
         .hero .actions .button,
@@ -344,25 +319,11 @@
         .hero .actions .button {
           width: 100%;
         }
-        .panel {
-          border-radius: 12px;
-        }
         .section {
           padding-block: 56px;
         }
         .section-head {
           margin-bottom: 32px;
-        }
-        /* A janela inteira ficaria ilegível: aproxima nas capas. */
-        .window-zoom picture {
-          display: block;
-          overflow: hidden;
-          aspect-ratio: 1;
-        }
-        .window-zoom img {
-          width: 205%;
-          max-width: none;
-          transform: translate(-18.75%, 0);
         }
         .reader {
           grid-template-columns: minmax(0, 1fr);
@@ -372,6 +333,7 @@
           height: 420px;
         }
         .devices {
+          margin-top: 40px;
           padding-right: 0;
           padding-bottom: 0;
         }
@@ -382,6 +344,16 @@
           position: static;
           width: min(80%, 300px);
           margin: 0 auto;
+        }
+        .phones .phone {
+          flex-basis: 300px;
+        }
+        /* O Início no celular já aparece na abertura. */
+        .phones .phone:first-child {
+          display: none;
+        }
+        .phones .phone + .phone {
+          margin-top: 0;
         }
         .features {
           grid-template-columns: minmax(0, 1fr);
@@ -421,28 +393,25 @@
           </div>
           <p class="note">Gratuito e de código aberto. Versão <span data-fill="version">0.15.0</span>.</p>
         </div>
-        <div class="mark">
-          <div class="panel">
-            <picture>
-              <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-inicio-light.webp" />
-              <img src="assets/telas/celular-inicio-dark.webp" width="824" height="1830" alt="Início do Prancha no Android, com Solo Leveling para continuar e as séries em andamento" decoding="async" />
-            </picture>
-          </div>
-          <div class="panel panel-covers">
-            <picture>
-              <source media="(prefers-color-scheme: light)" srcset="assets/telas/biblioteca-light-2560.webp" />
-              <img src="assets/telas/biblioteca-dark-2560.webp" width="2560" height="1600" alt="Capas de mangás na biblioteca do Prancha" decoding="async" />
-            </picture>
-          </div>
-          <div class="panel panel-page">
-            <img src="assets/telas/leitor-1280.webp" width="2560" height="1600" alt="Página de The Beginning After the End aberta no leitor" decoding="async" />
-          </div>
+        <div class="devices">
+          <figure class="window">
+          <picture>
+            <source media="(prefers-color-scheme: light)" srcset="assets/telas/inicio-light-1280.webp 1280w, assets/telas/inicio-light-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" />
+            <img src="assets/telas/inicio-dark-1280.webp" srcset="assets/telas/inicio-dark-1280.webp 1280w, assets/telas/inicio-dark-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" width="2560" height="1600" alt="Início do Prancha no Windows: Solo Leveling em destaque para continuar do capítulo 176" fetchpriority="high" decoding="async" />
+          </picture>
+        </figure>
+          <figure class="phone">
+          <picture>
+            <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-inicio-light.webp" />
+            <img src="assets/telas/celular-inicio-dark.webp" width="824" height="1830" alt="O mesmo capítulo 176 de Solo Leveling pronto para continuar no Android" decoding="async" />
+          </picture>
+        </figure>
         </div>
       </section>
 
       <section id="recursos" class="section">
-        <div class="wrap">
-          <div class="section-head">
+        <div class="wrap split">
+          <div>
             <h2>Arquivos e séries na mesma biblioteca</h2>
             <p class="lead">Abra o que você já tem no computador ou no celular. O Prancha organiza as capas e guarda onde você parou em cada obra.</p>
             <ul class="formats" aria-label="Formatos">
@@ -454,10 +423,10 @@
               <li class="badge">Pastas</li>
             </ul>
           </div>
-          <figure class="window window-zoom">
+          <figure class="window window-crop">
             <picture>
-              <source media="(prefers-color-scheme: light)" srcset="assets/telas/biblioteca-light-1280.webp 1280w, assets/telas/biblioteca-light-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" />
-              <img src="assets/telas/biblioteca-dark-1280.webp" srcset="assets/telas/biblioteca-dark-1280.webp 1280w, assets/telas/biblioteca-dark-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" width="2560" height="1600" alt="Biblioteca do Prancha no Windows com mangás do computador e manhwas das fontes, favoritos e progresso de leitura" loading="lazy" decoding="async" />
+              <source media="(prefers-color-scheme: light)" srcset="assets/telas/biblioteca-light-1280.webp 1280w, assets/telas/biblioteca-light-2560.webp 2560w" sizes="(max-width: 1023px) 123vw, 830px" />
+              <img src="assets/telas/biblioteca-dark-1280.webp" srcset="assets/telas/biblioteca-dark-1280.webp 1280w, assets/telas/biblioteca-dark-2560.webp 2560w" sizes="(max-width: 1023px) 123vw, 830px" width="2560" height="1600" alt="Biblioteca do Prancha no Windows com mangás do computador e manhwas das fontes, favoritos e progresso de leitura" loading="lazy" decoding="async" />
             </picture>
           </figure>
         </div>
@@ -487,7 +456,7 @@
       </section>
 
       <section class="section">
-        <div class="wrap split">
+        <div class="wrap split split-flip">
           <div>
             <h2>Procure em todas as fontes de uma vez</h2>
             <p class="lead">Instale extensões do Prancha ou adicione repositórios do Mihon. Leia online ou baixe para ler sem internet.</p>
@@ -502,24 +471,24 @@
       </section>
 
       <section class="section">
-        <div class="wrap">
-          <div class="section-head">
+        <div class="wrap split">
+          <div>
             <h2>Comece no PC, continue no celular</h2>
             <p class="lead">Com a conta, que é opcional, a leitura online segue com você de um aparelho para o outro.</p>
           </div>
-          <div class="devices">
-            <figure class="window">
-            <picture>
-              <source media="(prefers-color-scheme: light)" srcset="assets/telas/inicio-light-1280.webp 1280w, assets/telas/inicio-light-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" />
-              <img src="assets/telas/inicio-dark-1280.webp" srcset="assets/telas/inicio-dark-1280.webp 1280w, assets/telas/inicio-dark-2560.webp 2560w" sizes="(max-width: 1224px) 100vw, 1160px" width="2560" height="1600" alt="Início do Prancha no Windows: Solo Leveling em destaque para continuar do capítulo 176" loading="lazy" decoding="async" />
-            </picture>
-          </figure>
+          <div class="phones">
             <figure class="phone">
-            <picture>
-              <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-inicio-light.webp" />
-              <img src="assets/telas/celular-inicio-dark.webp" width="824" height="1830" alt="O mesmo capítulo 176 de Solo Leveling pronto para continuar no Android" loading="lazy" decoding="async" />
-            </picture>
-          </figure>
+              <picture>
+                <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-inicio-light.webp" />
+                <img src="assets/telas/celular-inicio-dark.webp" width="824" height="1830" alt="Início do Prancha no Android, com o capítulo 176 de Solo Leveling pronto para continuar" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
+            <figure class="phone">
+              <picture>
+                <source media="(prefers-color-scheme: light)" srcset="assets/telas/celular-obra-light.webp" />
+                <img src="assets/telas/celular-obra-dark.webp" width="824" height="1830" alt="Página de Omniscient Reader's Viewpoint no Android, com a lista de capítulos" loading="lazy" decoding="async" />
+              </picture>
+            </figure>
           </div>
         </div>
       </section>
@@ -601,6 +570,11 @@
               <div class="actions">
                 <a class="button" data-download="apk" href="https://github.com/CAKeysama/prancha/releases"><svg class="icon" aria-hidden="true"><use href="icons.svg#download" /></svg>APK</a>
               </div>
+            </div>
+            <div class="card platform platform-soon">
+              <svg class="icon icon-solid" aria-hidden="true"><use href="icons.svg#linux" /></svg>
+              <h3>Linux</h3>
+              <span class="badge">Em breve</span>
             </div>
           </div>
           <details class="hashes">
