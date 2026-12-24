@@ -606,7 +606,7 @@ pub fn report(conn: &Connection, data_dir: &Path, meta: &ReportMeta, telemetry_o
     out
 }
 
-/// Versão do Windows, como `Windows 10.0.26100.2605`. Fora do Windows, o nome do sistema.
+/// Versão do Windows, como `Windows 10.0.26100.2605`, ou da distribuição, como `Linux (Ubuntu 24.04.5 LTS)`. Nos outros, o nome do sistema.
 pub fn os_description() -> String {
     #[cfg(windows)]
     {
@@ -621,10 +621,22 @@ pub fn os_description() -> String {
         }
         "Windows".into()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+        linux_name(&release).map_or_else(|| "Linux".into(), |name| format!("Linux ({name})"))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         std::env::consts::OS.to_string()
     }
+}
+
+/// O nome da distribuição no `/etc/os-release`.
+#[cfg(target_os = "linux")]
+fn linux_name(release: &str) -> Option<String> {
+    let name = release.lines().find_map(|line| line.strip_prefix("PRETTY_NAME="))?.trim().trim_matches(['"', '\'']);
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 #[cfg(test)]

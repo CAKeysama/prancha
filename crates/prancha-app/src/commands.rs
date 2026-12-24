@@ -1748,6 +1748,10 @@ pub fn solve_automatically(app: &AppHandle, core: &Core, url: &tauri::Url, timeo
     if !enabled {
         return Err("a passagem automática está desligada nas configurações".into());
     }
+    // No Wayland, quem escolhe o lugar da janela é o sistema: ela apareceria no meio da tela, sem a pessoa pedir nada.
+    if cfg!(target_os = "linux") {
+        return Err("no Linux a verificação é feita pela pessoa, em \"Verificar no site\"".into());
+    }
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         return Err("o Prancha está fechando".into());
     }

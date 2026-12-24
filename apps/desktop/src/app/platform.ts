@@ -3,6 +3,9 @@ import { useSyncExternalStore } from "react";
 /** O app Android usa esta mesma interface, no WebView do sistema. */
 export const IS_ANDROID = typeof navigator !== "undefined" && /\bAndroid\b/.test(navigator.userAgent);
 
+/** O app no Linux, no WebKitGTK. O celular também se apresenta como Linux. */
+export const IS_LINUX = typeof navigator !== "undefined" && !IS_ANDROID && /\bLinux\b/.test(navigator.userAgent);
+
 /** Onde os dados ficam guardados, nos textos: "neste computador" ou "neste celular". */
 export const DEVICE = IS_ANDROID ? "celular" : "computador";
 

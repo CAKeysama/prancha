@@ -110,6 +110,7 @@ O que deixa as actions rápidas, para não perder sem querer:
 
 - **Windows num Dev Drive.** Os jobs no Windows copiam o código para um Dev Drive (ReFS, com o antivírus em modo de desempenho) e compilam lá.
 - **O job do Rust não instala o `node_modules`.** O frontend de produção é gerado e conferido no Linux; o Tauri só precisa que a pasta `dist` exista para compilar os testes.
+- **Linux.** Os testes do backend e os pacotes de teste (AppImage e `.deb`) saem em jobs próprios no Ubuntu 22.04, em paralelo com os do Windows. Os pacotes ficam no artefato `prancha-linux` e não são publicados.
 - **Caches.** O `node_modules` inteiro (pela versão exata do `package-lock.json`), as dependências do Rust (só na `main`, que os PRs leem) e o target das extensões de exemplo, com o código delas, que quase nunca muda.
 - **Sem rede no cargo.** O índice do crates.io vem do cache; só baixa quando uma dependência muda.
 - **Testes em paralelo.** Compila uma vez e roda os três conjuntos de testes do backend ao mesmo tempo, ligados pelo `rust-lld`.

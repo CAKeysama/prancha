@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.19.0] - 2026-12-24
+
+O Prancha passa a abrir no Linux, ainda em teste: os pacotes ficam no GitHub Actions e não saem nas releases. No Windows e no Android nada muda no uso.
+
+### Novidades
+
+- **Prancha no Linux, em teste**: um AppImage e um `.deb` com a biblioteca, o leitor, PDF, CBZ, CBR, CB7 e CBT, a Leitura Guiada e as fontes, inclusive as do Mihon. O login das contas fica protegido pelo chaveiro do sistema (GNOME Keyring, KWallet ou KeePassXC). Nos sites com verificação, use "Verificar no site", porque a verificação automática não funciona no Linux.
+
 ## [0.18.3] - 2026-12-24
 
 O site deixa de imitar a interface do aplicativo e vira uma página de apresentação, com a mesma identidade visual. Nada muda no aplicativo.

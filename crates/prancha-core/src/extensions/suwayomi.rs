@@ -35,11 +35,22 @@ pub const RUNTIME: &str = "suwayomi";
 pub const EVENT_PROGRESS: &str = "component:progress";
 
 pub const VERSION: &str = "v2.4.2366";
-const PACKAGE_URL: &str = "https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2366/Suwayomi-Server-v2.4.2366-windows-x64.zip";
-const PACKAGE_SHA256: &str = "b955f374a8d94b8d1c2750ae28fa7eb2066b479957561b5ba9cf8ac993c8fc13";
-const PACKAGE_BYTES: u64 = 343_828_201;
-const JAR: &str = "bin/Suwayomi-Server.jar";
-const JAVA: &str = "jre/bin/javaw.exe";
+#[cfg(not(target_os = "linux"))]
+mod package {
+    pub const URL: &str = "https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2366/Suwayomi-Server-v2.4.2366-windows-x64.zip";
+    pub const SHA256: &str = "b955f374a8d94b8d1c2750ae28fa7eb2066b479957561b5ba9cf8ac993c8fc13";
+    pub const BYTES: u64 = 343_828_201;
+    pub const JAVA: &str = "jre/bin/javaw.exe";
+}
+#[cfg(target_os = "linux")]
+mod package {
+    pub const URL: &str = "https://github.com/Suwayomi/Suwayomi-Server/releases/download/v2.4.2366/Suwayomi-Server-v2.4.2366-linux-x64.tar.gz";
+    pub const SHA256: &str = "7a469f8c820e65305f795d61f1776c783919884531497b587bdff898a7e0fa73";
+    pub const BYTES: u64 = 337_841_487;
+    pub const JAVA: &str = "jre/bin/java";
+}
+pub const JAR: &str = "bin/Suwayomi-Server.jar";
+pub const JAVA: &str = package::JAVA;
 /// Classes do Android que o Suwayomi só traz como casca (todo método lança "Stub!"). Vem antes dele no classpath.
 /// Gerado por `node scripts/build-suwayomi-compat.mjs` a partir de `crates/prancha-core/suwayomi-compat/src`.
 const COMPAT_JAR: &str = "prancha-compat.jar";
@@ -72,6 +83,9 @@ struct Server {
     /// Fechado pelo Windows quando o Prancha termina, mesmo em uma falha, e leva o processo junto.
     #[cfg(windows)]
     _job: Option<OwnedHandle>,
+    /// No Linux, a thread que abriu o processo fica viva enquanto isto existir (ver `spawn_with_app`).
+    #[cfg(target_os = "linux")]
+    _parent: Option<std::sync::mpsc::Sender<()>>,
     client: Client,
 }
 
@@ -200,25 +214,60 @@ pub fn fetch_package(url: &str, file: &Path, sha256: &str, size: u64, progress: 
     Ok(())
 }
 
-/// Extrai só o Java e o servidor: o pacote também traz um aplicativo Electron, que o Prancha não usa.
-pub fn unpack(package: &Path, target: &Path) -> AppResult<()> {
-    let broken = |why: String| failed("component_package", format!("O componente baixado não pôde ser aberto: {why}."));
-    let mut archive = zip::ZipArchive::new(File::open(package)?).map_err(|e| broken(e.to_string()))?;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| broken(e.to_string()))?;
-        let Some(path) = entry.enclosed_name() else { continue };
-        // Por fora de tudo há uma pasta com o nome da versão.
-        let inside: PathBuf = path.components().skip(1).collect();
-        if entry.is_dir() || !(inside.starts_with("jre") || inside == Path::new(JAR)) {
-            continue;
-        }
-        let out = target.join(&inside);
-        if let Some(parent) = out.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::io::copy(&mut entry, &mut File::create(&out)?)?;
+/// Só o Java e o servidor saem do pacote: ele também traz um aplicativo Electron, que o Prancha não usa.
+/// Por fora de tudo há uma pasta com o nome da versão.
+fn wanted(path: &Path) -> Option<PathBuf> {
+    let inside: PathBuf = path.components().skip(1).collect();
+    let plain = path.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+    (plain && (inside.starts_with("jre") || inside == Path::new(JAR))).then_some(inside)
+}
+
+fn write_entry(entry: &mut impl std::io::Read, out: &Path) -> AppResult<()> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)?;
     }
-    if is_complete(target) { Ok(()) } else { Err(broken("faltam arquivos".into())) }
+    std::io::copy(entry, &mut File::create(out)?)?;
+    Ok(())
+}
+
+/// O pacote é um zip no Windows e um tar.gz no Linux.
+pub fn unpack(package: &Path, target: &Path) -> AppResult<()> {
+    let mut magic = [0u8; 2];
+    let gzip = std::io::Read::read_exact(&mut File::open(package)?, &mut magic).is_ok() && magic == [0x1f, 0x8b];
+    if gzip { unpack_tar(package, target)? } else { unpack_zip(package, target)? }
+    if is_complete(target) { Ok(()) } else { Err(broken("faltam arquivos")) }
+}
+
+fn broken(why: impl std::fmt::Display) -> AppError {
+    failed("component_package", format!("O componente baixado não pôde ser aberto: {why}."))
+}
+
+fn unpack_tar(package: &Path, target: &Path) -> AppResult<()> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(std::io::BufReader::new(File::open(package)?)));
+    for entry in archive.entries().map_err(broken)? {
+        let mut entry = entry.map_err(broken)?;
+        let path = entry.path().map_err(broken)?.into_owned();
+        let Some(inside) = wanted(&path).filter(|_| entry.header().entry_type().is_file()) else { continue };
+        let out = target.join(inside);
+        write_entry(&mut entry, &out)?;
+        // O Java e os programas dele precisam poder ser executados.
+        #[cfg(unix)]
+        if entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755))?;
+        }
+    }
+    Ok(())
+}
+
+fn unpack_zip(package: &Path, target: &Path) -> AppResult<()> {
+    let mut archive = zip::ZipArchive::new(File::open(package)?).map_err(broken)?;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(broken)?;
+        let Some(inside) = entry.enclosed_name().and_then(|path| wanted(&path)).filter(|_| !entry.is_dir()) else { continue };
+        write_entry(&mut entry, &target.join(inside))?;
+    }
+    Ok(())
 }
 
 /// Baixa e extrai uma única vez. A pasta final só aparece com tudo no lugar.
@@ -229,20 +278,20 @@ fn ensure_component(core: &Core) -> AppResult<()> {
         return Ok(());
     }
     std::fs::create_dir_all(root(core))?;
-    let package = root(core).join("pacote.zip.part");
+    let package = root(core).join("pacote.part");
     let staging = root(core).join(format!("{VERSION}.part"));
     let _ = std::fs::remove_dir_all(&staging);
     let emit = core.emit.clone();
     let last = Mutex::new(u64::MAX);
     let progress = move |done: u64| {
-        let percent = done * 100 / PACKAGE_BYTES;
+        let percent = done * 100 / package::BYTES;
         let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
         if *last != percent {
             *last = percent;
             emit(EVENT_PROGRESS, json!({ "stage": "download", "percent": percent }));
         }
     };
-    let outcome = fetch_package(PACKAGE_URL, &package, PACKAGE_SHA256, PACKAGE_BYTES, progress)
+    let outcome = fetch_package(package::URL, &package, package::SHA256, package::BYTES, progress)
         .and_then(|()| {
             report(core, "unpack", 0);
             unpack(&package, &staging)
@@ -275,6 +324,35 @@ fn kill_with_app(child: &Child) -> Option<OwnedHandle> {
         let set = SetInformationJobObject(job.as_raw_handle(), JobObjectExtendedLimitInformation, (&raw const limits).cast(), size);
         (set != 0 && AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0).then_some(job)
     }
+}
+
+/// Abre o processo de um jeito que ele termine junto com o Prancha, mesmo em uma falha. O Linux só avisa o filho quando a
+/// thread que o abriu termina: por isso ela é própria, e fica parada até o `Sender` devolvido sumir.
+#[cfg(target_os = "linux")]
+fn spawn_with_app(mut command: Command) -> std::io::Result<(Child, std::sync::mpsc::Sender<()>)> {
+    use std::os::unix::process::CommandExt;
+    let app = std::process::id();
+    // SAFETY: entre o fork e o exec, só chamadas ao sistema, sem alocar nem travar nada.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            // O Prancha terminou antes de o aviso valer.
+            if libc::getppid() as u32 != app {
+                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+            }
+            Ok(())
+        });
+    }
+    let (spawned, child) = std::sync::mpsc::channel();
+    let (parent, parked) = std::sync::mpsc::channel::<()>();
+    std::thread::Builder::new().name("suwayomi".into()).spawn(move || {
+        let _ = spawned.send(command.spawn());
+        let _ = parked.recv();
+    })?;
+    let child = child.recv().map_err(std::io::Error::other)??;
+    Ok((child, parent))
 }
 
 fn start(core: &Core, dir: &Path) -> AppResult<Server> {
@@ -327,10 +405,15 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
 
     // Antes do processo: um processo solto não seria encerrado com o Prancha.
     let http = http().redirect(reqwest::redirect::Policy::none()).build().map_err(|e| failed("component_start", e.to_string()))?;
+    #[cfg(target_os = "linux")]
+    let (child, parent) = spawn_with_app(command)?;
+    #[cfg(not(target_os = "linux"))]
     let child = command.spawn()?;
     let mut server = Server {
         #[cfg(windows)]
         _job: kill_with_app(&child),
+        #[cfg(target_os = "linux")]
+        _parent: Some(parent),
         child: Some(child),
         client: Client { http, base: format!("http://127.0.0.1:{port}"), password },
     };
@@ -410,6 +493,8 @@ pub fn attach(core: &Core, base: &str) -> AppResult<()> {
         child: None,
         #[cfg(windows)]
         _job: None,
+        #[cfg(target_os = "linux")]
+        _parent: None,
         client,
     });
     Ok(())
@@ -1287,7 +1372,8 @@ mod tests {
 
     #[test]
     fn only_java_and_the_server_are_unpacked() {
-        let (dir, path) = package(&[("v/jre/bin/javaw.exe", b"java"), ("v/jre/lib/x", b"lib"), ("v/bin/Suwayomi-Server.jar", b"jar"), ("v/electron/electron.exe", b"e"), ("v/Suwayomi-Launcher.jar", b"l"), ("../fora.txt", b"f")]);
+        let java = format!("v/{JAVA}");
+        let (dir, path) = package(&[(&java, b"java"), ("v/jre/lib/x", b"lib"), ("v/bin/Suwayomi-Server.jar", b"jar"), ("v/electron/electron.exe", b"e"), ("v/Suwayomi-Launcher.jar", b"l"), ("../fora.txt", b"f")]);
         let target = dir.path().join("alvo");
         unpack(&path, &target).unwrap();
         assert!(is_complete(&target));
@@ -1295,6 +1381,74 @@ mod tests {
         assert!(!target.join("electron").exists());
         assert!(!target.join("Suwayomi-Launcher.jar").exists());
         assert!(!dir.path().join("fora.txt").exists());
+    }
+
+    #[test]
+    fn a_tar_package_keeps_java_executable_and_stays_inside_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pacote.tar.gz");
+        let mut writer = tar::Builder::new(flate2::write::GzEncoder::new(File::create(&path).unwrap(), flate2::Compression::fast()));
+        let java = format!("v/{JAVA}");
+        for (name, mode, body) in [(java.as_str(), 0o755, "java"), ("v/jre/lib/x", 0o644, "lib"), ("v/bin/Suwayomi-Server.jar", 0o644, "jar"), ("v/electron/electron", 0o755, "e"), ("v/jre/../../../fora.txt", 0o644, "f")] {
+            let mut header = tar::Header::new_gnu();
+            // Direto no cabeçalho: o `tar` recusa escrever um caminho com `..`.
+            header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_size(body.len() as u64);
+            header.set_mode(mode);
+            header.set_cksum();
+            writer.append(&header, body.as_bytes()).unwrap();
+        }
+        writer.into_inner().unwrap().finish().unwrap();
+        let target = dir.path().join("a").join("alvo");
+        unpack(&path, &target).unwrap();
+        assert!(is_complete(&target) && target.join("jre/lib/x").is_file() && !target.join("electron").exists());
+        assert!(!dir.path().join("fora.txt").exists() && !dir.path().join("a").join("fora.txt").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |file: &str| std::fs::metadata(target.join(file)).unwrap().permissions().mode() & 0o111;
+            assert!(mode(JAVA) != 0 && mode("jre/lib/x") == 0);
+        }
+    }
+
+    /// Quem abre o processo pode ser uma thread que termina logo: ele continua, e só sai quando o Prancha solta o `Sender`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_process_outlives_the_caller_and_leaves_with_the_app() {
+        let mut command = Command::new("sleep");
+        command.arg("30");
+        let (mut child, parent) = std::thread::spawn(move || spawn_with_app(command).unwrap()).join().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(child.try_wait().unwrap().is_none());
+        drop(parent);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "o processo ficou aberto");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    // O pacote oficial deste sistema, baixado antes: confere o SHA-256, extrai, inicia o servidor e encerra. Rode com
+    // `PRANCHA_SUWAYOMI_PACKAGE=<arquivo> cargo test -p prancha-core --lib real_component -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "depende do pacote do Suwayomi e do Java dele"]
+    fn the_real_component_unpacks_starts_and_stops() {
+        let file = PathBuf::from(std::env::var("PRANCHA_SUWAYOMI_PACKAGE").expect("PRANCHA_SUWAYOMI_PACKAGE"));
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!((bytes.len() as u64, sha256_hex(&bytes).as_str()), (package::BYTES, package::SHA256));
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::init(dir.path().to_path_buf(), std::sync::Arc::new(|_, _| {})).unwrap();
+        let component = root(&core).join(VERSION);
+        unpack(&file, &component).unwrap();
+        let mut server = start(&core, &component).unwrap();
+        assert!(server.is_running());
+        let about: Value = server.client.graphql("aboutServer", "{ aboutServer { version } }", json!({}), None).unwrap();
+        println!("{about}");
+        let pid = server.child.as_ref().unwrap().id();
+        drop(server);
+        #[cfg(target_os = "linux")]
+        assert!(!Path::new(&format!("/proc/{pid}")).exists(), "o Java ficou aberto");
+        let _ = pid;
     }
 
     #[test]

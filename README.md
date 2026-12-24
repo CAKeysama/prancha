@@ -63,7 +63,7 @@ Para isso, ele lê o arquivo `latest.json` da release mais recente no GitHub e, 
 
 ### Requisitos
 
-- Windows 10 ou 11 de 64 bits. Por enquanto, o Windows é o único sistema com instalador.
+- Windows 10 ou 11 de 64 bits. Por enquanto, o Windows é o único computador com instalador publicado; a versão para Linux está em teste (ver [Linux](#linux)).
 - WebView2, que já vem no Windows 11. Se faltar, o instalador baixa.
 
 ## Desenvolvimento
@@ -81,6 +81,19 @@ Para isso, ele lê o arquivo `latest.json` da release mais recente no GitHub e, 
 > pode falhar (limite de 260 caracteres). Use uma pasta de build curta:
 > `set CARGO_TARGET_DIR=C:\Users\<você>\.cache\prancha-target` (PowerShell: `$env:CARGO_TARGET_DIR=...`).
 
+### Linux
+
+O aplicativo compila e abre no Linux, mas ainda não sai nas releases. O CI gera um AppImage e um `.deb` de teste a cada PR (artefato `prancha-linux`). O AppImage é feito no Ubuntu 22.04 e precisa de uma distribuição da mesma época ou mais nova.
+
+Para compilar no Ubuntu ou no Debian, além do Node.js e do Rust:
+
+```bash
+sudo apt install build-essential file patchelf libwebkit2gtk-4.1-dev librsvg2-dev
+npm run tauri build
+```
+
+`scripts/linux-smoke.mjs` abre o aplicativo compilado, importa uma pasta e confere a capa e uma página. Precisa de `webkit2gtk-driver` e, sem monitor, de `xvfb`. O que muda em relação ao Windows está em [Linux](docs/ARCHITECTURE.md#linux).
+
 ### Executar
 
 ```bash
@@ -89,7 +102,7 @@ npm run tauri dev
 ```
 
 O frontend roda em `http://localhost:1420` com recarga automática; o backend Rust é recompilado ao salvar.
-Os dados ficam em `%APPDATA%\app.prancha.desktop`. Para usar outra pasta (testes, modo portátil):
+Os dados ficam em `%APPDATA%\app.prancha.desktop` no Windows e em `~/.local/share/app.prancha.desktop` no Linux. Para usar outra pasta (testes, modo portátil):
 `PRANCHA_DATA_DIR=C:\caminho\dados`.
 
 ### Testes

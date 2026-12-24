@@ -133,7 +133,18 @@ pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     (ok != 0).then_some(available)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: a estrutura só tem números, e zero vale para todos.
+    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: o caminho termina em zero e o ponteiro de saída aponta para uma variável desta função.
+    let ok = unsafe { libc::statvfs(path.as_ptr(), &mut stats) };
+    (ok == 0).then(|| stats.f_bavail as u64 * stats.f_frsize as u64)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn free_space(_dir: &Path) -> Option<u64> {
     None
 }

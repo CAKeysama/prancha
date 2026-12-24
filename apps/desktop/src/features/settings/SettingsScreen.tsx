@@ -27,7 +27,7 @@ import type { AppInfo, SortKey, StorageInfo } from "@prancha/shared/domain/types
 import { api, errorMessage } from "@prancha/shared/services/api";
 import { onCoversProgress } from "@prancha/shared/services/events";
 import { useSettings } from "../../app/settings-context";
-import { DEVICE, IS_ANDROID, useCompact } from "../../app/platform";
+import { DEVICE, IS_ANDROID, IS_LINUX, useCompact } from "../../app/platform";
 import { SearchBar } from "../../components/Compact";
 import { useNav } from "../../app/navigation";
 import { useOnboarding } from "../onboarding/onboarding-context";
@@ -898,7 +898,7 @@ function PrivacySection() {
  */
 const ANDROID_HIDDEN = new Set(["roda", "atalhos", "pasta", "zonas", "pastas", "diagnostico-pasta"]);
 /** Os cookies dos sites só ficam no aparelho no Android: no Windows, cada verificação abre uma janela anônima. */
-const DESKTOP_HIDDEN = new Set(["cookies"]);
+const DESKTOP_HIDDEN = new Set(IS_LINUX ? ["cookies", "verificacao-automatica"] : ["cookies"]);
 const shown = (e: SettingEntry) => (IS_ANDROID ? !ANDROID_HIDDEN.has(e.id) : !DESKTOP_HIDDEN.has(e.id));
 
 /** Rede só existe com as Fontes de leitura instaladas: sem elas, nada do app abre sites de fontes. */

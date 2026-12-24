@@ -324,6 +324,8 @@ fn device(conn: &Connection) -> AppResult<Value> {
     let name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()
+        // O shell do Linux não exporta o HOSTNAME para os programas abertos pelo menu.
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok().filter(|_| cfg!(target_os = "linux")))
         .map(|n| n.trim().chars().take(80).collect::<String>())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| if platform == "android" { "Android".into() } else { "Computador".into() });
