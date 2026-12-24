@@ -27,3 +27,21 @@ if [ -z "$pid" ]; then
   exit 1
 fi
 echo "O app abriu e continua aberto (processo $pid)."
+# O processo aberto não garante a tela: a primeira abertura mostra as boas-vindas, e o texto delas vem do núcleo e da
+# interface prontos. O WebView só entrega o texto depois do primeiro pedido de acessibilidade, por isso as tentativas.
+for _ in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/tela.xml > /dev/null 2>&1 || true
+  adb shell cat /sdcard/tela.xml > "$out/tela.xml" 2> /dev/null || true
+  if grep -q 'Boas-vindas' "$out/tela.xml"; then
+    echo "A tela de boas-vindas apareceu."
+    exit 0
+  fi
+  sleep 5
+done
+echo "::warning::O app continua aberto, mas o texto das boas-vindas não foi encontrado. Veja tela.png no artefato."
+echo "Textos na tela:"
+grep -oE 'text="[^"]+"' "$out/tela.xml" | head -n 30 || true
+# A imagem também no registro, para conferir sem baixar o artefato.
+echo "tela.png em base64:"
+base64 -w 0 "$out/tela.png" || true
+echo
