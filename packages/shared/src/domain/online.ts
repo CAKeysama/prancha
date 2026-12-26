@@ -25,6 +25,13 @@ export interface RepositoryPreview {
   external: boolean;
 }
 
+/** Uma recomendação do Início: uma obra das fontes que combina com a biblioteca. */
+export interface Suggestion {
+  series: SeriesCard;
+  /** O título da obra da biblioteca que mais puxou esta. */
+  because: string;
+}
+
 /** Só entra na lista o que o Prancha adiciona e usa hoje. */
 export interface RecommendedRepository {
   id: string;

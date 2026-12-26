@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 
 export type Route =
   | { name: "home" }
+  /** "Ver tudo" dos recomendados do Início. */
+  | { name: "suggestions" }
   | { name: "library" }
   | { name: "continue" }
   | { name: "recent" }
@@ -66,6 +68,7 @@ export function sectionOf(stack: Route[]): Route["name"] {
   for (let i = stack.length - 1; i >= 0; i--) {
     const r = stack[i]!;
     if (r.name === "collection") return "collections";
+    if (r.name === "suggestions") return "home";
     if (r.name !== "comic" && r.name !== "series" && r.name !== "reader" && r.name !== "chapter") return r.name;
   }
   return "library";

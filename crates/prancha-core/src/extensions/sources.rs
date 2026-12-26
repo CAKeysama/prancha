@@ -1325,7 +1325,7 @@ const LIBRARY_CHECK_INTERVAL_MS: u64 = 1500;
 /// As capas que vão chegando aparecem na biblioteca no máximo a cada poucos segundos.
 const NEW_COVERS_EVERY: Duration = Duration::from_secs(4);
 
-fn online_enabled(conn: &Connection) -> bool {
+pub(super) fn online_enabled(conn: &Connection) -> bool {
     library::get_setting(conn, "plugins.online").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 

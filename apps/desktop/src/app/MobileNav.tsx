@@ -21,7 +21,7 @@ const MORE_ROUTES = new Set<Route["name"]>(["more", "downloads", "extensions", "
 export function tabOf(stack: Route[]): Tab | null {
   for (let i = stack.length - 1; i >= 0; i--) {
     const name = stack[i]!.name;
-    if (name === "home") return "home";
+    if (name === "home" || name === "suggestions") return "home";
     if (LIBRARY_ROUTES.has(name)) return "library";
     if (name === "explore" || name === "series") return "explore";
     if (MORE_ROUTES.has(name)) return "more";

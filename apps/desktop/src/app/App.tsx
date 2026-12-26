@@ -19,6 +19,7 @@ import { ExploreScreen } from "../features/online/ExploreScreen";
 import { ExtensionsScreen } from "../features/online/ExtensionsScreen";
 import { PluginsScreen } from "../features/online/PluginsScreen";
 import { RepositoriesScreen } from "../features/online/RepositoriesScreen";
+import { SuggestionsScreen } from "../features/library/Suggestions";
 import { SeriesScreen } from "../features/online/SeriesScreen";
 import { ChapterReaderScreen } from "../features/reader/ChapterReaderScreen";
 import { ReaderScreen } from "../features/reader/ReaderScreen";
@@ -53,6 +54,8 @@ function Screen({ route }: { route: Route }) {
   switch (route.name) {
     case "home":
       return <HomeScreen />;
+    case "suggestions":
+      return <SuggestionsScreen />;
     case "library":
       return (
         <LibraryScreen

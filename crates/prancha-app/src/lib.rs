@@ -249,6 +249,16 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                         if let Err(e) = extensions::updates::check_on_startup(&core) {
                             log::warn!("verificação de versões novas das extensões falhou: {e}");
                         }
+                        // Fica até o app fechar: as fontes são consultadas uma vez por dia, também com ele aberto por dias, e
+                        // quem acabou de guardar as primeiras obras não espera a próxima abertura.
+                        loop {
+                            match extensions::suggestions::refresh(&core) {
+                                Ok(true) => log::info!("recomendados: candidatas atualizadas"),
+                                Ok(false) => {}
+                                Err(e) => log::warn!("recomendados não atualizados: {e}"),
+                            }
+                            std::thread::sleep(extensions::suggestions::CHECK_EVERY);
+                        }
                     });
                     Ok(())
                 }
@@ -374,6 +384,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commands::series_set_chapter_sort,
             commands::series_set_hidden_groups,
             commands::series_similar,
+            commands::series_suggestions,
+            commands::series_suggestion_dismiss,
             commands::series_migration_candidates,
             commands::series_migration_preview,
             commands::series_migrate,

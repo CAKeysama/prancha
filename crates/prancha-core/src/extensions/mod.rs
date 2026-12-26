@@ -21,6 +21,7 @@ pub mod signing;
 pub mod similar;
 pub mod solver;
 pub mod sources;
+pub mod suggestions;
 pub mod mihon;
 #[cfg(not(target_os = "android"))]
 pub mod suwayomi;

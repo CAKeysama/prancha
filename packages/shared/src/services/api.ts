@@ -45,6 +45,7 @@ import type {
   MigrationCandidate,
   MigrationPlan,
   SourceSummary,
+  Suggestion,
 } from "../domain/online";
 import type { ReaderMode, ReadingDirection } from "../domain/settings";
 import type { UpdateProgress, UpdatesHistory, UpdatesSnapshot } from "../domain/updates";
@@ -256,6 +257,9 @@ export const api = {
   onlineStop: () => call<void>("online_stop"),
   seriesFollowing: () => call<SeriesCard[]>("series_following"),
   seriesLibrary: () => call<LibrarySeries[]>("series_library"),
+  /** Os recomendados do dia, do melhor para o pior. Calculados no aparelho, sem consultar as fontes. */
+  seriesSuggestions: () => call<Suggestion[]>("series_suggestions"),
+  seriesSuggestionDismiss: (id: number, dismissed: boolean) => call<void>("series_suggestion_dismiss", { id, dismissed }),
   seriesSetFavorite: (id: number, favorite: boolean) => call<void>("series_set_favorite", { id, favorite }),
   seriesSetCollections: (id: number, collectionIds: number[]) => call<void>("series_set_collections", { id, collectionIds }),
   addSeriesToCollection: (collectionId: number, ids: number[]) => call<void>("series_add_to_collection", { collectionId, ids }),
