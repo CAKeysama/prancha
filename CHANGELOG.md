@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.19.1] - 2026-12-26
+
+O ícone do Prancha no Android fica do tamanho certo. No Windows nada muda.
+
+### Correções
+
+- **Ícone no Android**: a logo ocupava o ícone quase inteiro e tinha os cantos cortados. Agora ela aparece completa, com a mesma margem dos outros aplicativos.
+
 ## [0.19.0] - 2026-12-24
 
 O Prancha passa a abrir no Linux, ainda em teste: os pacotes ficam no GitHub Actions e não saem nas releases. No Windows e no Android nada muda no uso.
