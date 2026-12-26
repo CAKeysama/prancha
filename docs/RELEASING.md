@@ -7,7 +7,7 @@ O código passa por três branches, um depois do outro:
 | Branch | Para quê | O que publica |
 |---|---|---|
 | `main` | Onde o código é montado. Todo PR entra aqui, com a versão e as notas | Nada |
-| `early-access` | Prévia para testar antes de todo mundo | Pré-lançamento `vX.Y.Z-ea.N`, que não chega como atualização automática |
+| `early-access` | Prévia para testar antes de todo mundo | Pré-lançamento `vX.Y.Z-ea.N`, que chega sozinho a quem ligou o **Early Access** nas configurações do aplicativo |
 | `live` | A versão oficial | Release `vX.Y.Z`, que os aplicativos instalados baixam sozinhos, a página de downloads e o site |
 
 O código anda de um branch para o seguinte pelo workflow **Promover** (aba Actions → Promover → Run workflow), escolhendo o destino:
@@ -98,7 +98,9 @@ Para ensaiar sem publicar nada, rode o `release.yml` à mão, sem marcar **publi
 
 ### Uma prévia instalada
 
-A prévia é um pré-lançamento: o GitHub não a considera a mais recente, então ela não chega aos aplicativos instalados. Quem quer testar baixa o instalador na página da release e instala por cima da versão oficial. O aplicativo e o instalador mostram o número da prévia (0.15.0-ea.2); o MSI, que só aceita números, mostra 0.15.0.2. Quando a versão oficial sair, quem está na prévia recebe a atualização normalmente, porque 0.15.0 é maior que 0.15.0-ea.2.
+A prévia é um pré-lançamento: o GitHub não a considera a mais recente, então quem não pediu não a recebe. Para receber, a pessoa liga **Configurações → Atualizações → Early Access**, no PC ou no Android. A opção vale para aquele aparelho, e o aplicativo passa a oferecer a versão mais nova entre as prévias e as oficiais. Também dá para baixar o instalador ou o APK na página da release e instalar por cima.
+
+O aplicativo e o instalador mostram o número da prévia (0.15.0-ea.2); o MSI, que só aceita números, mostra 0.15.0.2. Quando a versão oficial sair, quem está na prévia recebe a atualização normalmente, porque 0.15.0 é maior que 0.15.0-ea.2. Quem desliga o Early Access continua na prévia instalada até sair uma versão oficial mais nova: o Prancha não volta para uma versão anterior.
 
 ## Proteção dos branches
 

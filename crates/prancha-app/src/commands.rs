@@ -1027,14 +1027,38 @@ async fn update_snapshot(app: &AppHandle, core: &Arc<Core>) -> AppResult<updates
     blocking(core, move |c| updates::snapshot(&c.db(), &current, needs_admin)).await
 }
 
-/// Procura a versão estável mais recente e descarta o que não vier das releases oficiais.
+/// O canal da pessoa: se está no Early Access e onde fica o `latest.json` que vale para ela. Sem ele, é o endereço
+/// fixo da versão oficial mais recente, que não gasta o limite da API do GitHub.
+#[cfg(any(desktop, target_os = "android"))]
+async fn update_channel(app: &AppHandle, core: &Arc<Core>) -> AppResult<(bool, String)> {
+    let stable = release_endpoint(app);
+    let early = blocking(core, |c| updates::early_access(&c.db())).await?;
+    let Some(api) = updates::releases_api(&stable).filter(|_| early) else {
+        return Ok((early, stable));
+    };
+    let found = match updates::fetch_releases(&api).await {
+        Ok(raw) => updates::early_access_endpoint(&stable, &raw).map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    match found {
+        Ok(endpoint) => Ok((early, endpoint.unwrap_or(stable))),
+        Err(e) => {
+            updates::log(&core.paths.data_dir, &format!("consulta do Early Access: {e}"));
+            Err(AppError::user("network", "Não foi possível falar com o GitHub. Verifique sua conexão e tente novamente."))
+        }
+    }
+}
+
+/// Procura a versão mais nova do canal da pessoa e descarta o que não vier das releases oficiais.
 #[cfg(desktop)]
-async fn find_update(app: &AppHandle, core: &Core) -> AppResult<Option<Update>> {
+async fn find_update(app: &AppHandle, core: &Arc<Core>) -> AppResult<Option<Update>> {
+    let (early, manifest) = update_channel(app, core).await?;
+    let manifest = manifest.parse().map_err(|e| AppError::user("internal", format!("Endereço de atualização inválido: {e}")))?;
     let builder = app
         .updater_builder()
         .timeout(updates::CHECK_TIMEOUT)
-        .version_comparator(|current, remote| updates::is_newer(&current, &remote.version));
-    let result = match builder.build() {
+        .version_comparator(move |current, remote| updates::is_newer(&current, &remote.version, early));
+    let result = match builder.endpoints(vec![manifest]).and_then(|b| b.build()) {
         Ok(updater) => updater.check().await,
         Err(e) => Err(e),
     };
@@ -1057,16 +1081,16 @@ async fn find_update(app: &AppHandle, core: &Core) -> AppResult<Option<Update>> 
     }))
 }
 
-/// Procura no `latest.json` o APK de uma versão estável mais nova, para a arquitetura deste celular.
+/// Procura no `latest.json` do canal da pessoa o APK de uma versão mais nova, para a arquitetura deste celular.
 #[cfg(target_os = "android")]
-async fn find_apk(app: &AppHandle, core: &Core) -> AppResult<Option<updates::ApkUpdate>> {
-    let endpoint = release_endpoint(app);
-    let manifest = updates::fetch_manifest(&endpoint).await.map_err(|e| {
+async fn find_apk(app: &AppHandle, core: &Arc<Core>) -> AppResult<Option<updates::ApkUpdate>> {
+    let (early, address) = update_channel(app, core).await?;
+    let manifest = updates::fetch_manifest(&address).await.map_err(|e| {
         updates::log(&core.paths.data_dir, &format!("consulta: {e}"));
         AppError::user("network", "Não foi possível falar com o GitHub. Verifique sua conexão e tente novamente.")
     })?;
     let current = app.package_info().version.clone();
-    Ok(updates::apk_from_manifest(&manifest, &current, &endpoint, std::env::consts::ARCH))
+    Ok(updates::apk_from_manifest(&manifest, &current, &release_endpoint(app), std::env::consts::ARCH, early))
 }
 
 #[cfg(any(desktop, target_os = "android"))]
@@ -1333,9 +1357,11 @@ pub fn updates_cancel(session: Updates<'_>) {
 pub async fn updates_history(app: AppHandle, state: S<'_>, force: bool) -> AppResult<updates::History> {
     let fresh = blocking(&state, |c| updates::history_is_fresh(&c.db())).await?;
     let url = updates::releases_api(&release_endpoint(&app));
+    let current = app.package_info().version.clone();
+    let early = blocking(&state, |c| updates::early_access(&c.db())).await?;
     let stale = match url.filter(|_| updates::ENABLED && (force || !fresh)) {
         None => false,
-        Some(url) => match updates::fetch_releases(&url).await {
+        Some(url) => match updates::fetch_releases(&url).await.and_then(|raw| updates::parse_releases(&raw, &current, early).map_err(|e| e.to_string())) {
             Ok(releases) => {
                 let saved = releases.clone();
                 blocking(&state, move |c| updates::store_history(&c.db(), &saved)).await?;

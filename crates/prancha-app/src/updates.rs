@@ -1,5 +1,5 @@
 //! Atualizações do aplicativo. As GitHub Releases são a fonte oficial: o plugin do Tauri lê o `latest.json`
-//! da release estável mais recente e confere a assinatura do pacote. Aqui ficam a decisão do que oferecer,
+//! da release estável mais recente (ou, com o Early Access ligado, da prévia mais nova) e confere a assinatura do pacote. Aqui ficam a decisão do que oferecer,
 //! as conferências extras e o estado que precisa sobreviver a um fechamento no meio da atualização.
 
 use std::fs::{self, OpenOptions};
@@ -27,6 +27,8 @@ use crate::notifications::{self, Event, Kind, NewNotification};
 
 const STATE_KEY: &str = "updates.state";
 const RELEASES_KEY: &str = "updates.releases";
+/// A opção "Early Access" das Configurações. Vale só para este aparelho.
+const EARLY_ACCESS_KEY: &str = "updates.earlyAccess";
 /// `set_setting` recusa valores acima de 64 KB.
 const MAX_CACHE_BYTES: usize = 60 * 1024;
 const MAX_NOTES_BYTES: usize = 16 * 1024;
@@ -120,9 +122,24 @@ pub struct Session {
 // Versões
 // ---------------------------------------------------------------------------
 
-/// Só versão estável e maior que a instalada vira atualização.
-pub fn is_newer(current: &Version, remote: &Version) -> bool {
-    remote.pre.is_empty() && remote > current
+/// Uma prévia do branch `early-access`: X.Y.Z-ea.N. Outros sufixos nunca são oferecidos.
+fn is_preview(version: &Version) -> bool {
+    version.pre.strip_prefix("ea.").is_some_and(|n| n.parse::<u64>().is_ok())
+}
+
+/// Quem pode receber a versão: a estável, todo mundo; a prévia, só quem está no Early Access.
+fn is_offered(version: &Version, early_access: bool) -> bool {
+    version.pre.is_empty() || (early_access && is_preview(version))
+}
+
+/// Só versão oferecida neste canal e maior que a instalada vira atualização. A oficial é maior que as prévias dela
+/// (0.20.0 > 0.20.0-ea.2), então quem está numa prévia sempre chega à oficial, mesmo depois de sair do Early Access.
+pub fn is_newer(current: &Version, remote: &Version, early_access: bool) -> bool {
+    is_offered(remote, early_access) && remote > current
+}
+
+pub fn early_access(conn: &Connection) -> AppResult<bool> {
+    Ok(library::get_setting(conn, EARLY_ACCESS_KEY)?.and_then(|v| v.as_bool()).unwrap_or(false))
 }
 
 fn parse(version: &Option<String>) -> Option<Version> {
@@ -212,9 +229,12 @@ pub fn snapshot(conn: &Connection, current: &Version, needs_admin: bool) -> AppR
         release: releases.iter().find(|r| r.version == version).cloned(),
         version,
     });
+    // Quem acabou de sair do Early Access não vê mais a prévia encontrada antes.
+    let early = early_access(conn)?;
+    let available = state.available.filter(|a| Version::parse(&a.version).is_ok_and(|v| is_offered(&v, early)));
     Ok(Snapshot {
         current_version: current.to_string(),
-        available: state.available,
+        available,
         declined_version: state.declined_version,
         failed_version: state.failed_version,
         welcome,
@@ -334,7 +354,7 @@ pub fn releases_api(endpoint: &str) -> Option<String> {
     let base = releases_base(endpoint)?;
     let repo = base.strip_prefix("https://github.com/").and_then(|b| b.strip_suffix("/releases"));
     Some(match repo {
-        Some(repo) => format!("https://api.github.com/repos/{repo}/releases?per_page=50"),
+        Some(repo) => format!("https://api.github.com/repos/{repo}/releases?per_page=100"),
         // Só o servidor local do teste de atualização cai aqui: ver apps/desktop/tests/update/.
         None => format!("{base}/api"),
     })
@@ -373,16 +393,42 @@ struct GithubRelease {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
 }
 
-/// Lê a resposta da API do GitHub: só versões estáveis, da mais nova para a mais antiga.
-pub fn parse_releases(raw: &str) -> Result<Vec<ReleaseInfo>, serde_json::Error> {
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+}
+
+impl GithubRelease {
+    /// A versão publicada: uma estável, ou uma prévia marcada como pré-lançamento. O resto não conta.
+    fn published_version(&self) -> Option<Version> {
+        let version = Version::parse(self.tag_name.trim_start_matches('v')).ok()?;
+        (!self.draft && if self.prerelease { is_preview(&version) } else { version.pre.is_empty() }).then_some(version)
+    }
+}
+
+/// O `latest.json` da maior versão publicada, contando as prévias. O endereço fixo `releases/latest` do GitHub nunca
+/// aponta para um pré-lançamento, então quem está no Early Access procura pela lista de releases.
+pub fn early_access_endpoint(endpoint: &str, raw: &str) -> Result<Option<String>, serde_json::Error> {
     let list: Vec<GithubRelease> = serde_json::from_str(raw)?;
+    let with_manifest = list.iter().filter(|r| r.assets.iter().any(|a| a.name == "latest.json"));
+    let newest = with_manifest.filter_map(GithubRelease::published_version).max();
+    Ok(newest.and_then(|v| Some(format!("{}/download/v{v}/latest.json", releases_base(endpoint)?))))
+}
+
+/// Lê a resposta da API do GitHub, da versão mais nova para a mais antiga: as estáveis, a instalada e, no Early Access,
+/// as prévias que ainda não viraram versão oficial.
+pub fn parse_releases(raw: &str, current: &Version, early_access: bool) -> Result<Vec<ReleaseInfo>, serde_json::Error> {
+    let list: Vec<GithubRelease> = serde_json::from_str(raw)?;
+    let newest_stable = list.iter().filter_map(GithubRelease::published_version).filter(|v| v.pre.is_empty()).max();
+    let listed = |v: &Version| v.pre.is_empty() || v == current || (early_access && Some(v) > newest_stable.as_ref());
     let mut releases: Vec<(Version, ReleaseInfo)> = list
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
         .filter_map(|r| {
-            let version = Version::parse(r.tag_name.trim_start_matches('v')).ok().filter(|v| v.pre.is_empty())?;
+            let version = r.published_version().filter(listed)?;
             let info = ReleaseInfo {
                 version: version.to_string(),
                 name: r.name.unwrap_or_else(|| format!("Prancha v{version}")),
@@ -397,7 +443,8 @@ pub fn parse_releases(raw: &str) -> Result<Vec<ReleaseInfo>, serde_json::Error> 
     Ok(releases.into_iter().map(|(_, info)| info).collect())
 }
 
-pub async fn fetch_releases(url: &str) -> Result<Vec<ReleaseInfo>, String> {
+/// A lista de releases, como a API do GitHub responde.
+pub async fn fetch_releases(url: &str) -> Result<String, String> {
     // O plugin instala este mesmo provedor TLS ao consultar; quem chegar primeiro vale.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = reqwest::Client::builder().user_agent("Prancha").timeout(CHECK_TIMEOUT).build().map_err(|e| e.to_string())?;
@@ -409,8 +456,7 @@ pub async fn fetch_releases(url: &str) -> Result<Vec<ReleaseInfo>, String> {
         .await
         .and_then(|r| r.error_for_status())
         .map_err(|e| e.to_string())?;
-    let body = response.text().await.map_err(|e| e.to_string())?;
-    parse_releases(&body).map_err(|e| e.to_string())
+    response.text().await.map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -443,11 +489,11 @@ pub struct ApkUpdate {
     pub sha256: String,
 }
 
-/// As mesmas regras do desktop: versão estável e maior, pacote nas releases oficiais, assinatura e SHA-256 anunciados.
+/// As mesmas regras do desktop: versão do canal e maior, pacote nas releases oficiais, assinatura e SHA-256 anunciados.
 #[cfg(any(test, target_os = "android"))]
-pub fn apk_from_manifest(manifest: &Value, current: &Version, endpoint: &str, arch: &str) -> Option<ApkUpdate> {
+pub fn apk_from_manifest(manifest: &Value, current: &Version, endpoint: &str, arch: &str, early_access: bool) -> Option<ApkUpdate> {
     let version = Version::parse(manifest["version"].as_str()?.trim_start_matches('v')).ok()?;
-    if !is_newer(current, &version) {
+    if !is_newer(current, &version, early_access) {
         return None;
     }
     let version = version.to_string();
@@ -518,7 +564,7 @@ pub fn verify_apk(path: &Path, update: &ApkUpdate, pubkey: &str) -> Result<(), A
     Ok(())
 }
 
-/// O `latest.json` da release mais recente, o mesmo que o plugin lê no desktop.
+/// O `latest.json` de uma release, o mesmo que o plugin lê no desktop.
 #[cfg(target_os = "android")]
 pub async fn fetch_manifest(endpoint: &str) -> Result<Value, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -601,16 +647,45 @@ mod tests {
 
     #[test]
     fn compares_versions_by_number_and_never_offers_previews() {
-        assert!(!is_newer(&v("1.2.3"), &v("1.2.3")), "igual");
-        assert!(!is_newer(&v("1.2.3"), &v("1.2.2")), "inferior");
-        assert!(is_newer(&v("1.2.3"), &v("1.2.4")), "PATCH");
-        assert!(is_newer(&v("1.2.3"), &v("1.3.0")), "MINOR");
-        assert!(is_newer(&v("1.2.3"), &v("2.0.0")), "MAJOR");
-        assert!(is_newer(&v("1.2.9"), &v("1.2.10")), "dois dígitos em PATCH");
-        assert!(is_newer(&v("1.9.0"), &v("1.10.0")), "dois dígitos em MINOR");
-        assert!(is_newer(&v("9.0.0"), &v("10.0.0")), "dois dígitos em MAJOR");
-        assert!(!is_newer(&v("1.2.10"), &v("1.2.9")), "texto diria o contrário");
-        assert!(!is_newer(&v("1.2.3"), &v("1.3.0-beta.1")), "pré-lançamento");
+        assert!(!is_newer(&v("1.2.3"), &v("1.2.3"), false), "igual");
+        assert!(!is_newer(&v("1.2.3"), &v("1.2.2"), false), "inferior");
+        assert!(is_newer(&v("1.2.3"), &v("1.2.4"), false), "PATCH");
+        assert!(is_newer(&v("1.2.3"), &v("1.3.0"), false), "MINOR");
+        assert!(is_newer(&v("1.2.3"), &v("2.0.0"), false), "MAJOR");
+        assert!(is_newer(&v("1.2.9"), &v("1.2.10"), false), "dois dígitos em PATCH");
+        assert!(is_newer(&v("1.9.0"), &v("1.10.0"), false), "dois dígitos em MINOR");
+        assert!(is_newer(&v("9.0.0"), &v("10.0.0"), false), "dois dígitos em MAJOR");
+        assert!(!is_newer(&v("1.2.10"), &v("1.2.9"), false), "texto diria o contrário");
+        assert!(!is_newer(&v("1.2.3"), &v("1.3.0-beta.1"), false), "pré-lançamento");
+    }
+
+    #[test]
+    fn early_access_also_offers_previews_and_always_reaches_the_official_version() {
+        assert!(is_newer(&v("0.19.0"), &v("0.20.0-ea.1"), true), "prévia da próxima versão");
+        assert!(is_newer(&v("0.20.0-ea.1"), &v("0.20.0-ea.2"), true), "prévia seguinte");
+        assert!(is_newer(&v("0.20.0-ea.9"), &v("0.20.0-ea.10"), true), "dois dígitos");
+        assert!(is_newer(&v("0.19.0"), &v("0.19.1"), true), "as estáveis continuam chegando");
+        assert!(!is_newer(&v("0.20.0"), &v("0.20.0-ea.3"), true), "prévia da versão já instalada");
+        assert!(!is_newer(&v("0.19.0"), &v("0.20.0-beta.1"), true), "outro sufixo não é do Early Access");
+        assert!(!is_newer(&v("0.19.0"), &v("0.20.0-ea.x"), true), "sem número");
+        // Desligado: nenhuma prévia, mas quem ficou numa delas recebe a oficial.
+        assert!(!is_newer(&v("0.19.0"), &v("0.20.0-ea.1"), false));
+        assert!(!is_newer(&v("0.20.0-ea.1"), &v("0.20.0-ea.2"), false));
+        assert!(is_newer(&v("0.20.0-ea.2"), &v("0.20.0"), false));
+    }
+
+    #[test]
+    fn early_access_starts_off_and_leaving_it_hides_the_preview_already_found() {
+        let conn = db::open_in_memory().unwrap();
+        assert!(!early_access(&conn).unwrap());
+        library::set_setting(&conn, EARLY_ACCESS_KEY, &json!(true)).unwrap();
+        assert!(early_access(&conn).unwrap());
+        record_check(&conn, &v("0.19.0"), Some(release("0.20.0-ea.1"))).unwrap();
+        assert_eq!(snapshot(&conn, &v("0.19.0"), false).unwrap().available.unwrap().version, "0.20.0-ea.1");
+        library::set_setting(&conn, EARLY_ACCESS_KEY, &json!(false)).unwrap();
+        assert_eq!(snapshot(&conn, &v("0.19.0"), false).unwrap().available, None);
+        record_check(&conn, &v("0.19.0"), Some(release("0.19.1"))).unwrap();
+        assert_eq!(snapshot(&conn, &v("0.19.0"), false).unwrap().available.unwrap().version, "0.19.1", "a estável continua oferecida");
     }
 
     #[test]
@@ -791,13 +866,18 @@ mod tests {
 
     #[test]
     fn the_android_app_takes_only_its_own_official_apk_from_a_newer_version() {
-        let found = apk_from_manifest(&apk_manifest("9.9.9", apk_platform("9.9.9")), &v("9.9.8"), ENDPOINT, "aarch64").expect("versão nova com APK");
+        let found = apk_from_manifest(&apk_manifest("9.9.9", apk_platform("9.9.9")), &v("9.9.8"), ENDPOINT, "aarch64", false).expect("versão nova com APK");
         assert_eq!(found.release.version, "9.9.9");
         assert_eq!(found.release.url, "https://github.com/CAKeysama/prancha/releases/tag/v9.9.9");
         assert_eq!(found.release.notes, "## Novidades\n- No celular");
         assert!(found.url.ends_with("/v9.9.9/Prancha_9.9.9_android-arm64.apk"));
 
-        let none = |manifest: Value, current: &str, arch: &str| apk_from_manifest(&manifest, &v(current), ENDPOINT, arch).is_none();
+        // Com o Early Access, o APK de uma prévia também serve; a mesma origem e a mesma versão continuam exigidas.
+        let preview = apk_manifest("9.9.10-ea.1", apk_platform("9.9.10-ea.1"));
+        assert_eq!(apk_from_manifest(&preview, &v("9.9.9"), ENDPOINT, "aarch64", true).unwrap().release.version, "9.9.10-ea.1");
+        assert!(apk_from_manifest(&preview, &v("9.9.9"), ENDPOINT, "aarch64", false).is_none());
+
+        let none = |manifest: Value, current: &str, arch: &str| apk_from_manifest(&manifest, &v(current), ENDPOINT, arch, false).is_none();
         assert!(none(apk_manifest("9.9.9", apk_platform("9.9.9")), "9.9.9", "aarch64"), "mesma versão");
         assert!(none(apk_manifest("10.0.0-beta.1", apk_platform("10.0.0-beta.1")), "9.9.8", "aarch64"), "prévia");
         assert!(none(apk_manifest("9.9.9", apk_platform("9.9.9")), "9.9.8", "x86_64"), "sem APK para a arquitetura");
@@ -823,7 +903,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Prancha.apk");
         fs::write(&path, TEST_APK).unwrap();
-        let update = apk_from_manifest(&apk_manifest("9.9.9", apk_platform("9.9.9")), &v("9.9.8"), ENDPOINT, "aarch64").unwrap();
+        let update = apk_from_manifest(&apk_manifest("9.9.9", apk_platform("9.9.9")), &v("9.9.8"), ENDPOINT, "aarch64", false).unwrap();
         assert_eq!(verify_apk(&path, &update, TEST_PUBKEY), Ok(()));
 
         // Arquivo trocado: a assinatura já recusa, antes do SHA-256.
@@ -853,7 +933,7 @@ mod tests {
     #[test]
     fn release_urls_come_from_the_configured_repository() {
         assert_eq!(release_page(ENDPOINT, "1.3.0").unwrap(), "https://github.com/CAKeysama/prancha/releases/tag/v1.3.0");
-        assert_eq!(releases_api(ENDPOINT).unwrap(), "https://api.github.com/repos/CAKeysama/prancha/releases?per_page=50");
+        assert_eq!(releases_api(ENDPOINT).unwrap(), "https://api.github.com/repos/CAKeysama/prancha/releases?per_page=100");
     }
 
     #[test]
@@ -867,11 +947,43 @@ mod tests {
             { "tag_name": "v1.2.10", "name": null, "body": null, "published_at": null, "html_url": "u6", "draft": false, "prerelease": false },
         ])
         .to_string();
-        let releases = parse_releases(&raw).unwrap();
+        let releases = parse_releases(&raw, &v("1.2.9"), false).unwrap();
         assert_eq!(releases.iter().map(|r| r.version.as_str()).collect::<Vec<_>>(), ["1.2.10", "1.2.9"]);
         assert_eq!(releases[0].name, "Prancha v1.2.10");
         assert_eq!(releases[0].notes, "");
-        assert!(parse_releases("{\"message\":\"rate limit\"}").is_err());
+        assert!(parse_releases("{\"message\":\"rate limit\"}", &v("1.2.9"), false).is_err());
+    }
+
+    /// Uma release como a API do GitHub responde, fora de ordem de propósito nos testes.
+    fn github(tag: &str, prerelease: bool, assets: &[&str]) -> Value {
+        let assets: Vec<Value> = assets.iter().map(|name| json!({ "name": name })).collect();
+        json!({ "tag_name": tag, "name": tag, "body": "", "html_url": "u", "draft": false, "prerelease": prerelease, "assets": assets })
+    }
+
+    #[test]
+    fn early_access_reads_the_manifest_of_the_newest_published_version() {
+        const FILES: &[&str] = &["Prancha.exe", "latest.json"];
+        let find = |list: Value| early_access_endpoint(ENDPOINT, &list.to_string()).unwrap();
+        let manifest = |version: &str| Some(format!("https://github.com/CAKeysama/prancha/releases/download/v{version}/latest.json"));
+        let list = json!([github("v0.19.0", false, FILES), github("v0.20.0-ea.10", true, FILES), github("v0.20.0-ea.9", true, FILES)]);
+        assert_eq!(find(list), manifest("0.20.0-ea.10"));
+        let list = json!([github("v0.20.0-ea.2", true, FILES), github("v0.20.0", false, FILES)]);
+        assert_eq!(find(list), manifest("0.20.0"), "a oficial passa a prévia dela");
+        let mut draft = github("v0.22.0", false, FILES);
+        draft["draft"] = json!(true);
+        let ignored = json!([draft, github("v0.21.0-ea.1", true, &["Prancha.exe"]), github("v0.21.0-beta.1", true, FILES), github("ferramentas", true, FILES), github("v0.19.0", false, FILES)]);
+        assert_eq!(find(ignored), manifest("0.19.0"), "rascunho, sem latest.json e outros sufixos ficam de fora");
+        assert_eq!(find(json!([])), None);
+        assert!(early_access_endpoint(ENDPOINT, "{\"message\":\"rate limit\"}").is_err());
+    }
+
+    #[test]
+    fn history_shows_only_the_previews_that_matter_to_who_is_looking() {
+        let raw = json!([github("v0.19.0-ea.1", true, &[]), github("v0.20.0-ea.1", true, &[]), github("v0.19.0", false, &[]), github("v0.20.0-ea.2", true, &[])]).to_string();
+        let versions = |current: &str, early: bool| parse_releases(&raw, &v(current), early).unwrap().into_iter().map(|r| r.version).collect::<Vec<_>>();
+        assert_eq!(versions("0.19.0", false), ["0.19.0"]);
+        assert_eq!(versions("0.19.0", true), ["0.20.0-ea.2", "0.20.0-ea.1", "0.19.0"], "sem as prévias que já viraram versão oficial");
+        assert_eq!(versions("0.20.0-ea.1", false), ["0.20.0-ea.1", "0.19.0"], "a instalada sempre aparece");
     }
 
     #[test]

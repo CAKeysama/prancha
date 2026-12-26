@@ -393,6 +393,65 @@ describe("seção Atualizações", () => {
   });
 });
 
+describe("Early Access", () => {
+  const preview: ReleaseInfo = { ...release, version: "1.4.0-ea.1", name: "Prancha v1.4.0-ea.1" };
+  const openOption = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Configurações" }));
+    await user.click(within(await screen.findByRole("navigation", { name: "Categorias das configurações" })).getByRole("button", { name: "Atualizações" }));
+    return screen.findByRole("switch", { name: "Early Access" });
+  };
+
+  it("começa desligado; ligar salva a escolha, procura de novo e oferece a prévia", async () => {
+    checkResult = () => base;
+    start();
+    const user = userEvent.setup();
+    const option = await openOption(user);
+    expect(option.getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(count("updates_check")).toBe(1));
+
+    checkResult = () => ({ ...base, available: preview });
+    await user.click(option);
+    await screen.findByText("Nova versão: v1.4.0-ea.1");
+    expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "updates.earlyAccess")?.args.value).toBe(true);
+    const order = calls.map((c) => c.cmd);
+    expect(order.lastIndexOf("updates_check")).toBeGreaterThan(order.lastIndexOf("set_setting"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a consulta que já estava em andamento, do outro canal, não vale como resposta", async () => {
+    let finishFirst!: (s: UpdatesSnapshot) => void;
+    checkResult = () => new Promise((resolve) => (finishFirst = resolve));
+    start();
+    const user = userEvent.setup();
+    const option = await openOption(user);
+    await waitFor(() => expect(count("updates_check")).toBe(1));
+    checkResult = () => ({ ...base, available: preview });
+    await user.click(option);
+    expect(count("updates_check")).toBe(1);
+    finishFirst(base);
+    await screen.findByText("Nova versão: v1.4.0-ea.1");
+    expect(count("updates_check")).toBe(2);
+  });
+
+  it("desligar sem internet tira a prévia da tela e mostra o motivo", async () => {
+    checkResult = () => ({ ...base, available: preview, declinedVersion: preview.version });
+    start();
+    const user = userEvent.setup();
+    const option = await openOption(user);
+    await screen.findByText("Nova versão: v1.4.0-ea.1");
+    await user.click(option);
+    await waitFor(() => expect(option.getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(count("updates_check")).toBe(2));
+
+    checkResult = () => {
+      throw { code: "network", message: "Não foi possível falar com o GitHub." };
+    };
+    await user.click(option);
+    await screen.findByText("Não foi possível falar com o GitHub.");
+    expect(screen.queryByText("Nova versão: v1.4.0-ea.1")).toBeNull();
+  });
+});
+
 describe("latest.json", () => {
   const signed = (version: string) => btoa(`untrusted comment: x\nabc\ntrusted comment: timestamp:1\tfile:a.exe\tversion:${version}\ndef\n`);
   const encode = (text: string) => new TextEncoder().encode(text);

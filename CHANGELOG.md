@@ -16,6 +16,18 @@ O Início passa a recomendar obras das suas fontes pelo que você lê, com a con
 - As recomendações usam os gêneros que a fonte informa. Uma fonte que não informa gêneros não entra na lista.
 - Uma vez por dia, com o app aberto, o Prancha pede as listas de populares e recentes a até três fontes, primeiro as que você mais usa. O que você lê não sai do aparelho.
 
+## [0.19.2] - 2026-12-26
+
+Dá para receber as versões novas antes de todo mundo, direto no aplicativo: ligue o Early Access nas configurações.
+
+### Novidades
+
+- **Early Access**: em Configurações → Atualizações, no PC e no Android, uma opção faz o Prancha oferecer também as prévias, assim que saem. Começa desligada e vale só para aquele aparelho. Ao desligar, você continua na versão instalada até sair uma versão oficial mais nova.
+
+### Correções
+
+- O aplicativo Android de uma prévia mostrava o número da versão oficial e, por isso, não receberia nem a prévia seguinte nem a oficial. Agora ele mostra o número da prévia.
+
 ## [0.19.1] - 2026-12-26
 
 O ícone do Prancha no Android fica do tamanho certo. No Windows nada muda.
