@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Só os quadros da logo (assets/app-icon.svg). O azul vem de ic_launcher_background, porque é o
+  sistema que recorta a forma do ícone. Dos 108dp, só os 72dp do centro aparecem: os quadros têm
+  40dp de altura para sobrar margem em qualquer recorte.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.0694444"
+        android:scaleY="0.0694444"
+        android:translateX="34.55556"
+        android:translateY="34">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M36,0H214A36,36 0,0 1,250 36V540A36,36 0,0 1,214 576H36A36,36 0,0 1,0 540V36A36,36 0,0 1,36 0Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M346,0H524A36,36 0,0 1,560 36V222A36,36 0,0 1,524 258H346A36,36 0,0 1,310 222V36A36,36 0,0 1,346 0Z" />
+        <path
+            android:fillAlpha="0.72"
+            android:fillColor="#FFFFFF"
+            android:pathData="M346,318H524A36,36 0,0 1,560 354V540A36,36 0,0 1,524 576H346A36,36 0,0 1,310 540V354A36,36 0,0 1,346 318Z" />
+    </group>
+</vector>
