@@ -1,7 +1,7 @@
 name: Publicar versão
 
-# Cada canal é um branch. O push no `early-access` publica uma prévia vX.Y.Z-ea.N: pré-lançamento, que não chega como
-# atualização automática. O push no `live` publica a versão oficial vX.Y.Z, que chega aos aplicativos instalados. A `main` não
+# Cada canal é um branch. O push no `early-access` publica uma prévia vX.Y.Z-ea.N: pré-lançamento, que só chega a
+# quem ligou o Early Access nas configurações do aplicativo. O push no `live` publica a versão oficial vX.Y.Z, que chega aos aplicativos instalados. A `main` não
 # publica nada: é onde o código é montado. O promover.yml leva a main ao early-access e o early-access ao live. Ver docs/RELEASING.md.
 # Rodar à mão sem marcar "publicar" é um ensaio em qualquer branch: compila e guarda os instaladores, sem publicar nada.
 on:
@@ -298,6 +298,11 @@ jobs:
       - run: npm ci
         if: steps.key.outputs.ready == 'true'
 
+      # O número da prévia também vai no APK: é por ele que o app sabe que a prévia seguinte e a versão oficial são mais novas.
+      - name: Põe o número da prévia
+        if: steps.key.outputs.ready == 'true' && contains(needs.version.outputs.version, '-')
+        run: node scripts/version.mjs preview "$VERSION"
+
       # Só ARM de 64 bits, a arquitetura dos celulares atuais. O mesmo Client ID do MyAnimeList do Windows.
       - name: Gera o APK assinado
         if: steps.key.outputs.ready == 'true'
@@ -403,7 +408,7 @@ jobs:
             export GH_TOKEN="$FALLBACK_TOKEN"
           fi
           node scripts/changelog.mjs "$VERSION" installers/SHA256SUMS.txt ${SINCE:+--desde "$SINCE"} > notes.md
-          # Uma prévia (0.15.0-ea.1) sai como pré-lançamento e nunca vira a mais recente, por isso não chega aos aplicativos instalados.
+          # Uma prévia (0.15.0-ea.1) sai como pré-lançamento e nunca vira a mais recente, por isso só chega a quem está no Early Access.
           preview=""
           case "$VERSION" in *-*) preview="--prerelease" ;; esac
           # Quem vira a mais recente é decidido depois, pela maior versão: publicações em paralelo podem terminar fora de ordem.

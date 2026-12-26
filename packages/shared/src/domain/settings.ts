@@ -71,6 +71,8 @@ export interface Settings {
   "sources.dns": SourcesDns;
   /** Instalar neste aparelho os repositórios e as extensões que a conta tem em outro. */
   "sync.installSources": boolean;
+  /** Early Access: receber também as prévias (X.Y.Z-ea.N). Vale só para este aparelho; quem lê é o backend. */
+  "updates.earlyAccess": boolean;
   /** O que entra na central de notificações. */
   "notifications.chapters": boolean;
   "notifications.updates": boolean;
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "sources.autoVerify": true,
   "sources.dns": "system",
   "sync.installSources": true,
+  "updates.earlyAccess": false,
   "notifications.chapters": true,
   "notifications.updates": true,
   "notifications.downloadsCompleted": true,

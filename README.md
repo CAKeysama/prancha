@@ -61,6 +61,8 @@ A partir da 0.2.0, o Prancha procura versões novas ao abrir e pergunta antes de
 
 Para isso, ele lê o arquivo `latest.json` da release mais recente no GitHub e, nas configurações, o histórico de versões. Nenhum dado da sua biblioteca é enviado. Sem internet, ele abre e funciona normalmente.
 
+Para receber as versões novas antes, ainda em teste, ligue **Early Access** em Configurações → Atualizações, no PC ou no Android.
+
 ### Requisitos
 
 - Windows 10 ou 11 de 64 bits. Por enquanto, o Windows é o único computador com instalador publicado; a versão para Linux está em teste (ver [Linux](#linux)).

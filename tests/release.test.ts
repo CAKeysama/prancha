@@ -189,7 +189,7 @@ Dois.
       const entry = releaseEntry(history, "1.4.0-ea.2", "1.3.1", "2026-05-03");
       expect(entry.version).toBe("1.4.0-ea.2");
       expect(entry.date).toBe("2026-05-03");
-      expect(entry.summary).toMatch(/^Prévia \(acesso antecipado\) da 1\.4\.0, para teste\. Não chega como atualização automática/);
+      expect(entry.summary).toMatch(/^Prévia \(acesso antecipado\) da 1\.4\.0, para teste\. Chega a quem ligou o Early Access nas configurações\. Quatro/);
       expect(entry.summary).not.toContain("1.3.0");
       expect(releaseNotes(entry)).toContain("Lançada em 3 de maio de 2026.");
     });

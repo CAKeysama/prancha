@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error script em JS puro, sem tipos
-import { bumpLevel, compareVersions, newestReleased, nextVersion, parseCommit, review, versionsIn, withChangelogEntry, withPreview, withVersion } from "../scripts/version.mjs";
+import { bumpLevel, compareVersions, newestReleased, nextVersion, parseCommit, review, versionsIn, withAndroidPreview, withChangelogEntry, withPreview, withVersion } from "../scripts/version.mjs";
 
 const files = {
   "package.json": '{\n  "name": "prancha",\n  "version": "1.2.3",\n  "devDependencies": { "x": "1.2.3" }\n}\n',
@@ -116,6 +116,11 @@ describe("prévia", () => {
     const next = JSON.parse(withPreview(conf, "0.15.0-ea.2"));
     expect(next.version).toBe("0.15.0-ea.2");
     expect(next.bundle.windows.wix).toEqual({ language: "pt-BR", version: "0.15.0.2" });
+  });
+
+  it("o APK da prévia também leva o número dela, em vez da versão do package.json", () => {
+    const android = JSON.stringify({ productName: "Prancha", version: "../../../package.json", bundle: { active: true } });
+    expect(JSON.parse(withAndroidPreview(android, "0.15.0-ea.2"))).toEqual({ productName: "Prancha", version: "0.15.0-ea.2", bundle: { active: true } });
   });
 
   it("recusa um formato estranho ou uma prévia de outra versão", () => {

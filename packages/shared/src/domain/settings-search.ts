@@ -84,6 +84,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
 
   { id: "versao", place: "atualizacoes", title: "Versão instalada", description: "A versão do Prancha neste computador.", keywords: ["versão", "número"] },
   { id: "procurar", place: "atualizacoes", title: "Procurar nova versão", description: "Verifica se há atualização e instala.", keywords: ["atualizar", "atualização", "update", "nova versão", "instalar"] },
+  { id: "early-access", place: "atualizacoes", title: "Early Access", description: "Receber as versões novas antes de todo mundo.", keywords: ["acesso antecipado", "prévia", "beta", "teste", "canal"] },
   { id: "historico", place: "atualizacoes", title: "Versões publicadas", description: "As notas de cada versão.", keywords: ["histórico", "novidades", "changelog", "notas", "o que mudou"] },
 
   { id: "myanimelist", place: "integracoes", title: "MyAnimeList", description: "Conecta sua conta para associar as obras e atualizar os capítulos lidos.", keywords: ["mal", "myanimelist", "anime list", "conta", "login", "entrar", "conectar", "desconectar", "sincronizar", "lista", "progresso", "tracker", "rastreador"] },
