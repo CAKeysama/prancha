@@ -24,6 +24,8 @@ interface UpdatesApi {
   install: () => void;
   cancelDownload: () => void;
   check: () => Promise<UpdatesSnapshot>;
+  /** Depois de entrar no Early Access ou sair dele: descarta o que era do outro canal e procura de novo. */
+  recheck: () => Promise<UpdatesSnapshot>;
   closeWelcome: () => void;
 }
 
@@ -48,19 +50,28 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
   const checking = useRef<Promise<UpdatesSnapshot> | null>(null);
   const installing = useRef(false);
 
+  // A janela de novidades já fechada não volta por causa de uma consulta que estava em andamento.
+  const receive = useCallback((next: UpdatesSnapshot) => {
+    setSnapshot((prev) => (next && prev && !prev.welcome ? { ...next, welcome: null } : next));
+    return next;
+  }, []);
+
   const check = useCallback(() => {
     checking.current ??= api
       .updatesCheck()
-      .then((next) => {
-        // A janela de novidades já fechada não volta por causa de uma consulta que estava em andamento.
-        setSnapshot((prev) => (next && prev && !prev.welcome ? { ...next, welcome: null } : next));
-        return next;
-      })
+      .then(receive)
       .finally(() => {
         checking.current = null;
       });
     return checking.current;
-  }, []);
+  }, [receive]);
+
+  const recheck = useCallback(async () => {
+    // Uma consulta que já estava em andamento pode ter começado no outro canal: a resposta dela não serve.
+    await checking.current?.catch(() => undefined);
+    await api.updatesSnapshot().then(receive).catch(() => undefined);
+    return check();
+  }, [check, receive]);
 
   useEffect(() => {
     if (!loaded || started.current) return;
@@ -148,8 +159,9 @@ export function UpdatesProvider({ children }: { children: ReactNode }) {
       install,
       cancelDownload: () => void api.updatesCancel().catch(() => undefined),
       check,
+      recheck,
       closeWelcome,
     };
-  }, [route.name, wizardVisible, snapshot, stage, offerWanted, later, install, check, closeWelcome]);
+  }, [route.name, wizardVisible, snapshot, stage, offerWanted, later, install, check, recheck, closeWelcome]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -5,7 +5,7 @@
 //   node scripts/version.mjs bump [base]    sobe a versão nos cinco arquivos e abre a entrada no CHANGELOG.md
 //   node scripts/version.mjs title "<título>"  confere um título de PR
 //   node scripts/version.mjs released <ref> confere se a ref (um merge na main) trouxe versão nova em relação ao primeiro pai
-//   node scripts/version.mjs preview <X.Y.Z-ea.N>  põe o número da prévia no tauri.conf.json, só para o build (sem commit)
+//   node scripts/version.mjs preview <X.Y.Z-ea.N>  põe o número da prévia no tauri.conf.json do desktop e no do Android, só para o build (sem commit)
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -115,6 +115,14 @@ export function withPreview(tauriConf, version) {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
+/**
+ * O mesmo para o Android, que lê a versão do package.json. Sem isto, o APK de uma prévia se diz 0.15.0 e nunca aceita a prévia
+ * seguinte nem a 0.15.0 oficial. O versionCode sai só do X.Y.Z, e o Android instala por cima quando ele é igual.
+ */
+export function withAndroidPreview(tauriConf, version) {
+  return `${JSON.stringify({ ...JSON.parse(tauriConf), version }, null, 2)}\n`;
+}
+
 /** Tudo o que a verificação do PR confere. Devolve a lista de problemas, vazia quando está tudo certo. */
 export function review({ commits, baseVersion, headVersions, changelog, released = [] }) {
   const problems = [];
@@ -196,7 +204,9 @@ function main([command, arg]) {
   if (command === "preview") {
     const file = join(ROOT, "apps", "desktop", "src-tauri", "tauri.conf.json");
     writeFileSync(file, withPreview(readFileSync(file, "utf8"), arg ?? ""));
-    console.log(`Prévia ${arg}: tauri.conf.json pronto para o build.`);
+    const android = join(ROOT, "apps", "android", "src-tauri", "tauri.conf.json");
+    writeFileSync(android, withAndroidPreview(readFileSync(android, "utf8"), arg));
+    console.log(`Prévia ${arg}: tauri.conf.json do desktop e do Android prontos para o build.`);
     return;
   }
   const base = arg ?? "origin/main";

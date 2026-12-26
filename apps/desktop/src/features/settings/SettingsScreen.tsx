@@ -450,17 +450,19 @@ function DiagnosticsGroup() {
 }
 
 function UpdatesSection() {
-  const { snapshot, check, openOffer } = useUpdates();
+  const { snapshot, check, recheck, openOffer } = useUpdates();
+  const { settings, update } = useSettings();
+  const toast = useToast();
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [history, setHistory] = useState<UpdatesHistory | null>(null);
   const loadHistory = (force: boolean) => void api.updatesHistory(force).then(setHistory).catch(() => undefined);
   useEffect(() => loadHistory(false), []);
-  const verify = async () => {
+  const verify = async (search = check) => {
     setChecking(true);
     setResult(null);
     try {
-      const next = await check();
+      const next = await search();
       setResult(next.available ? null : "O Prancha está na versão mais recente.");
       loadHistory(true);
     } catch (e) {
@@ -468,6 +470,15 @@ function UpdatesSection() {
     } finally {
       setChecking(false);
     }
+  };
+  const changeChannel = async (earlyAccess: boolean) => {
+    try {
+      await update("updates.earlyAccess", earlyAccess);
+    } catch (e) {
+      toast.error("Não foi possível salvar a preferência", errorMessage(e));
+      return;
+    }
+    await verify(recheck);
   };
   const available = snapshot?.available;
   const releases = history?.releases ?? [];
@@ -494,6 +505,14 @@ function UpdatesSection() {
           )}
         </div>
       </SettingRow>
+      <Anchor id="early-access">
+        <Switch
+          label="Early Access"
+          description="Receba as versões novas antes de todo mundo. Elas ainda estão em teste e podem ter falhas."
+          checked={settings["updates.earlyAccess"]}
+          onChange={(v) => void changeChannel(v)}
+        />
+      </Anchor>
       <Anchor id="historico">
         <p className="font-medium">Versões publicadas</p>
         {!history && <p className="text-sm text-muted">Carregando…</p>}

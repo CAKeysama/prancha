@@ -108,7 +108,7 @@ export function releaseEntry(changelog, version, since, today = new Date().toISO
   if (!entries.length) throw new Error(`A versão ${version.split("-")[0]} não está no CHANGELOG.md.`);
   const entry = combineEntries(entries);
   if (!version.includes("-")) return entry;
-  const summary = `Prévia (acesso antecipado) da ${entry.version}, para teste. Não chega como atualização automática: instale por cima da versão oficial. ${entry.summary}`;
+  const summary = `Prévia (acesso antecipado) da ${entry.version}, para teste. Chega a quem ligou o Early Access nas configurações. ${entry.summary}`;
   return { ...entry, version, date: today, summary };
 }
 
