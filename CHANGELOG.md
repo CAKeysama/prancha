@@ -3,6 +3,18 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.19.2] - 2026-12-26
+
+Dá para receber as versões novas antes de todo mundo, direto no aplicativo: ligue o Early Access nas configurações.
+
+### Novidades
+
+- **Early Access**: em Configurações → Atualizações, no PC e no Android, uma opção faz o Prancha oferecer também as prévias, assim que saem. Começa desligada e vale só para aquele aparelho. Ao desligar, você continua na versão instalada até sair uma versão oficial mais nova.
+
+### Correções
+
+- O aplicativo Android de uma prévia mostrava o número da versão oficial e, por isso, não receberia nem a prévia seguinte nem a oficial. Agora ele mostra o número da prévia.
+
 ## [0.19.1] - 2026-12-26
 
 O ícone do Prancha no Android fica do tamanho certo. No Windows nada muda.
