@@ -3,6 +3,24 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.0] - 2026-12-27
+
+O Prancha chega à tela inicial do Android: onze widgets para continuar lendo, ver o que saiu de novo e escolher a próxima leitura.
+
+### Novidades
+
+- **Widgets (Android)**: segure um espaço vazio da tela inicial do celular, toque em **Widgets** e procure o Prancha. Todos mudam de desenho conforme o tamanho que você der a eles.
+- **Para continuar lendo**: Capa, Faixa, Quadro (a cena onde você parou) e Cápsula abrem a leitura na página em que você parou.
+- **Para ver o que há**: Capítulos novos, Prancha (as suas obras nos quadros de uma página) e Estante.
+- **Para escolher a próxima**: Recomendado, com um botão para acompanhar a obra e outro para ver a seguinte, e Sorteio, que escolhe uma obra da sua biblioteca.
+- **Para o dia a dia**: Semana, com a capa do que você leu em cada dia, e Relógio.
+
+### Observações
+
+- Os widgets seguem o tema escolhido nas configurações do Prancha e se atualizam quando você sai do app. Os capítulos novos chegam a eles pela verificação das obras acompanhadas, mesmo com o app fechado.
+- A Semana conta todas as leituras das obras das fontes. Dos arquivos do aparelho, só a última leitura de cada um.
+- As horas do Relógio usam a fonte do celular.
+
 ## [0.21.0] - 2026-12-27
 
 No Android, segurar o ícone do Prancha mostra atalhos, inclusive para trocar o próprio ícone entre azul, claro e escuro.
