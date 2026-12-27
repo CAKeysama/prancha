@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.1] - 2026-12-27
+
+Nada muda no aplicativo: acertos na verificação automática do Android.
+
+### Correções
+
+- **Verificação dos widgets no emulador**: o teste toca no widget antes de mudar a resolução da tela, porque essa mudança às vezes faz a tela inicial do emulador voltar ao arranjo padrão.
+- **Google Play Services no emulador**: fica desligado durante os testes. Ele se atualizava sozinho no meio deles, e o Android fechava o app junto.
+
 ## [0.22.0] - 2026-12-27
 
 O Prancha chega à tela inicial do Android: onze widgets para continuar lendo, ver o que saiu de novo e escolher a próxima leitura.

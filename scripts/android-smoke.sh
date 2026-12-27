@@ -7,27 +7,20 @@ apk="$1"
 out="$2"
 mkdir -p "$out"
 adb wait-for-device
+# O Google Play Services do emulador se atualiza sozinho um minuto depois de ligar, às vezes cai no caminho, e o Android
+# fecha junto quem estiver pedindo algo a ele, até o WebView do sistema, que busca fontes lá. O Prancha não usa nada dele:
+# desligado antes do primeiro teste, não atrapalha este nem os seguintes, que usam o mesmo emulador.
+adb shell pm disable-user --user 0 com.google.android.gms
 adb install -r "$apk"
 # Os apps do sistema também escrevem muito nos primeiros segundos: com o espaço padrão, o registro da queda some.
 adb logcat -G 16M || true
-# O Google Play Services do emulador se atualiza nos primeiros minutos, e o Android fecha junto quem estiver pedindo algo
-# a ele, até o WebView do sistema, que busca fontes lá ao abrir. Só nesse caso, que o próprio Android informa como motivo
-# da saída, o app é aberto de novo e precisa continuar aberto como na primeira vez.
-for attempt in 1 2 3; do
-  adb logcat -c
-  adb shell am start -W -n app.prancha/.MainActivity
-  # O núcleo, as extensões do Mihon e a interface sobem nos primeiros segundos; 45 s cobrem um emulador lento.
-  sleep 45
-  adb logcat -d > "$out/logcat.txt" || true
-  adb shell screencap -p /sdcard/prancha.png && adb pull /sdcard/prancha.png "$out/tela.png" || true
-  pid="$(adb shell pidof app.prancha | tr -d '\r' || true)"
-  if [ -n "$pid" ] || [ "$attempt" = 3 ] \
-    || ! grep -qE 'ActivityManager: Killing [0-9]+:app\.prancha/.*depends on provider com\.google\.android\.gms/.* in dying proc' "$out/logcat.txt"; then
-    break
-  fi
-  cp "$out/logcat.txt" "$out/logcat-play-services-$attempt.txt"
-  echo "::notice::O Google Play Services do emulador se atualizou e o Android fechou o app junto. Abrindo de novo."
-done
+adb logcat -c
+adb shell am start -W -n app.prancha/.MainActivity
+# O núcleo, as extensões do Mihon e a interface sobem nos primeiros segundos; 45 s cobrem um emulador lento.
+sleep 45
+adb logcat -d > "$out/logcat.txt" || true
+adb shell screencap -p /sdcard/prancha.png && adb pull /sdcard/prancha.png "$out/tela.png" || true
+pid="$(adb shell pidof app.prancha | tr -d '\r' || true)"
 crash="$(grep -E 'FATAL EXCEPTION|Fatal signal|panicked at|Process app\.prancha .* has died|Force finishing activity app\.prancha' "$out/logcat.txt" || true)"
 if [ -n "$crash" ]; then
   echo "::error::O app caiu no emulador:"
