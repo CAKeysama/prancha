@@ -62,6 +62,9 @@ done
 
 read -r x y <<< "$(find_item 'Abrir o Prancha|Continuar .*')" || fail "O app não desenhou o widget."
 snapshot widget
+echo "widget.png em base64, para conferir sem baixar o artefato:"
+base64 -w 0 "$out/widget.png" || true
+echo
 adb shell find /data/data/app.prancha -name estado.json | grep . > /dev/null || fail "O núcleo não gravou o que os widgets mostram."
 adb shell input tap "$x" "$y"
 sleep 5

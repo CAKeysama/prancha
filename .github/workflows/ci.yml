@@ -450,6 +450,15 @@ jobs:
         with:
           name: android-release-emulador
           path: ${{ runner.temp }}/emulador
+
+      # Com o APK que falhou dá para repetir só o emulador, sem outro build.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-release-apk
+          path: ${{ runner.temp }}/prancha-release-x86_64.apk
+          if-no-files-found: ignore
+          retention-days: 1
           if-no-files-found: ignore
           retention-days: 7
 
