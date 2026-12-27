@@ -19,6 +19,15 @@ const EVENTS = {
   extensionUpdates: "extensions:updates",
 } as const;
 
+/** O Tauri desliga em outra volta do laço e pode falhar (a janela já fechou): não há mais nada a desligar. */
+async function stop(off: UnlistenFn) {
+  try {
+    await off();
+  } catch {
+    /* o ouvinte já não existe */
+  }
+}
+
 /** Liga um ouvinte do Tauri; devolve a função que o desliga, mesmo antes de ele ficar pronto (segura em StrictMode). */
 export function cancellable(start: () => Promise<UnlistenFn>): () => void {
   let off: UnlistenFn | undefined;
@@ -26,7 +35,7 @@ export function cancellable(start: () => Promise<UnlistenFn>): () => void {
   try {
     start()
       .then((fn) => {
-        if (cancelled) fn();
+        if (cancelled) void stop(fn);
         else off = fn;
       })
       .catch(() => undefined);
@@ -35,7 +44,7 @@ export function cancellable(start: () => Promise<UnlistenFn>): () => void {
   }
   return () => {
     cancelled = true;
-    off?.();
+    if (off) void stop(off);
   };
 }
 
