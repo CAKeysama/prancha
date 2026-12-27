@@ -44,23 +44,26 @@ sleep 2
 read -r width height <<< "$(adb shell wm size | tr -d '\r' | sed -nE 's/.*: ([0-9]+)x([0-9]+).*/\1 \2/p' | tail -n 1)"
 adb shell input swipe $((width / 2)) $((height * 8 / 10)) $((width / 2)) $((height * 2 / 10)) 300
 sleep 2
-read -r x y <<< "$(find_item 'Prancha')" || fail "O ícone do Prancha não apareceu na gaveta de apps."
+at="$(find_item 'Prancha')" && read -r x y <<< "$at" || fail "O ícone do Prancha não apareceu na gaveta de apps."
 adb shell input swipe "$x" "$y" "$x" "$y" 1500
 sleep 2
-read -r x y <<< "$(find_item 'Widgets')" || fail "O menu do ícone não mostrou Widgets."
+at="$(find_item 'Widgets')" && read -r x y <<< "$at" || fail "O menu do ícone não mostrou Widgets."
 adb shell input tap "$x" "$y"
 sleep 3
 snapshot widget-lista
-read -r x y <<< "$(find_item 'Capa')" || fail "A lista de widgets do Prancha não apareceu."
-# A imagem do widget fica logo acima do nome.
-adb shell input draganddrop "$x" $((y - height / 12)) $((width / 2)) $((height / 2)) 2500
+at="$(find_item 'Cápsula')" && read -r x y <<< "$at" || fail "A lista de widgets do Prancha não apareceu."
+# A imagem do widget fica acima do nome.
+adb shell input draganddrop "$x" $((y - height * 15 / 100)) $((width / 2)) $((height / 2)) 2500
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   [ "$(placed)" = 0 ] || break
   sleep 1
 done
 [ "$(placed)" != 0 ] || fail "O widget não foi para a tela inicial."
+# Ao soltar, a tela inicial mostra as alças de redimensionar, que escondem o widget do leitor de tela até o próximo toque.
+adb shell input keyevent KEYCODE_HOME
+sleep 2
 
-read -r x y <<< "$(find_item 'Abrir o Prancha|Continuar .*')" || fail "O app não desenhou o widget."
+at="$(find_item 'Abrir o Prancha|Continuar .*')" && read -r x y <<< "$at" || fail "O app não desenhou o widget."
 snapshot widget
 echo "widget.png em base64, para conferir sem baixar o artefato:"
 base64 -w 0 "$out/widget.png" || true
