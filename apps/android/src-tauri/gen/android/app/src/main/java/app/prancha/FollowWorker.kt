@@ -33,6 +33,15 @@ object PranchaNative {
   /** Verifica as obras acompanhadas e devolve, em JSON, os avisos que o app mostraria: `[{id, title, body}]`. */
   @JvmStatic external fun checkFollowing(dataDir: String, context: Context): String
 
+  /** Grava o que os widgets mostram. Devolve se faltam capas que o app aberto pode buscar com [fetchWidgetCovers]. */
+  @JvmStatic external fun refreshWidgets(dataDir: String): Boolean
+
+  /** Busca as capas que faltam nos widgets, se o app estiver aberto. Devolve se alguma chegou. */
+  @JvmStatic external fun fetchWidgetCovers(dataDir: String): Boolean
+
+  /** Passa a acompanhar uma obra recomendada num widget. */
+  @JvmStatic external fun followFromWidget(dataDir: String, id: Long): Boolean
+
   /** Antes de encerrar o processo de propósito: sem isto, a próxima abertura avisa que o Prancha caiu. */
   @JvmStatic external fun closeSession()
 }
@@ -51,6 +60,8 @@ class FollowWorker(context: Context, params: WorkerParameters) : Worker(context,
       return Result.retry()
     }
     show(JSONArray(json))
+    // Os capítulos que chegaram agora aparecem também nos widgets.
+    Widgets.update(applicationContext)
     return Result.success()
   }
 

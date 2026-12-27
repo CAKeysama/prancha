@@ -580,7 +580,7 @@ pub fn take_opened_comic(opened: State<'_, OpenedComic>) -> Option<i64> {
     opened.0.lock().unwrap().take()
 }
 
-/// O atalho do ícone (Android) que abriu o app e que a interface ainda não atendeu.
+/// O atalho do ícone ou o toque num widget (Android) que abriu o app e que a interface ainda não atendeu.
 #[derive(Default)]
 pub struct ChosenShortcut(pub std::sync::Mutex<Option<String>>);
 

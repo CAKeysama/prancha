@@ -132,8 +132,8 @@ export const api = {
   openComic: (id: number) => call<ReaderSession>("open_comic", { id }),
   /** Android: a HQ aberta por outro app que a interface ainda não mostrou (some ao ser lida). */
   takeOpenedComic: () => call<number | null>("take_opened_comic"),
-  /** Android: o atalho do ícone que abriu o app e ainda não foi atendido (some ao ser lido). */
-  takeShortcut: () => call<"continue" | "search" | null>("take_shortcut"),
+  /** Android: o atalho do ícone ou o toque num widget que abriu o app e ainda não foi atendido (some ao ser lido). */
+  takeShortcut: () => call<"continue" | "search" | `open:${string}` | null>("take_shortcut"),
   /** Android: tela cheia do leitor, sem as barras do sistema. No desktop não faz nada. */
   setImmersive: (on: boolean) => call<void>("screen_immersive", { on }),
   /** Android: cor atrás das barras do sistema e tom dos ícones, iguais ao tema. No desktop não faz nada. */

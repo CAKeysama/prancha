@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use rusqlite::functions::FunctionFlags;
 
 use crate::error::AppResult;
@@ -59,6 +59,18 @@ pub fn open(path: &Path) -> AppResult<Connection> {
     }
     migrate(&mut conn)?;
     Ok(conn)
+}
+
+/// Abre um banco que já existe e está nesta versão do esquema, sem migrar nem criar nada. `None` quando não é o caso: quem
+/// roda fora do app (os widgets do Android) espera ele abrir e cuidar disso.
+pub fn open_current(path: &Path) -> AppResult<Option<Connection>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    configure(&conn)?;
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    Ok((version == schema_version()).then_some(conn))
 }
 
 /// Banco em memória (testes).

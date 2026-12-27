@@ -7,4 +7,26 @@
     <string name="shortcut_icon_blue">Ícone azul</string>
     <string name="shortcut_icon_light">Ícone claro</string>
     <string name="shortcut_icon_dark">Ícone escuro</string>
+    <string name="widget_cover">Capa</string>
+    <string name="widget_cover_description">A capa da sua leitura, para continuar com um toque.</string>
+    <string name="widget_strip">Faixa</string>
+    <string name="widget_strip_description">As leituras em andamento, uma por linha.</string>
+    <string name="widget_panel">Quadro</string>
+    <string name="widget_panel_description">A cena onde a sua leitura parou.</string>
+    <string name="widget_capsule">Cápsula</string>
+    <string name="widget_capsule_description">A sua leitura com o progresso em volta da capa.</string>
+    <string name="widget_news">Capítulos novos</string>
+    <string name="widget_news_description">As obras com capítulos que você ainda não abriu.</string>
+    <string name="widget_page">Prancha</string>
+    <string name="widget_page_description">As suas obras nos quadros de uma página.</string>
+    <string name="widget_shelf">Estante</string>
+    <string name="widget_shelf_description">As suas obras e quanto falta em cada uma.</string>
+    <string name="widget_suggestion">Recomendado</string>
+    <string name="widget_suggestion_description">Uma obra que combina com o que você lê.</string>
+    <string name="widget_draw">Sorteio</string>
+    <string name="widget_draw_description">Uma obra da sua biblioteca, escolhida pelo dado.</string>
+    <string name="widget_week">Semana</string>
+    <string name="widget_week_description">O que você leu em cada dia.</string>
+    <string name="widget_clock">Relógio</string>
+    <string name="widget_clock_description">As horas com a capa da sua leitura.</string>
 </resources>

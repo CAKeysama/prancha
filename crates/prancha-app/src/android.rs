@@ -21,7 +21,7 @@ use crate::location::{self, Entry, Meta, Provider};
 /// Uma HQ aberta por outro app entrou na biblioteca: a interface pega o id com `take_opened_comic`.
 pub const EVENT_OPENED: &str = "comic:opened";
 
-/// Um atalho do ícone abriu o app: a interface pega qual foi com `take_shortcut`.
+/// Um atalho do ícone ou um widget abriu o app: a interface pega qual foi com `take_shortcut`.
 pub const EVENT_SHORTCUT: &str = "shortcut:opened";
 
 /// O plugin Kotlin, guardado no estado do app para o seletor.
@@ -322,6 +322,39 @@ pub fn check_following(env: &mut jni::Env, context: jni::objects::JObject, data_
     Ok(serde_json::Value::Array(list).to_string())
 }
 
+/// Grava o que os widgets da tela inicial mostram. Devolve se o app está aberto neste processo: só ele tem as extensões
+/// carregadas para buscar o resto, com [`fetch_widget_covers`].
+pub fn refresh_widgets(data_dir: &std::path::Path) -> Result<bool, String> {
+    prancha_core::widgets::refresh(data_dir).map_err(|e| e.to_string())?;
+    Ok(RUNNING.get().is_some())
+}
+
+/// Com o app aberto, monta as recomendações do dia e busca as capas que faltam nos widgets. Devolve se algo mudou neles.
+pub fn fetch_widget_covers(data_dir: &std::path::Path) -> Result<bool, String> {
+    use prancha_core::extensions::{sources, suggestions};
+    use prancha_core::widgets;
+    let Some(core) = RUNNING.get() else { return Ok(false) };
+    let before = widgets::read(&core.paths);
+    if let Err(e) = suggestions::shelf(core) {
+        log::warn!("widgets: recomendações: {e}");
+    }
+    let missing = widgets::refresh(data_dir).map_err(|e| e.to_string())?;
+    let fetched = missing.into_iter().filter(|id| matches!(sources::cover(core, *id), Ok(Some(_)))).count();
+    if fetched > 0 {
+        widgets::refresh(data_dir).map_err(|e| e.to_string())?;
+    }
+    Ok(fetched > 0 || widgets::read(&core.paths) != before)
+}
+
+/// Passa a acompanhar uma obra recomendada num widget.
+pub fn follow_from_widget(data_dir: &std::path::Path, id: i64) -> Result<bool, String> {
+    let followed = prancha_core::widgets::follow(data_dir, id).map_err(|e| e.to_string())?;
+    if followed && let Some(core) = RUNNING.get() {
+        (core.emit)(import::EVENT_LIBRARY, serde_json::json!({}));
+    }
+    Ok(followed)
+}
+
 /// Liga o serviço em primeiro plano enquanto a fila de downloads tem capítulos e desliga quando ela esvazia.
 /// O aviso da fila chega com ela travada: a chamada ao Kotlin vai para outra thread, e quem chega por último manda.
 fn follow_downloads(app: &tauri::AppHandle, core: &Core) {
@@ -478,7 +511,7 @@ pub fn watch_opened(app: &tauri::AppHandle, core: Arc<Core>) {
     });
 }
 
-/// Cada atalho do ícone que abre o app (Continuar lendo e Buscar obra) chega à interface, que sabe o que mostrar.
+/// Cada atalho do ícone que abre o app (Continuar lendo e Buscar obra) e cada toque num widget chega à interface, que sabe o que mostrar.
 pub fn watch_shortcuts(app: &tauri::AppHandle) {
     let emitter = app.clone();
     let channel = Channel::new(move |body: InvokeResponseBody| {

@@ -443,6 +443,7 @@ jobs:
           script: |
             bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
             bash scripts/android-shortcuts-smoke.sh
+            bash scripts/android-widgets-smoke.sh "$RUNNER_TEMP/emulador"
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -451,6 +452,15 @@ jobs:
           path: ${{ runner.temp }}/emulador
           if-no-files-found: ignore
           retention-days: 7
+
+      # Com o APK que falhou dá para repetir só o emulador, sem outro build.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-release-apk
+          path: ${{ runner.temp }}/prancha-release-x86_64.apk
+          if-no-files-found: ignore
+          retention-days: 1
 
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.

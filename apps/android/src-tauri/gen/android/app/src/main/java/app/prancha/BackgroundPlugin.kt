@@ -39,6 +39,7 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun scheduleFollowCheck(invoke: Invoke) {
     val dataDir = invoke.parseArgs(ScheduleArgs::class.java).dataDir
+    Widgets.remember(activity, dataDir)
     try {
       FollowWorker.schedule(activity.applicationContext, dataDir)
       invoke.resolve()

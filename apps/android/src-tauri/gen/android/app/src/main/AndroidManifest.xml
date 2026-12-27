@@ -104,6 +104,140 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- Os widgets da tela inicial (Widgets.kt). Estes nomes não podem mudar nem sair: a tela inicial do celular guarda o de
+             cada widget que está nela. -->
+        <receiver
+            android:name=".CoverWidget"
+            android:exported="false"
+            android:label="@string/widget_cover">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cover" />
+        </receiver>
+
+        <receiver
+            android:name=".StripWidget"
+            android:exported="false"
+            android:label="@string/widget_strip">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_strip" />
+        </receiver>
+
+        <receiver
+            android:name=".PanelWidget"
+            android:exported="false"
+            android:label="@string/widget_panel">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_panel" />
+        </receiver>
+
+        <receiver
+            android:name=".CapsuleWidget"
+            android:exported="false"
+            android:label="@string/widget_capsule">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_capsule" />
+        </receiver>
+
+        <receiver
+            android:name=".NewsWidget"
+            android:exported="false"
+            android:label="@string/widget_news">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_news" />
+        </receiver>
+
+        <receiver
+            android:name=".PageWidget"
+            android:exported="false"
+            android:label="@string/widget_page">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_page" />
+        </receiver>
+
+        <receiver
+            android:name=".ShelfWidget"
+            android:exported="false"
+            android:label="@string/widget_shelf">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_shelf" />
+        </receiver>
+
+        <receiver
+            android:name=".SuggestionWidget"
+            android:exported="false"
+            android:label="@string/widget_suggestion">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_suggestion" />
+        </receiver>
+
+        <receiver
+            android:name=".DrawWidget"
+            android:exported="false"
+            android:label="@string/widget_draw">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_draw" />
+        </receiver>
+
+        <receiver
+            android:name=".WeekWidget"
+            android:exported="false"
+            android:label="@string/widget_week">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_week" />
+        </receiver>
+
+        <receiver
+            android:name=".ClockWidget"
+            android:exported="false"
+            android:label="@string/widget_clock">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_clock" />
+        </receiver>
+
         <!-- O site de uma fonte do Mihon, para a pessoa passar pela verificação anti-robô (MihonPlugin). -->
         <activity
             android:name=".VerifyActivity"

@@ -114,6 +114,11 @@ pub struct PageAnalysis {
     pub regions: Vec<DetectedRegion>,
 }
 
+/// Só os quadros de uma página já decodificada, sem procurar os balões.
+pub fn panels(image: &DynamicImage) -> Vec<Rect> {
+    panels::detect(&raster::Work::from_image(image))
+}
+
 /// Analisa uma página já decodificada.
 pub fn analyze(image: &DynamicImage) -> PageAnalysis {
     let work = raster::Work::from_image(image);

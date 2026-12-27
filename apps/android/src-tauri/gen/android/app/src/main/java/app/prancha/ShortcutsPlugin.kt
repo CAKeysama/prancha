@@ -15,7 +15,7 @@ import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 /**
- * Os atalhos do ícone que abrem o app (Continuar lendo e Buscar obra), entregues à interface pelo Rust
+ * Os atalhos do ícone que abrem o app (Continuar lendo e Buscar obra) e os toques nos widgets, entregues à interface pelo Rust
  * (crates/prancha-app/src/android.rs). Os que trocam o ícone terminam na [ShortcutActivity], sem abrir o app.
  */
 @TauriPlugin
@@ -87,6 +87,8 @@ class ShortcutsPlugin(private val activity: Activity) : Plugin(activity) {
     val shortcut = when (intent.action) {
       "app.prancha.action.CONTINUE" -> "continue"
       "app.prancha.action.SEARCH" -> "search"
+      // Um toque num widget (Widgets.kt): o que abrir vem no endereço, como `prancha-widget:chapter:12`.
+      Widgets.OPEN -> "open:" + intent.data?.schemeSpecificPart.orEmpty()
       else -> return
     }
     // Se a Activity for recriada (girar a tela), o mesmo atalho não vale de novo.

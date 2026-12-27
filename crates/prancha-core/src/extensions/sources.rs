@@ -320,7 +320,12 @@ pub(super) fn forget_cover(core: &Core, id: i64) {
 }
 
 fn cover_cache_file(core: &Core, id: i64) -> std::path::PathBuf {
-    core.paths.covers.join(format!("online-{id}.jpg"))
+    cover_file(&core.paths, id)
+}
+
+/// Onde fica a miniatura guardada de uma obra, já baixada ou não.
+pub fn cover_file(paths: &crate::core::AppPaths, id: i64) -> std::path::PathBuf {
+    paths.covers.join(format!("online-{id}.jpg"))
 }
 
 struct NewSeries<'a> {
@@ -1148,6 +1153,16 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
     })
 }
 
+/// A página de um capítulo só se ela já está no aparelho: do arquivo baixado ou do cache, mesmo vencida. Nunca vai à fonte.
+pub fn kept_page(conn: &Connection, pages: &crate::pages::PageService, cache: &crate::extensions::page_cache::PageCache, id: i64, index: usize) -> AppResult<Option<Vec<u8>>> {
+    let chapter = chapter_row(conn, id)?;
+    if let Some(info) = local_file(conn, chapter.comic_id) {
+        return Ok(Some(pages.read_page(&info, index)?.0));
+    }
+    let slot = cache.slot(&chapter.extension_id, &chapter.source_id, &chapter.series_remote, &chapter.remote_id);
+    Ok(cache.page(&slot, index, true).map(|(bytes, _)| bytes))
+}
+
 /// Uma página, do arquivo se o capítulo estiver baixado, do cache em disco se foi lida há menos de 24 h,
 /// e da fonte se não. A que vem da fonte fica gravada no cache (ver page_cache.rs).
 pub fn chapter_page(core: &Core, id: i64, index: usize) -> AppResult<(Vec<u8>, &'static str)> {
@@ -1317,7 +1332,7 @@ const LIBRARY_CHECK_INTERVAL_MS: u64 = 1500;
 /// As capas que vão chegando aparecem na biblioteca no máximo a cada poucos segundos.
 const NEW_COVERS_EVERY: Duration = Duration::from_secs(4);
 
-pub(super) fn online_enabled(conn: &Connection) -> bool {
+pub(crate) fn online_enabled(conn: &Connection) -> bool {
     library::get_setting(conn, "plugins.online").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 

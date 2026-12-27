@@ -417,6 +417,28 @@ describe("biblioteca", () => {
     expect(await screen.findByRole("heading", { name: "Início" })).toBeInTheDocument();
   });
 
+  it("o toque num widget abre a tela dele, sem repetir a que já está aberta", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [comic];
+    const queue = ["open:read:7"];
+    overrides.take_shortcut = () => queue.shift() ?? null;
+    const opened = () => calls.filter((c) => c.cmd === "open_comic").map((c) => c.args.id);
+    const tap = async (target: string) => {
+      queue.push(`open:${target}`);
+      await act(() => emit("shortcut:opened", {}));
+      await waitFor(() => expect(queue).toEqual([]));
+    };
+    render(<App />);
+    await waitFor(() => expect(opened()).toEqual([7]));
+    // A mesma leitura, um toque que só abre o app e um endereço que não existe: o leitor fica como está.
+    for (const target of ["read:7", "", "settings:1"]) await tap(target);
+    expect(opened()).toEqual([7]);
+    await tap("read:9");
+    await waitFor(() => expect(opened()).toEqual([7, 9]));
+    await tap("news");
+    expect(await screen.findByRole("heading", { name: "Notificações" })).toBeInTheDocument();
+  });
+
   it("mostra progresso real e ações separadas", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];
