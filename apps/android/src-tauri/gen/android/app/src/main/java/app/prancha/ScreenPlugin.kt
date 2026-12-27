@@ -1,6 +1,7 @@
 package app.prancha
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -45,7 +46,7 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun load(webView: WebView) {
     activity.runOnUiThread {
-      // Com a tela de ponta a ponta (MainActivity), o espaço das barras e do teclado vira margem do conteúdo. No
+      // Com a tela de ponta a ponta (PranchaActivity), o espaço das barras e do teclado vira margem do conteúdo. No
       // modo imersivo as barras somem, a margem vai a zero e a página ocupa a tela toda.
       ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -98,7 +99,7 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
 
   /**
    * A faixa atrás das barras na cor do tema do app, com ícones claros ou escuros conforme o tema. O estilo das barras
-   * é refeito pelo tema do app, não pelo do sistema: o `enableEdgeToEdge` da MainActivity escolhe pelo modo escuro do
+   * é refeito pelo tema do app, não pelo do sistema: o `enableEdgeToEdge` da PranchaActivity escolhe pelo modo escuro do
    * celular, e um app claro num celular escuro ficava com a faixa escura e os ícones escuros por cima.
    */
   @Command
@@ -150,14 +151,8 @@ class ScreenPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun relaunch(invoke: Invoke) {
     activity.runOnUiThread {
-      val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName)
-      val component = launch?.component
-      if (component == null) {
-        invoke.reject("O Android não informou como abrir o app.")
-        return@runOnUiThread
-      }
       invoke.resolve()
-      activity.startActivity(Intent.makeRestartActivityTask(component))
+      activity.startActivity(Intent.makeRestartActivityTask(ComponentName(activity, PranchaActivity::class.java)))
       Runtime.getRuntime().exit(0)
     }
   }

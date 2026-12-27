@@ -21,6 +21,9 @@ use crate::location::{self, Entry, Meta, Provider};
 /// Uma HQ aberta por outro app entrou na biblioteca: a interface pega o id com `take_opened_comic`.
 pub const EVENT_OPENED: &str = "comic:opened";
 
+/// Um atalho do ícone abriu o app: a interface pega qual foi com `take_shortcut`.
+pub const EVENT_SHORTCUT: &str = "shortcut:opened";
+
 /// O plugin Kotlin, guardado no estado do app para o seletor.
 pub struct Files(PluginHandle<Wry>);
 
@@ -86,6 +89,11 @@ struct Opened {
     path: String,
 }
 
+#[derive(Deserialize)]
+struct Chosen {
+    shortcut: String,
+}
+
 fn io_error(e: PluginInvokeError) -> io::Error {
     match e {
         PluginInvokeError::InvokeRejected(r) if r.code.as_deref() == Some("not_found") => {
@@ -136,6 +144,18 @@ pub fn init_screen() -> TauriPlugin<Wry> {
     Builder::new("prancha-screen")
         .setup(|app, api| {
             app.manage(Screen(api.register_android_plugin("app.prancha", "ScreenPlugin")?));
+            Ok(())
+        })
+        .build()
+}
+
+/// O plugin Kotlin dos atalhos do toque longo no ícone (`ShortcutsPlugin`).
+pub struct Shortcuts(PluginHandle<Wry>);
+
+pub fn init_shortcuts() -> TauriPlugin<Wry> {
+    Builder::new("prancha-shortcuts")
+        .setup(|app, api| {
+            app.manage(Shortcuts(api.register_android_plugin("app.prancha", "ShortcutsPlugin")?));
             Ok(())
         })
         .build()
@@ -364,6 +384,11 @@ pub fn ask_notifications_once(app: &tauri::AppHandle, visible: bool) {
     });
 }
 
+/// Abre o teclado no campo que a interface acabou de focar.
+pub fn show_keyboard(app: &tauri::AppHandle) -> io::Result<()> {
+    app.state::<Shortcuts>().0.run_mobile_plugin::<serde_json::Value>("showKeyboard", ()).map(|_| ()).map_err(io_error)
+}
+
 pub fn move_to_back(app: &tauri::AppHandle) -> io::Result<()> {
     app.state::<Screen>().0.run_mobile_plugin::<serde_json::Value>("moveToBack", ()).map(|_| ()).map_err(io_error)
 }
@@ -441,6 +466,25 @@ pub fn watch_opened(app: &tauri::AppHandle, core: Arc<Core>) {
     std::thread::spawn(move || {
         if let Err(e) = handle.run_mobile_plugin::<serde_json::Value>("watchOpened", WatchArgs { channel }) {
             log::warn!("abrir HQs de outros apps: {e}");
+        }
+    });
+}
+
+/// Cada atalho do ícone que abre o app (Continuar lendo e Buscar obra) chega à interface, que sabe o que mostrar.
+pub fn watch_shortcuts(app: &tauri::AppHandle) {
+    let emitter = app.clone();
+    let channel = Channel::new(move |body: InvokeResponseBody| {
+        let chosen: Chosen = body.deserialize()?;
+        // Guardado antes do aviso: quando o atalho abre o app, a interface ainda não está ouvindo.
+        *emitter.state::<crate::commands::ChosenShortcut>().0.lock().unwrap() = Some(chosen.shortcut);
+        let _ = emitter.emit(EVENT_SHORTCUT, serde_json::json!({}));
+        Ok(())
+    });
+    // Como em `watch_opened`: a chamada espera o Kotlin responder.
+    let handle = app.state::<Shortcuts>().0.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = handle.run_mobile_plugin::<serde_json::Value>("watchShortcuts", WatchArgs { channel }) {
+            log::warn!("atalhos do ícone: {e}");
         }
     });
 }

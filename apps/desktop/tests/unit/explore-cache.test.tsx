@@ -320,3 +320,20 @@ describe("posição da rolagem", () => {
     expect(top).toBe(0);
   });
 });
+
+describe("atalho Buscar obra do ícone", () => {
+  it("abre Explorar com a pesquisa em branco e em foco, mesmo com outra pesquisa na tela", async () => {
+    const queue: string[] = [];
+    handlers.take_shortcut = () => queue.shift() ?? null;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Explorar" }));
+    await user.type(await screen.findByRole("searchbox", { name: "Pesquisar nas fontes" }), "akira{Enter}");
+    now += 1;
+    queue.push("search");
+    await act(() => emit("shortcut:opened", {}));
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "Pesquisar nas fontes" })).toHaveValue(""));
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "Pesquisar nas fontes" })).toHaveFocus());
+    expect(calls.some((c) => c.cmd === "screen_keyboard")).toBe(true);
+  });
+});

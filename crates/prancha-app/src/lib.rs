@@ -139,13 +139,14 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android::init()).plugin(android::init_screen()).plugin(android::init_background()).plugin(android::init_vault()).plugin(android::init_updater()).plugin(android::init_mihon());
+    let builder = builder.plugin(android::init()).plugin(android::init_screen()).plugin(android::init_background()).plugin(android::init_vault()).plugin(android::init_updater()).plugin(android::init_mihon()).plugin(android::init_shortcuts());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(updates::Session::default())
         .manage(commands::OpenedComic::default())
+        .manage(commands::ChosenShortcut::default())
         .register_asynchronous_uri_scheme_protocol("prancha", |ctx, request, responder| {
             // A janela de verificação mostra um site de terceiros, que não pode ler nada da biblioteca.
             if ctx.webview_label() != "main" {
@@ -206,6 +207,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     app.manage(core.clone());
                     #[cfg(target_os = "android")]
                     android::watch_opened(app.handle(), core.clone());
+                    #[cfg(target_os = "android")]
+                    android::watch_shortcuts(app.handle());
                     #[cfg(target_os = "android")]
                     android::app_started(app.handle(), core.clone());
                     let opened = std::time::Instant::now();
@@ -304,8 +307,10 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commands::open_data_dir,
             commands::pick_import_paths,
             commands::take_opened_comic,
+            commands::take_shortcut,
             commands::screen_immersive,
             commands::screen_bars,
+            commands::screen_keyboard,
             commands::screen_leave,
             commands::start_import,
             commands::cancel_import,

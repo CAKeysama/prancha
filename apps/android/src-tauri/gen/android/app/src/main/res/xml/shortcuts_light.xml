@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Os atalhos com o ícone claro ligado: os dois últimos são os outros ícones. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="continue"
+        android:icon="@drawable/shortcut_continue"
+        android:shortcutShortLabel="@string/shortcut_continue">
+        <intent
+            android:action="app.prancha.action.CONTINUE"
+            android:targetClass="app.prancha.ShortcutActivity"
+            android:targetPackage="app.prancha" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:icon="@drawable/shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="app.prancha.action.SEARCH"
+            android:targetClass="app.prancha.ShortcutActivity"
+            android:targetPackage="app.prancha" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="icon_dark"
+        android:icon="@mipmap/ic_launcher_dark"
+        android:shortcutShortLabel="@string/shortcut_icon_dark">
+        <intent
+            android:action="app.prancha.action.ICON_DARK"
+            android:targetClass="app.prancha.ShortcutActivity"
+            android:targetPackage="app.prancha" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="icon_blue"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_icon_blue">
+        <intent
+            android:action="app.prancha.action.ICON_BLUE"
+            android:targetClass="app.prancha.ShortcutActivity"
+            android:targetPackage="app.prancha" />
+    </shortcut>
+</shortcuts>

@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -65,9 +66,9 @@ class FollowWorker(context: Context, params: WorkerParameters) : Worker(context,
       channel.description = "Obras acompanhadas com capítulos novos, verificadas com o app fechado."
       context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
-    val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-      PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
+    val open = PendingIntent.getActivity(
+      context, 0, Intent(context, PranchaActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
     val manager = NotificationManagerCompat.from(context)
     for (i in 0 until notices.length()) {
       val notice = notices.getJSONObject(i)

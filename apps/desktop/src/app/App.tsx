@@ -40,6 +40,7 @@ import { Sidebar } from "./Sidebar";
 import { BottomNav, MoreScreen, showsBottomNav } from "./MobileNav";
 import { useCompact } from "./platform";
 import { useAndroidBack } from "./android-back";
+import { useShortcuts } from "./shortcuts";
 import { HeaderAccessory } from "../components/PageHeader";
 import { NotificationBell } from "../features/notifications/NotificationBell";
 import { ADD_COMICS_HINT } from "./config";
@@ -126,7 +127,7 @@ function Screen({ route }: { route: Route }) {
     case "comic":
       return <DetailsScreen key={route.id} id={route.id} />;
     case "explore":
-      return <ExploreScreen />;
+      return <ExploreScreen key={route.search ?? ""} />;
     case "series":
       return <SeriesScreen key={route.id} id={route.id} />;
     case "downloads":
@@ -193,6 +194,7 @@ function Shell() {
   const { loaded, loadError } = useSettings();
   // Durante a leitura, só o leitor faz som.
   const reading = route.name === "reader" || route.name === "chapter";
+  useShortcuts(reading);
   useEffect(() => sound.setReading(reading), [reading]);
   if (!loaded) {
     return (

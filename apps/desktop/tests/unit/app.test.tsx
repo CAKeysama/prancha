@@ -391,6 +391,32 @@ describe("biblioteca", () => {
     await waitFor(() => expect(calls.filter((c) => c.cmd === "open_comic").map((c) => c.args.id)).toEqual([7, 9]));
   });
 
+  it("o atalho Continuar lendo do ícone abre a leitura mais recente, e o Início quando não há nenhuma", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    comics = [{ ...comic, id: 3, missing: true }, comic];
+    const queue = ["continue"];
+    overrides.take_shortcut = () => queue.shift() ?? null;
+    render(<App />);
+    await waitFor(() => expect(calls.filter((c) => c.cmd === "open_comic").map((c) => c.args.id)).toEqual([7]));
+    // Com o leitor aberto, o atalho só traz o app de volta.
+    queue.push("continue");
+    await act(() => emit("shortcut:opened", {}));
+    await waitFor(() => expect(queue).toEqual([]));
+    expect(calls.filter((c) => c.cmd === "open_comic")).toHaveLength(1);
+  });
+
+  it("o atalho Continuar lendo sem leitura em andamento leva ao Início", async () => {
+    settings.onboarding = { status: "completed", step: 4, comicId: null };
+    const queue: string[] = [];
+    overrides.take_shortcut = () => queue.shift() ?? null;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Minha biblioteca" }));
+    queue.push("continue");
+    await act(() => emit("shortcut:opened", {}));
+    expect(await screen.findByRole("heading", { name: "Início" })).toBeInTheDocument();
+  });
+
   it("mostra progresso real e ações separadas", async () => {
     settings.onboarding = { status: "completed", step: 4, comicId: null };
     comics = [comic];

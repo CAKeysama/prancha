@@ -1,4 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">"Prancha"</string>
     <string name="main_activity_title">"Prancha"</string>
+    <string name="shortcut_continue">Continuar lendo</string>
+    <string name="shortcut_search">Buscar obra</string>
+    <string name="shortcut_icon_blue">Ícone azul</string>
+    <string name="shortcut_icon_light">Ícone claro</string>
+    <string name="shortcut_icon_dark">Ícone escuro</string>
 </resources>

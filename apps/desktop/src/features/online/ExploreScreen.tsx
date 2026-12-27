@@ -21,6 +21,15 @@ const HISTORY_KEY = "online.searchHistory";
 // Volta da página de uma obra, ou de outra guia, para a mesma pesquisa e os mesmos filtros.
 const memory = { mode: "popular" as Mode, query: "", source: "", language: "", kind: "" };
 
+/** A próxima abertura de Explorar já chega com a pesquisa em foco. */
+let focusSearch = false;
+
+/** O atalho Buscar obra (Android): Explorar abre com a pesquisa em branco, em todas as fontes, pronta para digitar. */
+export function startBlankSearch() {
+  Object.assign(memory, { mode: "popular", query: "", source: "" });
+  focusSearch = true;
+}
+
 /** Quando uma fonte não abre a obra: Explorar já chega com a pesquisa feita em todas. */
 export function searchAcrossSources(title: string) {
   Object.assign(memory, { mode: "popular", query: title, source: "" });
@@ -92,6 +101,17 @@ export function ExploreScreen() {
       alive = false;
     };
   }, []);
+
+  const canSearch = Boolean(sources?.length);
+  useEffect(() => {
+    if (!canSearch || !focusSearch) return;
+    focusSearch = false;
+    searchBox.current?.focus();
+    void api
+      .showKeyboard()
+      .then(() => searchBox.current?.focus())
+      .catch(() => undefined);
+  }, [canSearch]);
 
   const saveHistory = (next: string[]) => {
     setHistory(next);
