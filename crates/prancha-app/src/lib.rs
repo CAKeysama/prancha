@@ -133,6 +133,16 @@ fn init_android_tls() {
     }
 }
 
+/// Fechamento normal: guarda no disco o que a telemetria ainda não enviou e marca a saída limpa. Sem rede.
+pub(crate) fn close_session(core: &Core) {
+    if let Err(e) = core.telemetry.on_exit(&core.db()) {
+        log::warn!("telemetria no fechamento: {e}");
+    }
+    if let Err(e) = diagnostics::on_exit(&core.db()) {
+        log::warn!("marca de sessão no fechamento: {e}");
+    }
+}
+
 /// Monta e roda o aplicativo com o contexto (tauri.conf.json, ícones e frontend) de quem chama.
 pub fn run(context: tauri::Context<tauri::Wry>) {
     let builder = tauri::Builder::default();
@@ -180,6 +190,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             match Core::init(data_dir.clone(), emit) {
                 Ok(core) => {
                     let core = Arc::new(core);
+                    if let Err(e) = updates::forgive_exit(&core.db(), &app.package_info().version) {
+                        log::warn!("marca de sessão depois da atualização: {e}");
+                    }
                     match diagnostics::on_launch(&core.db()) {
                         Ok(true) => log::warn!("a sessão anterior terminou sem fechamento normal"),
                         Ok(false) => {}
@@ -451,15 +464,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
         .build(context)
         .expect("erro ao executar o Prancha")
         .run(|app, event| {
-            // Fechamento normal: guarda no disco o que a telemetria ainda não enviou e marca a saída limpa. Sem rede.
             if let RunEvent::Exit = event {
                 if let Some(core) = app.try_state::<Arc<Core>>() {
-                    if let Err(e) = core.telemetry.on_exit(&core.db()) {
-                        log::warn!("telemetria no fechamento: {e}");
-                    }
-                    if let Err(e) = diagnostics::on_exit(&core.db()) {
-                        log::warn!("marca de sessão no fechamento: {e}");
-                    }
+                    close_session(&core);
                     log::info!("Prancha fechado normalmente");
                 }
             }
