@@ -71,7 +71,13 @@ echo "widget.png em base64, para conferir sem baixar o artefato:"
 base64 -w 0 "$out/widget.png" || true
 echo
 adb shell find /data/data/app.prancha -name estado.json | grep . > /dev/null || fail "O núcleo não gravou o que os widgets mostram."
+adb shell input tap "$x" "$y"
+sleep 5
+adb shell dumpsys activity activities | grep -E 'topResumedActivity=.* app\.prancha/' > /dev/null || fail "O toque no widget não abriu o app."
 # Com o dobro da resolução, o mesmo widget passa do limite de memória que o Android mediu ao ligar: tem que caber mesmo assim.
+# Fica por último: ao mudar a resolução, a tela inicial do emulador às vezes troca de grade e volta ao arranjo padrão.
+adb shell input keyevent KEYCODE_HOME
+sleep 2
 density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -n 1)"
 adb shell wm size $((width * 2))x$((height * 2))
 adb shell wm density $((density * 2))
@@ -79,9 +85,6 @@ sleep 8
 adb shell wm size reset
 adb shell wm density reset
 sleep 5
-adb shell input tap "$x" "$y"
-sleep 5
-adb shell dumpsys activity activities | grep -E 'topResumedActivity=.* app\.prancha/' > /dev/null || fail "O toque no widget não abriu o app."
 crash="$(adb logcat -d | grep -E 'Fatal signal.*app\.prancha|Process: app\.prancha,|panicked at|Prancha *: widget' || true)"
 [ -z "$crash" ] || fail "Os widgets deram erro: $crash"
 echo "Os widgets funcionam: o Android conhece os onze, e um deles foi para a tela inicial, foi desenhado e abriu o app."
