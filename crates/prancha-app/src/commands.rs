@@ -2158,6 +2158,28 @@ pub async fn download_retry(state: S<'_>, id: i64) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn download_now(state: S<'_>, id: i64) -> AppResult<()> {
+    let core = state.inner().clone();
+    blocking(&state, move |_| downloads::download_now(&core, id)).await
+}
+
+#[tauri::command]
+pub async fn downloads_pause_all(state: S<'_>) -> AppResult<()> {
+    blocking(&state, downloads::pause_all).await
+}
+
+#[tauri::command]
+pub async fn downloads_resume_all(state: S<'_>) -> AppResult<()> {
+    let core = state.inner().clone();
+    blocking(&state, move |_| downloads::resume_all(&core)).await
+}
+
+#[tauri::command]
+pub async fn downloads_cancel_all(state: S<'_>) -> AppResult<()> {
+    blocking(&state, downloads::cancel_all).await
+}
+
+#[tauri::command]
 pub async fn downloads_clear_finished(state: S<'_>) -> AppResult<usize> {
     blocking(&state, downloads::clear_finished).await
 }
