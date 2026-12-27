@@ -112,6 +112,8 @@ object Widgets {
   private const val OUTDATED_MS = 60 * 60 * 1000L
   /** O desenho não precisa de mais do que isto por dp: a diferença não se vê, e a memória dos widgets tem limite. */
   private const val MAX_SCALE = 3f
+  /** Quanto do limite de memória usar, a cada nova tentativa. */
+  private val SHARES = listOf(1f, .5f, .25f, .1f)
 
   /** Um desenho de cada vez: dois ao mesmo tempo gravariam e leriam os mesmos arquivos. */
   val worker = Executors.newSingleThreadExecutor()
@@ -177,7 +179,17 @@ object Widgets {
     val assets = WidgetAssets(context)
     for (id in ids) {
       try {
-        manager.updateAppWidget(id, views(context, kind, id, state, assets, manager.getAppWidgetOptions(id)))
+        val options = manager.getAppWidgetOptions(id)
+        // O Android mede o limite de memória ao ligar. Quem aumentou a resolução da tela depois (a Samsung deixa) tem um
+        // limite menor do que o da tela de agora, e o widget vai com menos detalhe.
+        for (share in SHARES) {
+          try {
+            manager.updateAppWidget(id, views(context, kind, id, state, assets, options, share))
+            break
+          } catch (e: IllegalArgumentException) {
+            if (share == SHARES.last()) throw e
+          }
+        }
       } catch (e: Exception) {
         Log.w("Prancha", "widget $kind não desenhado: $e")
       }
@@ -199,12 +211,12 @@ object Widgets {
     return listOf(SizeF(narrow.toFloat(), tall.toFloat()), SizeF(broad.toFloat(), short.toFloat())).filter { it.width > 0 && it.height > 0 }.distinct()
   }
 
-  private fun views(context: Context, kind: WidgetKind, id: Int, state: WidgetState, assets: WidgetAssets, options: Bundle): RemoteViews {
+  private fun views(context: Context, kind: WidgetKind, id: Int, state: WidgetState, assets: WidgetAssets, options: Bundle, share: Float): RemoteViews {
     val sizes = sizes(options).ifEmpty { listOf(SizeF(180f, 208f)) }
     val both = state.theme == "system" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val metrics = context.resources.displayMetrics
     // O Android recusa um widget cujas imagens somem mais do que uma tela e meia. Fica uma folga.
-    val budget = metrics.widthPixels.toFloat() * metrics.heightPixels * 1.2f / if (both) 2 else 1
+    val budget = metrics.widthPixels.toFloat() * metrics.heightPixels * 1.2f * share / if (both) 2 else 1
     val area = sizes.fold(0f) { total, size -> total + size.width * size.height }
     val scale = min(min(metrics.density, MAX_SCALE), sqrt(budget / area))
     // Uma obra só para todos os tamanhos deste desenho.

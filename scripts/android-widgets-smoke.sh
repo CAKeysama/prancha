@@ -59,7 +59,9 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 [ "$(placed)" != 0 ] || fail "O widget não foi para a tela inicial."
-# Ao soltar, a tela inicial mostra as alças de redimensionar, que escondem o widget do leitor de tela até o próximo toque.
+# Ao soltar, a tela inicial mostra as alças de redimensionar, que escondem o widget do leitor de tela até Voltar.
+adb shell input keyevent KEYCODE_BACK
+sleep 1
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 
@@ -69,9 +71,17 @@ echo "widget.png em base64, para conferir sem baixar o artefato:"
 base64 -w 0 "$out/widget.png" || true
 echo
 adb shell find /data/data/app.prancha -name estado.json | grep . > /dev/null || fail "O núcleo não gravou o que os widgets mostram."
+# Com o dobro da resolução, o mesmo widget passa do limite de memória que o Android mediu ao ligar: tem que caber mesmo assim.
+density="$(adb shell wm density | tr -d '\r' | grep -oE '[0-9]+' | tail -n 1)"
+adb shell wm size $((width * 2))x$((height * 2))
+adb shell wm density $((density * 2))
+sleep 8
+adb shell wm size reset
+adb shell wm density reset
+sleep 5
 adb shell input tap "$x" "$y"
 sleep 5
 adb shell dumpsys activity activities | grep -E 'topResumedActivity=.* app\.prancha/' > /dev/null || fail "O toque no widget não abriu o app."
-crash="$(adb logcat -d | grep -E 'Fatal signal.*app\.prancha|Process: app\.prancha,|panicked at|Prancha *: widgets' || true)"
+crash="$(adb logcat -d | grep -E 'Fatal signal.*app\.prancha|Process: app\.prancha,|panicked at|Prancha *: widget' || true)"
 [ -z "$crash" ] || fail "Os widgets deram erro: $crash"
 echo "Os widgets funcionam: o Android conhece os onze, e um deles foi para a tela inicial, foi desenhado e abriu o app."
