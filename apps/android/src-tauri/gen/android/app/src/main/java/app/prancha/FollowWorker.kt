@@ -41,6 +41,9 @@ object PranchaNative {
 
   /** Passa a acompanhar uma obra recomendada num widget. */
   @JvmStatic external fun followFromWidget(dataDir: String, id: Long): Boolean
+
+  /** Antes de encerrar o processo de propósito: sem isto, a próxima abertura avisa que o Prancha caiu. */
+  @JvmStatic external fun closeSession()
 }
 
 /**

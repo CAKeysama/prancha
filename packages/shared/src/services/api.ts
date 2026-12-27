@@ -282,6 +282,10 @@ export const api = {
   downloadResume: (id: number) => call<void>("download_resume", { id }),
   downloadCancel: (id: number) => call<void>("download_cancel", { id }),
   downloadRetry: (id: number) => call<void>("download_retry", { id }),
+  downloadNow: (id: number) => call<void>("download_now", { id }),
+  downloadsPauseAll: () => call<void>("downloads_pause_all"),
+  downloadsResumeAll: () => call<void>("downloads_resume_all"),
+  downloadsCancelAll: () => call<void>("downloads_cancel_all"),
   downloadsClearFinished: () => call<number>("downloads_clear_finished"),
 
   notificationsList: (query: NotificationQuery) => call<NotificationPage>("notifications_list", { query }),

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SourceText } from "../../components/SourceText";
 import { BookOpen, Download, Pause, Play, RefreshCw, ListX, X } from "lucide-react";
 import { Button, IconButton } from "../../components/Button";
+import { ConfirmDialog } from "../../components/Dialog";
 import { EmptyState, ErrorState, ProgressBar, Spinner } from "../../components/Feedback";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
@@ -27,6 +28,7 @@ export function DownloadsScreen() {
   const [items, setItems] = useState<DownloadView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [speeds, setSpeeds] = useState<Record<number, number>>({});
+  const [cancelling, setCancelling] = useState(false);
   const samples = useRef(new Map<number, { bytes: number; at: number }>());
 
   const load = useCallback(() => {
@@ -66,19 +68,38 @@ export function DownloadsScreen() {
     load();
   };
 
+  // Com um download só, os botões da linha bastam.
+  const several = (items ?? []).filter((item) => ACTIVE.has(item.status)).length > 1;
+  const allPaused = !items?.some((item) => item.status === "queued" || item.status === "running");
   const header = (
     <PageHeader
       title="Downloads"
       actions={
-        items?.some((item) => !ACTIVE.has(item.status)) ? (
-          phone ? (
-            <IconButton icon={ListX} label="Limpar histórico" onClick={() => void act(() => api.downloadsClearFinished())} />
-          ) : (
-            <Button variant="ghost" onClick={() => void act(() => api.downloadsClearFinished())}>
-              Limpar histórico
+        <>
+          {several &&
+            (allPaused ? (
+              <Button phoneIconOnly variant="ghost" icon={Play} onClick={() => void act(() => api.downloadsResumeAll())}>
+                Retomar todos
+              </Button>
+            ) : (
+              <Button phoneIconOnly variant="ghost" icon={Pause} onClick={() => void act(() => api.downloadsPauseAll())}>
+                Pausar todos
+              </Button>
+            ))}
+          {several && (
+            <Button phoneIconOnly variant="ghost" icon={X} onClick={() => setCancelling(true)}>
+              Cancelar todos
             </Button>
-          )
-        ) : undefined
+          )}
+          {items?.some((item) => !ACTIVE.has(item.status)) &&
+            (phone ? (
+              <IconButton icon={ListX} label="Limpar histórico" onClick={() => void act(() => api.downloadsClearFinished())} />
+            ) : (
+              <Button variant="ghost" onClick={() => void act(() => api.downloadsClearFinished())}>
+                Limpar histórico
+              </Button>
+            ))}
+        </>
       }
     />
   );
@@ -128,6 +149,7 @@ export function DownloadsScreen() {
                     Tentar de novo
                   </Button>
                 )}
+                {(item.status === "queued" || item.status === "paused") && several && <IconButton icon={Download} label={`Baixar ${item.chapterTitle} agora`} onClick={() => void act(() => api.downloadNow(item.id))} />}
                 {(item.status === "running" || item.status === "queued") && <IconButton icon={Pause} label={`Pausar ${item.chapterTitle}`} onClick={() => void act(() => api.downloadPause(item.id))} />}
                 {item.status === "paused" && <IconButton icon={Play} label={`Retomar ${item.chapterTitle}`} onClick={() => void act(() => api.downloadResume(item.id))} />}
                 {active && <IconButton icon={X} label={`Cancelar ${item.chapterTitle}`} variant="ghost" onClick={() => void act(() => api.downloadCancel(item.id))} />}
@@ -136,6 +158,20 @@ export function DownloadsScreen() {
           })}
         </ul>
       </div>
+      <ConfirmDialog
+        open={cancelling}
+        title="Cancelar todos os downloads?"
+        confirmLabel="Cancelar todos"
+        cancelLabel="Voltar"
+        destructive
+        onCancel={() => setCancelling(false)}
+        onConfirm={() => {
+          setCancelling(false);
+          void act(() => api.downloadsCancelAll());
+        }}
+      >
+        As páginas já baixadas dos capítulos incompletos serão apagadas.
+      </ConfirmDialog>
     </div>
   );
 }
