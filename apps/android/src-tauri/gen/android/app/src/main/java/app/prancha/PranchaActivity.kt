@@ -14,6 +14,11 @@ class PranchaActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
   }
 
+  override fun onStop() {
+    super.onStop()
+    Widgets.leftApp(this)
+  }
+
   override fun onDestroy() {
     openedBy = null
     super.onDestroy()

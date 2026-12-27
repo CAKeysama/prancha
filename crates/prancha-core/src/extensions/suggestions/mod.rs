@@ -12,7 +12,7 @@
 pub mod ranking;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension};
@@ -108,17 +108,17 @@ pub struct Suggestion {
     pub because: String,
 }
 
-fn path(core: &Core) -> PathBuf {
-    core.paths.data_dir.join(FILE)
+fn path(data_dir: &Path) -> PathBuf {
+    data_dir.join(FILE)
 }
 
 /// Um arquivo que não dá para ler é o mesmo que nenhum: a próxima consulta refaz.
-fn read_state(core: &Core) -> State {
-    std::fs::read(path(core)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+fn read_state(data_dir: &Path) -> State {
+    std::fs::read(path(data_dir)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 fn write_state(core: &Core, state: &State) {
-    let path = path(core);
+    let path = path(&core.paths.data_dir);
     let temporary = path.with_extension("json.tmp");
     let written = serde_json::to_vec(state).map_err(std::io::Error::from).and_then(|bytes| std::fs::write(&temporary, bytes)).and_then(|()| std::fs::rename(&temporary, &path));
     if let Err(e) = written {
@@ -219,7 +219,7 @@ pub fn refresh(core: &Core) -> AppResult<bool> {
     };
     let next_at = {
         let _file = core.suggestions.lock().unwrap_or_else(|e| e.into_inner());
-        read_state(core).next_at
+        read_state(&core.paths.data_dir).next_at
     };
     let mut arrived = false;
     for ((extension, source), latest) in chosen {
@@ -235,7 +235,7 @@ pub fn refresh(core: &Core) -> AppResult<bool> {
         let now = now_ms();
         arrived |= !listed.is_empty();
         let _file = core.suggestions.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = read_state(core);
+        let mut state = read_state(&core.paths.data_dir);
         state.next_at.insert(name, now + if complete { DAY_MS } else { RETRY_MS });
         merge(&mut state.pool, listed, now);
         write_state(core, &state);
@@ -294,6 +294,14 @@ struct Rules {
 }
 
 impl Rules {
+    fn of(conn: &Connection, taste: &Taste, refused: &[Dismissed]) -> AppResult<Rules> {
+        Ok(Rules {
+            owned: taste.owned.clone(),
+            dismissed: refused.iter().map(|item| item.title.clone()).collect(),
+            sources: sources::available_sources(conn)?.into_iter().map(|s| (s.extension_id, s.source_id)).collect(),
+        })
+    }
+
     fn card(&self, conn: &Connection, place: &Place) -> AppResult<Option<SeriesCard>> {
         if !self.sources.contains(&(place.extension.clone(), place.source.clone())) {
             return Ok(None);
@@ -329,12 +337,8 @@ pub fn shelf_at(core: &Core, now: i64) -> AppResult<Vec<Suggestion>> {
         return Ok(Vec::new());
     }
     let refused = dismissed(&conn)?;
-    let rules = Rules {
-        owned: taste.owned.clone(),
-        dismissed: refused.iter().map(|item| item.title.clone()).collect(),
-        sources: sources::available_sources(&conn)?.into_iter().map(|s| (s.extension_id, s.source_id)).collect(),
-    };
-    let mut state = read_state(core);
+    let rules = Rules::of(&conn, &taste, &refused)?;
+    let mut state = read_state(&core.paths.data_dir);
     let today = stored(&conn, &rules, &state.shelf)?;
     let expired = !(0..DAY_MS).contains(&(now - state.shelf_at));
     // No mesmo dia, a prateleira só é refeita quando não tem o bastante: a primeira vez, ou depois de muitas recusas.
@@ -356,6 +360,16 @@ pub fn shelf_at(core: &Core, now: i64) -> AppResult<Vec<Suggestion>> {
     }
     state.shelf = shelf;
     write_state(core, &state);
+    Ok(if suggestions.len() < MIN_SHELF { Vec::new() } else { suggestions })
+}
+
+/// A última prateleira montada, sem montar outra nem gravar nada: é o que os widgets mostram com o app fechado.
+pub fn last_shelf(conn: &Connection, data_dir: &Path) -> AppResult<Vec<Suggestion>> {
+    if !sources::online_enabled(conn) {
+        return Ok(Vec::new());
+    }
+    let rules = Rules::of(conn, &taste(conn, now_ms())?, &dismissed(conn)?)?;
+    let suggestions = stored(conn, &rules, &read_state(data_dir).shelf)?;
     Ok(if suggestions.len() < MIN_SHELF { Vec::new() } else { suggestions })
 }
 

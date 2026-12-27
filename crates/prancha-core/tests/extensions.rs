@@ -5250,3 +5250,66 @@ fn a_source_that_fails_does_not_break_the_suggestions() {
     std::fs::write(dir.path().join("sugestoes.json"), b"{quebrado").unwrap();
     assert!(suggested(&core, prancha_core::db::now_ms()).is_empty(), "um arquivo ilegível é o mesmo que nenhum");
 }
+
+// ---------------------------------------------------------------------------
+// Widgets do Android
+// ---------------------------------------------------------------------------
+
+#[test]
+fn widgets_show_the_reading_and_the_new_chapters_of_the_sources() {
+    use prancha_core::widgets;
+    let (_dir, core, _repo) = core_with_fixture(&[]);
+    let data = core.paths.data_dir.clone();
+    let series = found_series(&core, "obra");
+    sources::set_following(&core.db(), series, true).unwrap();
+    sync_groups(&core, series, &[("c1", "1", None), ("c2", "2", None)]);
+    let chapters: Vec<i64> = sources::chapters_of(&core.db(), series).unwrap().iter().map(|c| c.id).collect();
+    reading::start(&mut core.db(), chapters[0]).unwrap();
+    sources::save_chapter_progress(&core.db(), chapters[0], 2, 5, 0.0).unwrap();
+    later_sync(&core, series, &[("c1", "1", None), ("c2", "2", None), ("c3", "3", None), ("c4", "4", None)]);
+
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    library::set_setting(&core.db(), "appearance.theme", &json!("system")).unwrap();
+    let missing = widgets::refresh(&data).unwrap();
+    assert_eq!(missing, [series], "a capa ainda não está no aparelho");
+    let shown = widgets::read(&core.paths);
+    assert_eq!(shown.theme, "system");
+    let work = &shown.reading[0];
+    assert_eq!((work.work.as_str(), work.resume.as_str()), (format!("series:{series}").as_str(), format!("chapter:{}", chapters[0]).as_str()));
+    assert_eq!((work.label.as_str(), work.page, work.pages, work.fresh), ("Cap. 1", 3, 5, 2));
+    assert_eq!((shown.news_total, shown.news.len()), (1, 1));
+    assert_eq!((shown.news[0].work.label.as_str(), shown.news[0].work.fresh), ("Cap. 4", 2));
+    assert_eq!(shown.moments.len(), 1, "a sessão de leitura de hoje");
+    assert_eq!(shown.panel, None, "a página não está no aparelho, e ninguém vai buscar");
+
+    std::fs::write(sources::cover_file(&core.paths, series), b"capa").unwrap();
+    assert!(widgets::refresh(&data).unwrap().is_empty());
+    assert_eq!(widgets::read(&core.paths).reading[0].cover, Some(sources::cover_file(&core.paths, series)));
+
+    // Com a leitura online desligada, as obras das fontes somem dos widgets como somem do app.
+    library::set_setting(&core.db(), "plugins.online", &json!(false)).unwrap();
+    widgets::refresh(&data).unwrap();
+    let shown = widgets::read(&core.paths);
+    assert!(shown.reading.is_empty() && shown.shelf.is_empty() && shown.news_total == 0 && shown.moments.is_empty());
+}
+
+#[test]
+fn widgets_repeat_the_suggestions_of_the_day_and_can_follow_one() {
+    use prancha_core::widgets;
+    let (_dir, core, _fake) = core_with_taste();
+    let data = core.paths.data_dir.clone();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    suggestions::refresh(&core).unwrap();
+    widgets::refresh(&data).unwrap();
+    assert!(widgets::read(&core.paths).suggestions.is_empty(), "o widget não monta a prateleira");
+
+    let shelf = suggestions::shelf(&core).unwrap();
+    widgets::refresh(&data).unwrap();
+    let picks = widgets::read(&core.paths).suggestions;
+    assert_eq!(picks.iter().map(|pick| pick.id).collect::<Vec<_>>(), shelf.iter().take(12).map(|item| item.series.id).collect::<Vec<_>>());
+
+    assert!(widgets::follow(&data, picks[0].id).unwrap());
+    assert!(sources::card(&core.db(), picks[0].id).unwrap().following);
+    widgets::refresh(&data).unwrap();
+    assert!(widgets::read(&core.paths).suggestions.iter().all(|pick| pick.id != picks[0].id), "quem entrou na biblioteca sai das recomendações");
+}

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Um widget do Prancha (Widgets.kt): o desenho, as horas do widget Relógio e as áreas de toque por cima.
+     O id do fundo e o clipToOutline dizem ao Android 12 ou mais novo que os cantos já vêm arredondados no desenho. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@android:id/background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToOutline="true"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
+
+    <TextClock
+        android:id="@+id/widget_hour"
+        style="@style/WidgetTime"
+        android:format12Hour="h"
+        android:format24Hour="HH" />
+
+    <TextClock
+        android:id="@+id/widget_minute"
+        style="@style/WidgetTime"
+        android:format12Hour="mm"
+        android:format24Hour="mm" />
+
+    <TextClock
+        android:id="@+id/widget_date"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fontFamily="sans-serif-medium"
+        android:format12Hour="EEE, d MMM"
+        android:format24Hour="EEE, d MMM"
+        android:gravity="start|center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/widget_spots"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</FrameLayout>

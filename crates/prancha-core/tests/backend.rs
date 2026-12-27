@@ -1157,3 +1157,55 @@ mod pastas {
         wait_until("contagem de arquivos na nuvem zerar", || w.view().cloud_only == 0);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Widgets do Android
+// ---------------------------------------------------------------------------
+
+#[test]
+fn widgets_follow_the_files_being_read_and_keep_the_page_where_it_stopped() {
+    use prancha_core::core::AppPaths;
+    use prancha_core::widgets;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("dados");
+    std::fs::create_dir_all(&data).unwrap();
+    let paths = AppPaths::new(data.clone()).unwrap();
+    assert!(widgets::refresh(&data).unwrap().is_empty());
+    assert!(!widgets::folder(&paths).exists(), "sem banco, os widgets esperam o app abrir");
+
+    let conn = db::open(&paths.db).unwrap();
+    let mut ids = Vec::new();
+    for (seed, name) in [(1, "Primeira #1.cbz"), (2, "Segunda.cbz")] {
+        let file = make_cbz(&dir.path().join(name), &[("1.png", png(300, 400, seed)), ("2.png", png(300, 400, seed + 10)), ("3.png", png(300, 400, seed + 20))]);
+        ids.push(import::process_one(&conn, &paths.covers, &file, DuplicatePolicy::Skip).comic_id.unwrap());
+    }
+    library::mark_opened(&conn, ids[0], 3).unwrap();
+    library::save_progress(&conn, ids[0], 1, 3, 0.0).unwrap();
+
+    assert!(widgets::refresh(&data).unwrap().is_empty(), "só obras das fontes têm capa para buscar");
+    let shown = widgets::read(&paths);
+    assert_eq!(shown.theme, "dark", "o padrão do app");
+    assert_eq!(shown.reading.len(), 1);
+    let work = &shown.reading[0];
+    assert_eq!((work.work.as_str(), work.resume.as_str()), (format!("comic:{}", ids[0]).as_str(), format!("read:{}", ids[0]).as_str()));
+    assert_eq!((work.page, work.pages), (2, 3));
+    assert!(work.cover.as_ref().is_some_and(|cover| cover.is_file()));
+    assert_eq!((shown.shelf.len(), shown.draw.len(), shown.moments.len()), (2, 2, 1));
+    let panel = shown.panel.unwrap();
+    assert!(panel.file.is_file());
+
+    // Na mesma página, a imagem é a mesma; na seguinte, a anterior sai do disco.
+    widgets::refresh(&data).unwrap();
+    assert_eq!(widgets::read(&paths).panel.as_ref(), Some(&panel));
+    library::save_progress(&conn, ids[0], 0, 3, 0.0).unwrap();
+    widgets::refresh(&data).unwrap();
+    let next = widgets::read(&paths).panel.unwrap();
+    assert!(next.file.is_file() && next.file != panel.file && !panel.file.exists());
+
+    // Um banco de outra versão fica para o app: os widgets continuam com o que tinham.
+    let before = widgets::read(&paths);
+    library::set_read_status(&conn, ids[0], "completed").unwrap();
+    conn.pragma_update(None, "user_version", 9999).unwrap();
+    widgets::refresh(&data).unwrap();
+    assert_eq!(widgets::read(&paths), before);
+}

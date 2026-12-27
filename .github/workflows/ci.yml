@@ -443,6 +443,7 @@ jobs:
           script: |
             bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
             bash scripts/android-shortcuts-smoke.sh
+            bash scripts/android-widgets-smoke.sh "$RUNNER_TEMP/emulador"
 
       - uses: actions/upload-artifact@v7
         if: always()

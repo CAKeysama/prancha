@@ -24,3 +24,4 @@ pub mod notifications;
 pub mod pages;
 pub mod telemetry;
 pub mod text;
+pub mod widgets;
