@@ -450,6 +450,8 @@ jobs:
         with:
           name: android-release-emulador
           path: ${{ runner.temp }}/emulador
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Com o APK que falhou dá para repetir só o emulador, sem outro build.
       - uses: actions/upload-artifact@v7
@@ -459,8 +461,6 @@ jobs:
           path: ${{ runner.temp }}/prancha-release-x86_64.apk
           if-no-files-found: ignore
           retention-days: 1
-          if-no-files-found: ignore
-          retention-days: 7
 
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.
