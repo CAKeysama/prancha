@@ -132,10 +132,14 @@ export const api = {
   openComic: (id: number) => call<ReaderSession>("open_comic", { id }),
   /** Android: a HQ aberta por outro app que a interface ainda não mostrou (some ao ser lida). */
   takeOpenedComic: () => call<number | null>("take_opened_comic"),
+  /** Android: o atalho do ícone que abriu o app e ainda não foi atendido (some ao ser lido). */
+  takeShortcut: () => call<"continue" | "search" | null>("take_shortcut"),
   /** Android: tela cheia do leitor, sem as barras do sistema. No desktop não faz nada. */
   setImmersive: (on: boolean) => call<void>("screen_immersive", { on }),
   /** Android: cor atrás das barras do sistema e tom dos ícones, iguais ao tema. No desktop não faz nada. */
   setSystemBars: (dark: boolean, color: string) => call<void>("screen_bars", { dark, color }),
+  /** Android: abre o teclado no campo já focado, sem esperar um toque nele. No desktop não faz nada. */
+  showKeyboard: () => call<void>("screen_keyboard"),
   /** Android: o Voltar na tela inicial manda o app para segundo plano. */
   leaveApp: () => call<void>("screen_leave"),
   saveProgress: (id: number, pageIndex: number, pageCount: number, scrollRatio: number) =>

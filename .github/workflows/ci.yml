@@ -311,7 +311,7 @@ jobs:
           apk=$(find apps/android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
           dex=$(mktemp -d)
           unzip -q -o "$apk" 'classes*.dex' -d "$dex"
-          for class in app/tauri/dialog/DialogPlugin com/plugin/fs/FsPlugin app/tauri/notification/NotificationPlugin app/tauri/opener/OpenerPlugin app/prancha/FilesPlugin app/prancha/ScreenPlugin app/prancha/BackgroundPlugin app/prancha/DownloadService app/prancha/FollowWorker app/prancha/VaultPlugin app/prancha/UpdatePlugin app/prancha/MihonPlugin app/prancha/VerifyActivity eu/kanade/tachiyomi/source/online/HttpSource okhttp3/OkHttpClient org/jsoup/Jsoup rx/Observable uy/kohesive/injekt/api/InjektScope; do
+          for class in app/tauri/dialog/DialogPlugin com/plugin/fs/FsPlugin app/tauri/notification/NotificationPlugin app/tauri/opener/OpenerPlugin app/prancha/FilesPlugin app/prancha/ScreenPlugin app/prancha/BackgroundPlugin app/prancha/DownloadService app/prancha/FollowWorker app/prancha/VaultPlugin app/prancha/UpdatePlugin app/prancha/MihonPlugin app/prancha/ShortcutsPlugin app/prancha/VerifyActivity eu/kanade/tachiyomi/source/online/HttpSource okhttp3/OkHttpClient org/jsoup/Jsoup rx/Observable uy/kohesive/injekt/api/InjektScope; do
             if ! grep -q -a "L$class;" "$dex"/classes*.dex; then
               echo "::error::O APK não tem a classe $class."
               exit 1
@@ -440,7 +440,9 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+          script: |
+            bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+            bash scripts/android-shortcuts-smoke.sh
 
       - uses: actions/upload-artifact@v7
         if: always()

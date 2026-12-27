@@ -15,6 +15,7 @@ const EVENTS = {
   account: "account:changed",
   sync: "sync:changed",
   comicOpened: "comic:opened",
+  shortcutOpened: "shortcut:opened",
   extensionUpdates: "extensions:updates",
 } as const;
 
@@ -60,5 +61,7 @@ export const onMalChanged = (h: () => void) => subscribe<unknown>(EVENTS.mal, ()
 
 /** Android: uma HQ aberta por outro app (gerenciador de arquivos) já entrou na biblioteca; o id sai de `takeOpenedComic`. */
 export const onComicOpened = (h: () => void) => subscribe<unknown>(EVENTS.comicOpened, () => h());
+/** Android: um atalho do ícone abriu o app; qual foi sai de `takeShortcut`. */
+export const onShortcutOpened = (h: () => void) => subscribe<unknown>(EVENTS.shortcutOpened, () => h());
 /** Mudou o número de extensões instaladas com versão nova (sincronização, instalação, atualização). */
 export const onExtensionUpdates = (h: (e: { count: number }) => void) => subscribe<{ count: number }>(EVENTS.extensionUpdates, h);

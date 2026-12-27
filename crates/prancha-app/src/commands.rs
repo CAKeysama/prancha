@@ -580,6 +580,15 @@ pub fn take_opened_comic(opened: State<'_, OpenedComic>) -> Option<i64> {
     opened.0.lock().unwrap().take()
 }
 
+/// O atalho do ícone (Android) que abriu o app e que a interface ainda não atendeu.
+#[derive(Default)]
+pub struct ChosenShortcut(pub std::sync::Mutex<Option<String>>);
+
+#[tauri::command]
+pub fn take_shortcut(chosen: State<'_, ChosenShortcut>) -> Option<String> {
+    chosen.0.lock().unwrap().take()
+}
+
 // A tela no Android (barras do sistema, leitor em tela cheia, Voltar na tela inicial). No desktop não fazem nada:
 // lá a tela cheia do leitor é a da janela.
 
@@ -606,6 +615,19 @@ pub async fn screen_bars(app: AppHandle, dark: bool, color: String) -> AppResult
         .map_err(|e| AppError::user("internal", e.to_string()))?;
     #[cfg(not(target_os = "android"))]
     let _ = (app, dark, color);
+    Ok(())
+}
+
+/// Abre o teclado no campo já focado: o WebView só faz isso sozinho quando a pessoa toca no campo.
+#[tauri::command]
+pub async fn screen_keyboard(app: AppHandle) -> AppResult<()> {
+    #[cfg(target_os = "android")]
+    tauri::async_runtime::spawn_blocking(move || crate::android::show_keyboard(&app))
+        .await
+        .map_err(|e| AppError::user("internal", e.to_string()))?
+        .map_err(|e| AppError::user("internal", e.to_string()))?;
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     Ok(())
 }
 

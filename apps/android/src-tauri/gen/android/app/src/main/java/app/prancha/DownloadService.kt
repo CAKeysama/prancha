@@ -24,9 +24,9 @@ class DownloadService : Service() {
       channel.description = "Aparece enquanto o Prancha baixa capítulos."
       manager.createNotificationChannel(channel)
     }
-    val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-      PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
+    val open = PendingIntent.getActivity(
+      this, 0, Intent(this, PranchaActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
     val notification = NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(android.R.drawable.stat_sys_download)
       .setContentTitle("Baixando capítulos")
