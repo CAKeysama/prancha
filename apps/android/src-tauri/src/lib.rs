@@ -24,3 +24,10 @@ pub extern "system" fn Java_app_prancha_PranchaNative_checkFollowing<'caller>(
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
+
+/// O Kotlin vai encerrar o processo de propósito (a troca do ícone com o app aberto): fecha a sessão como num fechamento normal.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_prancha_PranchaNative_closeSession<'caller>(_env: jni::EnvUnowned<'caller>, _class: jni::objects::JClass<'caller>) {
+    prancha_app::android::close_session();
+}

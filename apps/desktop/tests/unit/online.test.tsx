@@ -1079,6 +1079,43 @@ describe("Downloads", () => {
       expect(calls.find((c) => c.cmd === "download_retry")?.args.id).toBe(3);
     });
   });
+
+  it("pausa, retoma e cancela todos de uma vez, e põe um na frente", async () => {
+    let list = [download(), download({ id: 2, chapterTitle: "Capítulo 2", status: "queued" }), download({ id: 3, chapterTitle: "Capítulo 3", status: "queued" })];
+    const all = (status: DownloadView["status"]) => () => {
+      list = list.map((item) => ({ ...item, status }));
+      return null;
+    };
+    handlers.downloads_list = () => list;
+    handlers.download_now = () => null;
+    handlers.downloads_pause_all = all("paused");
+    handlers.downloads_resume_all = all("queued");
+    handlers.downloads_cancel_all = all("cancelled");
+    await open("Downloads");
+    await screen.findAllByTestId("download");
+
+    expect(screen.queryByRole("button", { name: "Baixar Capítulo 1 agora" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Baixar Capítulo 3 agora" }));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "download_now")?.args.id).toBe(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "Pausar todos" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Retomar todos" }));
+    expect(await screen.findByRole("button", { name: "Pausar todos" })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar todos" }));
+    expect(calls.some((c) => c.cmd === "downloads_cancel_all")).toBe(false);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancelar todos" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Pausar todos" })).toBeNull());
+    expect(calls.some((c) => c.cmd === "downloads_cancel_all")).toBe(true);
+  });
+
+  it("com um download só, não mostra as ações em massa", async () => {
+    handlers.downloads_list = () => [download()];
+    await open("Downloads");
+    await screen.findAllByTestId("download");
+    expect(screen.queryByRole("button", { name: "Pausar todos" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancelar todos" })).toBeNull();
+  });
 });
 
 describe("regras puras", () => {

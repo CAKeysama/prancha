@@ -21,6 +21,8 @@ open_icon() { adb shell am start -W -a android.intent.action.MAIN -c android.int
 shortcut() { adb shell am start -a "app.prancha.action.$1" -n app.prancha/.ShortcutActivity > /dev/null; }
 # Os atalhos que o Android tem do app, em ordem alfabética.
 shortcuts() { adb shell cmd shortcut get-shortcuts --flags 1 app.prancha | grep -oE '\bid=[a-z_]+' | sort -u | cut -d= -f2 | paste -sd' '; }
+# Quantas vezes o app abriu achando que tinha caído, pelo registro dele.
+unclean() { adb shell "find /data/data/app.prancha/ -name 'prancha*.log' -exec cat {} +" | grep -c 'terminou sem fechar o Prancha' || true; }
 screens() { adb shell dumpsys activity activities | grep -cE '\* Hist .* app\.prancha/' || true; }
 
 [ "$(icon)" = "app.prancha/.MainActivity" ] || fail "O ícone instalado deveria ser o azul, e é $(icon)."
@@ -30,6 +32,9 @@ adb shell am force-stop app.prancha
 open_icon app.prancha/.MainActivity
 sleep 10
 [ -n "$(pid)" ] || fail "O ícone azul não abriu o app."
+# O force-stop acima conta como queda: prova que o registro está sendo lido.
+unclean_before="$(unclean)"
+[ "$unclean_before" -ge 1 ] || fail "O registro do app não mostra o encerramento forçado."
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb logcat -c
@@ -46,6 +51,8 @@ for step in "ICON_DARK .IconDark continue icon_blue icon_light search" "ICON_LIG
   adb shell input keyevent KEYCODE_HOME
   sleep 2
 done
+
+[ "$(unclean)" = "$unclean_before" ] || fail "O app abriu achando que tinha caído depois da troca do ícone."
 
 before="$(pid)"
 for action in SEARCH CONTINUE; do

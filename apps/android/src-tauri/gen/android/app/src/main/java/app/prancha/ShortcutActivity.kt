@@ -52,6 +52,7 @@ class ShortcutActivity : Activity() {
         // O Android destrói em seguida a tela aberta por um ícone desligado, mesmo com DONT_KILL_APP, e o Tauri cai com um
         // erro quando isso acontece. O app encerra antes: a leitura já foi salva, e os downloads continuam na próxima abertura.
         finish()
+        PranchaNative.closeSession()
         Runtime.getRuntime().exit(0)
       }
     } else {

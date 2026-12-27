@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.21.1] - 2026-12-27
+
+As ações em massa dos downloads e a correção do aviso falso da 0.19.3 chegam também a quem está no Early Access.
+
+### Correções
+
+- **Aviso falso ao trocar o ícone no Android**: com o aplicativo aberto, trocar o ícone pelo toque longo fazia a abertura seguinte dizer que o Prancha tinha fechado de forma inesperada.
+
 ## [0.21.0] - 2026-12-27
 
 No Android, segurar o ícone do Prancha mostra atalhos, inclusive para trocar o próprio ícone entre azul, claro e escuro.
@@ -30,6 +38,19 @@ O Início passa a recomendar obras das suas fontes pelo que você lê, com a con
 
 - As recomendações usam os gêneros que a fonte informa. Uma fonte que não informa gêneros não entra na lista.
 - Uma vez por dia, com o app aberto, o Prancha pede as listas de populares e recentes a até três fontes, primeiro as que você mais usa. O que você lê não sai do aparelho.
+
+## [0.19.3] - 2026-12-27
+
+O Prancha não avisa mais que fechou de forma inesperada depois de uma atualização, e a tela Downloads ganha ações para a fila inteira.
+
+### Novidades
+
+- **Pausar todos e Cancelar todos**: no topo da tela Downloads, no PC e no Android, quando há mais de um download em aberto. Com todos pausados, o botão vira **Retomar todos**.
+- **Baixar agora**: em cada download na fila ou pausado, um botão põe aquele capítulo na frente. Se a fonte já estiver baixando outro, ele espera e depois continua de onde parou.
+
+### Correções
+
+- **Aviso falso depois de atualizar**: o Prancha dizia que tinha fechado de forma inesperada na primeira abertura depois de cada atualização. O aviso agora só aparece quando o aplicativo fecha sozinho de verdade.
 
 ## [0.19.2] - 2026-12-26
 

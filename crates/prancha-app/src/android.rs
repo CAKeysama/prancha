@@ -287,6 +287,14 @@ pub fn app_started(app: &tauri::AppHandle, core: Arc<Core>) {
     });
 }
 
+/// Fecha a sessão do app aberto, para quem vai encerrar o processo sem passar pelo `RunEvent::Exit`.
+pub fn close_session() {
+    if let Some(core) = RUNNING.get() {
+        crate::close_session(core);
+        log::info!("Prancha fechado pela troca do ícone");
+    }
+}
+
 /// Verifica as obras acompanhadas com o app fechado (o WorkManager chama, pelo `FollowWorker`). Devolve, em JSON,
 /// os avisos do sistema que o app mostraria, para o Kotlin mostrar: sem o app aberto, ninguém mais mostra.
 pub fn check_following(env: &mut jni::Env, context: jni::objects::JObject, data_dir: PathBuf) -> Result<String, String> {

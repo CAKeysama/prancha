@@ -3301,6 +3301,67 @@ fn a_paused_download_resumes_without_fetching_finished_pages_again() {
     assert_eq!(slow.seen().iter().filter(|s| s.path == "/0.png").count(), 1, "a primeira página não foi pedida de novo");
 }
 
+/// Quatro capítulos lentos da mesma fonte, que baixa um por vez, com o primeiro já em andamento e com páginas salvas.
+fn slow_queue(core: &Arc<Core>) -> (http::Server, Vec<i64>) {
+    let slow = serve(|seen| {
+        // `/capítulo/página.png`, com uma imagem diferente para cada.
+        let number = seen.path.trim_end_matches(".png").replace('/', "").parse::<u8>().unwrap_or(0);
+        Reply::ok(common::png(40, 60, number)).header("Content-Type", "image/png").after(Duration::from_millis(60))
+    });
+    let chapters: Vec<i64> = (0..4).map(|i| chapter(core, &format!("obra-{i}"), &format!("{}/{}|0,1,2,3,4", slow.base, i + 1))).collect();
+    let ids = downloads::enqueue(core, &chapters).unwrap();
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while downloads::get(&core.db(), ids[0]).unwrap().pages_done < 1 {
+        assert!(Instant::now() < give_up, "{:?}", downloads::get(&core.db(), ids[0]).unwrap());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (slow, ids)
+}
+
+fn statuses(core: &Core, ids: &[i64]) -> Vec<String> {
+    ids.iter().map(|id| downloads::get(&core.db(), *id).unwrap().status).collect()
+}
+
+#[test]
+fn all_downloads_can_be_paused_resumed_and_cancelled_at_once() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let (_server, ids) = slow_queue(&core);
+    downloads::pause_all(&core).unwrap();
+    wait_until(&core, ids[0], &["paused"]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(statuses(&core, &ids), ["paused"; 4], "nenhum começa depois da pausa");
+
+    downloads::resume_all(&core).unwrap();
+    wait_until(&core, ids[0], &["running"]);
+    downloads::pause(&core, ids[3]).unwrap();
+    downloads::cancel_all(&core).unwrap();
+    wait_until(&core, ids[0], &["cancelled"]);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(statuses(&core, &ids), ["cancelled"; 4], "o que baixava, os da fila e o pausado");
+    assert!(downloads::get(&core.db(), ids[2]).unwrap().finished_at.is_some());
+    for id in &ids {
+        assert!(!core.paths.data_dir.join("downloads/tmp").join(id.to_string()).exists());
+    }
+}
+
+#[test]
+fn download_now_goes_ahead_and_the_interrupted_one_continues_later() {
+    let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);
+    let (server, ids) = slow_queue(&core);
+    downloads::pause(&core, ids[3]).unwrap();
+    downloads::download_now(&core, ids[3]).unwrap();
+    wait_until(&core, ids[3], &["running", "completed"]);
+    assert_eq!(statuses(&core, &ids[..3]), ["queued"; 3], "a fonte baixa um por vez: o que estava em andamento dá a vez");
+    assert_eq!(downloads::list(&core.db(), 10).unwrap()[0].id, ids[3], "e a lista mostra a nova ordem");
+
+    for id in &ids {
+        assert_eq!(wait_until(&core, *id, &["completed", "failed"]).status, "completed");
+    }
+    let finished: Vec<i64> = ids.iter().map(|id| downloads::get(&core.db(), *id).unwrap().finished_at.unwrap()).collect();
+    assert!(finished[3] <= finished[0] && finished[0] <= finished[1] && finished[1] <= finished[2], "{finished:?}");
+    assert_eq!(server.seen().iter().filter(|s| s.path == "/1/0.png").count(), 1, "o interrompido continua de onde parou");
+}
+
 #[test]
 fn an_interrupted_download_continues_after_a_restart() {
     let (_dir, core, _repo) = core_with_fixture(&["127.0.0.1"]);

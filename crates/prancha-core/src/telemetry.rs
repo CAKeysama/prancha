@@ -726,6 +726,11 @@ fn delete_setting(conn: &Connection, key: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Apaga a marca de app aberto, para uma saída que não foi queda (a atualização) não contar como uma.
+pub fn forget_running(conn: &Connection) -> AppResult<()> {
+    delete_setting(conn, RUNNING_KEY)
+}
+
 /// Cancelamentos (trocar de tela no meio de uma busca) não contam como falha.
 pub fn is_cancel(error: &AppError) -> bool {
     matches!(error.code(), "cancelled" | "extension_cancelled")
