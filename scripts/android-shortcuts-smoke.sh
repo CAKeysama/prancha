@@ -12,6 +12,9 @@ fail() {
   echo "::error::$1"
   adb shell cmd shortcut get-shortcuts --flags 1 app.prancha || true
   adb shell dumpsys activity activities | grep -E 'Task\{|ActivityRecord\{' | grep prancha || true
+  # Por que o Android diz que cada processo do app terminou, e o que o registro conta disso.
+  adb shell dumpsys activity exit-info app.prancha | head -n 40 || true
+  adb logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal|panicked at|(Killing|Process|died|kill).*app\.prancha|lowmemorykiller' | tail -n 40 || true
   exit 1
 }
 pid() { adb shell pidof app.prancha | tr -d '\r' || true; }
