@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.21.1] - 2026-12-27
+
+As ações em massa dos downloads e a correção do aviso falso da 0.19.3 chegam também a quem está no Early Access.
+
+### Correções
+
+- **Aviso falso ao trocar o ícone no Android**: com o aplicativo aberto, trocar o ícone pelo toque longo fazia a abertura seguinte dizer que o Prancha tinha fechado de forma inesperada.
+
 ## [0.21.0] - 2026-12-27
 
 No Android, segurar o ícone do Prancha mostra atalhos, inclusive para trocar o próprio ícone entre azul, claro e escuro.
