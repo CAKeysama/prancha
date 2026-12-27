@@ -107,7 +107,10 @@ export function ExploreScreen() {
     if (!canSearch || !focusSearch) return;
     focusSearch = false;
     searchBox.current?.focus();
-    void api.showKeyboard().catch(() => undefined);
+    void api
+      .showKeyboard()
+      .then(() => searchBox.current?.focus())
+      .catch(() => undefined);
   }, [canSearch]);
 
   const saveHistory = (next: string[]) => {

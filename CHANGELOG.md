@@ -10,12 +10,12 @@ No Android, segurar o ícone do Prancha mostra atalhos, inclusive para trocar o 
 ### Novidades
 
 - **Atalhos no ícone (Android)**: segure o ícone do Prancha na tela inicial do celular. **Continuar lendo** abre a sua leitura mais recente na página em que parou, e **Buscar obra** abre a pesquisa nas fontes, pronta para digitar.
-- **Ícone azul, claro ou escuro (Android)**: no mesmo menu, escolha um dos outros dois ícones. A troca não fecha o aplicativo.
+- **Ícone azul, claro ou escuro (Android)**: no mesmo menu, escolha um dos outros dois ícones.
 - **Ícones temáticos (Android 13 ou mais novo)**: com essa opção ligada no celular, o ícone do Prancha segue as cores do papel de parede, como os outros.
 
 ### Observações
 
-- A tela inicial do celular pode levar alguns segundos para mostrar o ícone novo.
+- A tela inicial do celular pode levar alguns segundos para mostrar o ícone novo. Se o Prancha estiver aberto em segundo plano, a troca o fecha: a leitura fica salva, e os downloads continuam quando você abrir de novo.
 - Com os ícones temáticos ligados, as três versões do ícone ficam iguais, porque quem escolhe as cores é o celular.
 
 ## [0.20.0] - 2026-12-26

@@ -3,6 +3,8 @@ package app.prancha
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import app.tauri.annotation.Command
@@ -43,16 +45,41 @@ class ShortcutsPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve()
   }
 
-  /** O WebView só abre o teclado num campo em que a pessoa tocou: quem chega pelo atalho da busca ainda não tocou em nada. */
+  /**
+   * O WebView só abre o teclado num campo em que a pessoa tocou, e quem chega pelo atalho da busca ainda não tocou em nada.
+   * Ao receber o foco do Android, o WebView pode focar o primeiro botão da página: a interface foca o campo de novo depois.
+   */
   @Command
   fun showKeyboard(invoke: Invoke) {
     activity.runOnUiThread {
-      webView?.let {
-        it.requestFocus()
-        (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(it, 0)
+      val view = webView
+      if (view == null) {
+        invoke.resolve()
+        return@runOnUiThread
       }
-      invoke.resolve()
+      whenWindowFocused(view) {
+        view.requestFocus()
+        view.post {
+          (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(view, 0)
+          invoke.resolve()
+        }
+      }
     }
+  }
+
+  /** O teclado só abre para a janela em foco, e o atalho chega antes de o app terminar de voltar para a tela. */
+  private fun whenWindowFocused(view: View, action: () -> Unit) {
+    if (view.hasWindowFocus()) {
+      action()
+      return
+    }
+    view.viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
+      override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) return
+        view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+        action()
+      }
+    })
   }
 
   private fun received(intent: Intent?) {

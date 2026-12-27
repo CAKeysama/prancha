@@ -14,7 +14,7 @@ enum class AppIcon(val action: String, private val alias: String) {
   LIGHT("app.prancha.action.ICON_LIGHT", "app.prancha.IconLight"),
   DARK("app.prancha.action.ICON_DARK", "app.prancha.IconDark");
 
-  /** Liga este ícone e desliga os outros, sem fechar o app. A tela inicial do celular leva alguns segundos para mostrar. */
+  /** Liga este ícone e desliga os outros. A tela inicial do celular leva alguns segundos para mostrar. */
   fun use(context: Context) {
     // Este primeiro: se o Android parar no meio, sobra um ícone a mais, e nunca nenhum.
     val states = listOf(this to PackageManager.COMPONENT_ENABLED_STATE_ENABLED) +
@@ -33,6 +33,9 @@ enum class AppIcon(val action: String, private val alias: String) {
       }
     }
   }
+
+  /** Se a tela aberta do app veio de outro ícone, que [use] desligou. */
+  fun orphans(openedBy: String?) = openedBy != alias && entries.any { it.alias == openedBy }
 }
 
 /**
@@ -45,6 +48,12 @@ class ShortcutActivity : Activity() {
     val icon = AppIcon.entries.firstOrNull { it.action == intent.action }
     if (icon != null) {
       icon.use(this)
+      if (icon.orphans(PranchaActivity.openedBy)) {
+        // O Android destrói em seguida a tela aberta por um ícone desligado, mesmo com DONT_KILL_APP, e o Tauri cai com um
+        // erro quando isso acontece. O app encerra antes: a leitura já foi salva, e os downloads continuam na próxima abertura.
+        finish()
+        Runtime.getRuntime().exit(0)
+      }
     } else {
       startActivity(Intent(this, PranchaActivity::class.java).setAction(intent.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
