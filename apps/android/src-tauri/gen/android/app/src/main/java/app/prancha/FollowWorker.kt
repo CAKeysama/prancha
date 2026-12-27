@@ -32,6 +32,9 @@ object PranchaNative {
 
   /** Verifica as obras acompanhadas e devolve, em JSON, os avisos que o app mostraria: `[{id, title, body}]`. */
   @JvmStatic external fun checkFollowing(dataDir: String, context: Context): String
+
+  /** Antes de encerrar o processo de propósito: sem isto, a próxima abertura avisa que o Prancha caiu. */
+  @JvmStatic external fun closeSession()
 }
 
 /**
