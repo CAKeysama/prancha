@@ -1053,10 +1053,18 @@ async fn update_channel(app: &AppHandle, core: &Arc<Core>) -> AppResult<(bool, S
 #[cfg(desktop)]
 async fn find_update(app: &AppHandle, core: &Arc<Core>) -> AppResult<Option<Update>> {
     let (early, manifest) = update_channel(app, core).await?;
+    let (handle, closing) = (app.clone(), core.clone());
     let manifest = manifest.parse().map_err(|e| AppError::user("internal", format!("Endereço de atualização inválido: {e}")))?;
     let builder = app
         .updater_builder()
         .timeout(updates::CHECK_TIMEOUT)
+        // No Windows, o plugin abre o instalador e encerra o processo sem passar pelo `RunEvent::Exit`. Esta chamada
+        // substitui a do plugin, que só faz a limpeza do Tauri.
+        .on_before_exit(move || {
+            crate::close_session(&closing);
+            log::info!("Prancha fechado para atualizar");
+            handle.cleanup_before_exit();
+        })
         .version_comparator(move |current, remote| updates::is_newer(&current, &remote.version, early));
     let result = match builder.endpoints(vec![manifest]).and_then(|b| b.build()) {
         Ok(updater) => updater.check().await,
@@ -1216,7 +1224,12 @@ async fn download_and_install(app: &AppHandle, core: &Arc<Core>, session: &updat
     .map_err(|e| AppError::user("internal", format!("Falha interna: {e}")))?;
     if let Err(e) = installed {
         updates::log(&data_dir, &format!("instalador de {version}: {e}"));
-        blocking(core, |c| updates::install_not_started(&c.db())).await?;
+        blocking(core, |c| {
+            // O instalador não abriu e o app continua: a sessão volta a contar como aberta.
+            crate::diagnostics::mark_running(&c.db())?;
+            updates::install_not_started(&c.db())
+        })
+        .await?;
         return Err(updates::describe(&e));
     }
     Ok(())
@@ -2142,6 +2155,28 @@ pub async fn download_cancel(state: S<'_>, id: i64) -> AppResult<()> {
 pub async fn download_retry(state: S<'_>, id: i64) -> AppResult<()> {
     let core = state.inner().clone();
     blocking(&state, move |_| downloads::retry(&core, id)).await
+}
+
+#[tauri::command]
+pub async fn download_now(state: S<'_>, id: i64) -> AppResult<()> {
+    let core = state.inner().clone();
+    blocking(&state, move |_| downloads::download_now(&core, id)).await
+}
+
+#[tauri::command]
+pub async fn downloads_pause_all(state: S<'_>) -> AppResult<()> {
+    blocking(&state, downloads::pause_all).await
+}
+
+#[tauri::command]
+pub async fn downloads_resume_all(state: S<'_>) -> AppResult<()> {
+    let core = state.inner().clone();
+    blocking(&state, move |_| downloads::resume_all(&core)).await
+}
+
+#[tauri::command]
+pub async fn downloads_cancel_all(state: S<'_>) -> AppResult<()> {
+    blocking(&state, downloads::cancel_all).await
 }
 
 #[tauri::command]

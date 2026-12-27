@@ -443,12 +443,16 @@ static PREVIOUS_RUN: Mutex<(bool, bool)> = Mutex::new((false, false));
 /// Na abertura: lembra se a sessão anterior não fechou direito e marca esta como aberta.
 pub fn on_launch(conn: &Connection) -> AppResult<bool> {
     let crashed = library::get_setting(conn, RUNNING_KEY)?.and_then(|v| v.as_bool()).unwrap_or(false);
-    library::set_setting(conn, RUNNING_KEY, &json!(true))?;
+    mark_running(conn)?;
     *PREVIOUS_RUN.lock().unwrap_or_else(|e| e.into_inner()) = (crashed, crashed);
     if crashed {
         log::warn!("a sessão anterior terminou sem fechar o Prancha");
     }
     Ok(crashed)
+}
+
+pub fn mark_running(conn: &Connection) -> AppResult<()> {
+    library::set_setting(conn, RUNNING_KEY, &json!(true))
 }
 
 /// No fechamento normal.

@@ -98,7 +98,7 @@ fn view_from_row(r: &rusqlite::Row) -> rusqlite::Result<DownloadView> {
 
 pub fn list(conn: &Connection, limit: i64) -> AppResult<Vec<DownloadView>> {
     let mut statement = conn.prepare(&format!(
-        "{VIEW_SELECT} ORDER BY CASE WHEN d.status IN ('running', 'queued', 'paused') THEN 0 ELSE 1 END, CASE WHEN d.status IN ('running', 'queued', 'paused') THEN d.id ELSE -d.id END LIMIT ?1"
+        "{VIEW_SELECT} ORDER BY CASE WHEN d.status IN ('running', 'queued', 'paused') THEN 0 ELSE 1 END, CASE WHEN d.status IN ('running', 'queued', 'paused') THEN d.created_at ELSE -d.id END, d.id LIMIT ?1"
     ))?;
     let rows = statement.query_map([limit.clamp(1, 1000)], view_from_row)?.collect::<Result<_, _>>()?;
     Ok(rows)
@@ -119,6 +119,8 @@ enum Intent {
     Run,
     Pause,
     Cancel,
+    /// Deu a vez a outro ("Baixar agora") e volta para a fila, com as páginas já salvas.
+    Requeue,
 }
 
 struct Running {
@@ -242,13 +244,13 @@ fn next_job(core: &Core) -> Job {
     }
 }
 
-/// O próximo da fila, respeitando o limite por fonte.
+/// O próximo da fila, respeitando o limite por fonte. A ordem é a do pedido (`created_at`), que `download_now` antecipa.
 fn pick(conn: &Connection, busy: &HashMap<&str, usize>) -> Option<(i64, String)> {
     let mut statement = conn
         .prepare(
             "SELECT d.id, o.extension_id || '/' || o.source_id FROM chapter_downloads d
              JOIN online_chapters c ON c.id = d.chapter_id JOIN online_series o ON o.id = c.series_id
-             WHERE d.status = 'queued' ORDER BY d.id",
+             WHERE d.status = 'queued' ORDER BY d.created_at, d.id",
         )
         .ok()?;
     let mut rows = statement.query([]).ok()?;
@@ -268,7 +270,15 @@ fn worker(core: Arc<Core>) {
         let job = next_job(&core);
         notify(&core, job.id);
         let outcome = download(&core, &job);
-        let intent = core.downloads.lock().remove(&job.id).map_or(Intent::Run, |r| r.intent);
+        let intent = {
+            let mut running = core.downloads.lock();
+            let intent = running.remove(&job.id).map_or(Intent::Run, |r| r.intent);
+            // Com a fila travada: um "Pausar todos" logo em seguida já encontra este download na fila.
+            if outcome.is_err() && intent == Intent::Requeue {
+                set_status(&core, job.id, "queued", None);
+            }
+            intent
+        };
         finish(&core, &job, outcome, intent);
         core.downloads.wake_workers();
     }
@@ -295,6 +305,8 @@ fn finish(core: &Core, job: &Job, outcome: AppResult<()>, intent: Intent) {
             (core.emit)(EVENT_LIBRARY, json!({}));
         }
         (Err(_), Intent::Pause) => set_status(core, job.id, "paused", None),
+        // O estado já voltou para "na fila" em `worker`, e outro trabalhador pode até ter pego de novo.
+        (Err(_), Intent::Requeue) => {}
         (Err(_), Intent::Cancel) => {
             let _ = std::fs::remove_dir_all(&temp);
             set_status(core, job.id, "cancelled", None);
@@ -407,6 +419,97 @@ pub fn cancel(core: &Core, id: i64) -> AppResult<()> {
         set_status(core, id, "cancelled", None);
         notify(core, id);
     }
+    Ok(())
+}
+
+/// Muda de uma vez os downloads em aberto que estão em `from`, avisa cada um e devolve os que mudaram.
+fn change_open(core: &Core, from: &[&str], to: &str) -> AppResult<Vec<i64>> {
+    let now = now_ms();
+    let finished = (to == "cancelled").then_some(now);
+    let sql = format!("UPDATE chapter_downloads SET status = ?1, error = NULL, updated_at = ?2, finished_at = ?3 WHERE status IN ('{}') RETURNING id", from.join("', '"));
+    let conn = core.db();
+    let mut statement = conn.prepare(&sql)?;
+    Ok(statement.query_map(params![to, now, finished], |r| r.get(0))?.collect::<Result<_, _>>()?)
+}
+
+/// Interrompe os que estão baixando e muda os que esperam. A fila fica travada até o fim, para nenhum trabalhador
+/// começar o próximo no meio.
+fn stop_all(core: &Core, intent: Intent, from: &[&str], to: &str) -> AppResult<Vec<i64>> {
+    let mut running = core.downloads.lock();
+    for item in running.values_mut() {
+        // Um que já estava sendo cancelado continua cancelado.
+        if item.intent != Intent::Cancel {
+            item.intent = intent;
+        }
+        item.cancel.store(true, Ordering::Relaxed);
+    }
+    change_open(core, from, to)
+}
+
+pub fn pause_all(core: &Core) -> AppResult<()> {
+    for id in stop_all(core, Intent::Pause, &["queued"], "paused")? {
+        notify(core, id);
+    }
+    Ok(())
+}
+
+pub fn resume_all(core: &Arc<Core>) -> AppResult<()> {
+    let resumed = change_open(core, &["paused"], "queued")?;
+    for id in &resumed {
+        notify(core, *id);
+    }
+    if !resumed.is_empty() {
+        ensure_workers(core);
+    }
+    Ok(())
+}
+
+pub fn cancel_all(core: &Core) -> AppResult<()> {
+    for id in stop_all(core, Intent::Cancel, &["queued", "paused"], "cancelled")? {
+        let _ = std::fs::remove_dir_all(temp_dir(core, id));
+        notify(core, id);
+    }
+    Ok(())
+}
+
+/// "Baixar agora": este download passa à frente de todos. Se a fonte dele (que baixa um por vez) ou todos os
+/// trabalhadores estiverem ocupados, um deles volta para a fila e continua depois de onde parou.
+pub fn download_now(core: &Arc<Core>, id: i64) -> AppResult<()> {
+    if !matches!(status_of(core, id)?.as_str(), "queued" | "paused") {
+        return Ok(());
+    }
+    {
+        let mut running = core.downloads.lock();
+        let source: String = {
+            let conn = core.db();
+            // Outro trabalhador pode ter começado este enquanto a fila não estava travada.
+            let moved = conn.execute(
+                "UPDATE chapter_downloads SET status = 'queued', updated_at = ?2,
+                    created_at = (SELECT min(created_at) - 1 FROM chapter_downloads WHERE status IN ('queued', 'running', 'paused'))
+                 WHERE id = ?1 AND status IN ('queued', 'paused')",
+                params![id, now_ms()],
+            )?;
+            if moved == 0 {
+                return Ok(());
+            }
+            conn.query_row(
+                "SELECT o.extension_id || '/' || o.source_id FROM chapter_downloads d
+                 JOIN online_chapters c ON c.id = d.chapter_id JOIN online_series o ON o.id = c.series_id WHERE d.id = ?1",
+                [id],
+                |r| r.get(0),
+            )?
+        };
+        let full = running.len() >= WORKERS;
+        let same_source = running.iter().find(|(_, r)| r.source == source).map(|(id, _)| *id);
+        let gives_way = same_source.or_else(|| running.keys().max().copied().filter(|_| full));
+        // Um que já está sendo pausado ou cancelado abre a vaga sozinho.
+        if let Some(item) = gives_way.and_then(|id| running.get_mut(&id)).filter(|r| r.intent == Intent::Run) {
+            item.intent = Intent::Requeue;
+            item.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+    notify(core, id);
+    ensure_workers(core);
     Ok(())
 }
 

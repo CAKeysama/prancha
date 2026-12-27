@@ -19,11 +19,13 @@ use sha2::{Digest, Sha256};
 use tauri_plugin_updater::{Error as UpdaterError, Update};
 
 use crate::db::now_ms;
+use crate::diagnostics;
 #[cfg(desktop)]
 use crate::error::AppError;
 use crate::error::AppResult;
 use crate::library;
 use crate::notifications::{self, Event, Kind, NewNotification};
+use crate::telemetry;
 
 const STATE_KEY: &str = "updates.state";
 const RELEASES_KEY: &str = "updates.releases";
@@ -168,6 +170,16 @@ fn change_state(conn: &Connection, change: impl FnOnce(&mut UpdateState)) -> App
 fn had_previous_use(conn: &Connection) -> AppResult<bool> {
     let used = conn.query_row("SELECT EXISTS(SELECT 1 FROM settings) OR EXISTS(SELECT 1 FROM comics)", [], |r| r.get(0))?;
     Ok(used)
+}
+
+/// Antes de conferir a marca da sessão anterior: se a versão mudou, quem encerrou o app foi o instalador (no Windows e
+/// no Android, sem fechamento normal), e isso não é uma queda. Precisa vir antes de [`reconcile`], que troca o registro.
+pub fn forgive_exit(conn: &Connection, current: &Version) -> AppResult<()> {
+    if parse(&load_state(conn)?.installed_version).as_ref() != Some(current) {
+        diagnostics::on_exit(conn)?;
+        telemetry::forget_running(conn)?;
+    }
+    Ok(())
 }
 
 /// Roda a cada início: compara a versão em execução com o que estava registrado. É o único
@@ -750,6 +762,25 @@ mod tests {
         let snap = snapshot(&conn, &v("1.0.0"), false).unwrap();
         assert_eq!(snap.failed_version, None);
         assert_eq!(snap.declined_version.as_deref(), Some("1.1.0"));
+    }
+
+    #[test]
+    fn being_closed_by_the_installer_is_not_a_crash() {
+        let conn = db::open_in_memory().unwrap();
+        let open = |version: &str| {
+            forgive_exit(&conn, &v(version)).unwrap();
+            let telemetry_crash = library::get_setting(&conn, "telemetry.running").unwrap().is_some();
+            let crashed = diagnostics::on_launch(&conn).unwrap();
+            library::set_setting(&conn, "telemetry.running", &json!(true)).unwrap();
+            reconcile(&conn, &v(version)).unwrap();
+            (crashed, telemetry_crash)
+        };
+        assert_eq!(open("1.0.0"), (false, false));
+        // O instalador encerrou o app sem fechamento normal, e a versão nova abriu.
+        assert_eq!(open("1.1.0"), (false, false));
+        assert_eq!(open("1.2.0-ea.1"), (false, false), "também entre prévias");
+        // Sem trocar de versão, a marca continua valendo: foi uma queda.
+        assert_eq!(open("1.2.0-ea.1"), (true, true));
     }
 
     fn notices(conn: &Connection) -> Vec<(String, String)> {
