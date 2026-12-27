@@ -1251,15 +1251,7 @@ pub fn set_reader_direction(conn: &Connection, series_id: i64, direction: &str) 
 
 /// O plugin foi removido: a fila para e o Java sai da memória. Nada é apagado, e instalar de novo traz tudo de volta.
 pub fn stop_online(core: &Core) -> AppResult<()> {
-    let open: Vec<i64> = {
-        let conn = core.db();
-        let mut statement = conn.prepare("SELECT id FROM chapter_downloads WHERE status IN ('queued', 'running')")?;
-        let ids = statement.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        ids
-    };
-    for id in open {
-        downloads::pause(core, id)?;
-    }
+    downloads::pause_all(core)?;
     suwayomi::stop(core);
     Ok(())
 }
