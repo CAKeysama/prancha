@@ -3,6 +3,19 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.20.0] - 2026-12-26
+
+O Início passa a recomendar obras das suas fontes pelo que você lê, com a conta feita no aparelho.
+
+### Novidades
+
+- **Recomendados no Início**: uma prateleira com obras das suas fontes que combinam com a sua biblioteca, renovada uma vez por dia. Aparece quando há pelo menos três obras das fontes na biblioteca. **Ver tudo** mostra a lista inteira. Nas ações de cada obra (o botão no PC, o toque longo no celular) ficam o motivo da recomendação e **Não me interessa**, que tira a obra da lista e pode ser desfeito na hora.
+
+### Observações
+
+- As recomendações usam os gêneros que a fonte informa. Uma fonte que não informa gêneros não entra na lista.
+- Uma vez por dia, com o app aberto, o Prancha pede as listas de populares e recentes a até três fontes, primeiro as que você mais usa. O que você lê não sai do aparelho.
+
 ## [0.19.2] - 2026-12-26
 
 Dá para receber as versões novas antes de todo mundo, direto no aplicativo: ligue o Early Access nas configurações.

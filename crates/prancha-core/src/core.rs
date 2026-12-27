@@ -71,6 +71,8 @@ pub struct Core {
     pub suwayomi: Suwayomi,
     /// A troca do número antigo das obras do Mihon pelo endereço delas. Ver extensions/identity.rs.
     pub identity: crate::extensions::identity::Identity,
+    /// Quem lê ou grava o arquivo das recomendações do Início. Ver extensions/suggestions. Pega-se antes do banco.
+    pub suggestions: Mutex<()>,
     /// Notificações do sistema operacional, ligadas pelo app Tauri. Sem ele (testes), só a central.
     pub notifier: OnceLock<crate::notifications::Notifier>,
     /// Desligada até a pessoa aceitar. Ver telemetry.rs.
@@ -111,7 +113,7 @@ impl Core {
         let net = Arc::new(Net::from_env());
         let dns = library::get_setting(&conn, doh::SETTING).ok().flatten();
         net.doh().set_provider(Provider::from_setting(dns.as_ref().and_then(|v| v.as_str())));
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), identity: crate::extensions::identity::Identity::default(), notifier: OnceLock::new(), telemetry, mal, account, sync: crate::sync::Sync::default(), folders: Folders::default() })
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), identity: crate::extensions::identity::Identity::default(), suggestions: Mutex::new(()), notifier: OnceLock::new(), telemetry, mal, account, sync: crate::sync::Sync::default(), folders: Folders::default() })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {

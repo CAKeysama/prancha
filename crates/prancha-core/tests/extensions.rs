@@ -19,7 +19,7 @@ use http::{Reply, serve};
 use prancha_core::core::Core;
 use prancha_core::error::AppError;
 use prancha_core::extensions::reading::{self, ReadState};
-use prancha_core::extensions::{downloads, identity, install, sources, suwayomi, updates};
+use prancha_core::extensions::{downloads, identity, install, sources, suggestions, suwayomi, updates};
 use prancha_core::library;
 use prancha_core::notifications;
 use prancha_core::sync;
@@ -5142,4 +5142,111 @@ fn real_toonlivre_reaches_the_site_through_the_suwayomi_started_by_prancha() {
         }
     }
     install::remove(&core, TOONLIVRE).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Recomendados do Início
+// ---------------------------------------------------------------------------
+
+/// Uma fonte com obras de ação e de romance, e três de ação já na biblioteca.
+fn core_with_taste() -> (tempfile::TempDir, Arc<Core>, FakeSuwayomi) {
+    let mut works: Vec<FakeWork> = (1..=3).map(|n| fake_work(&format!("Lida {n}"), &["Action", "Fantasy"], &["Action", "Fantasy"])).collect();
+    works.extend((1..=6).map(|n| fake_work(&format!("Romance {n}"), &["Romance"], &["Romance"])));
+    works.extend((1..=14).map(|n| fake_work(&format!("Ação {n}"), &["Ação"], &["Ação"])));
+    let fake = FakeSuwayomi::new(works, Duration::ZERO);
+    let (dir, core) = core_with_bridge(&fake);
+    for series in bridged_list(&core).results.iter().filter(|series| series.title.starts_with("Lida")) {
+        sources::set_favorite(&core.db(), series.id, true).unwrap();
+    }
+    (dir, core, fake)
+}
+
+fn list_calls(fake: &FakeSuwayomi) -> usize {
+    fake.server.seen().iter().filter(|seen| String::from_utf8_lossy(&seen.body).contains("fetchSourceManga")).count()
+}
+
+fn suggested(core: &Core, now: i64) -> Vec<String> {
+    suggestions::shelf_at(core, now).unwrap().into_iter().map(|item| item.series.title).collect()
+}
+
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+#[test]
+fn suggestions_follow_the_library_and_leave_out_what_is_already_there() {
+    let (_dir, core, fake) = core_with_taste();
+    let now = prancha_core::db::now_ms();
+    let before = list_calls(&fake);
+    assert!(!suggestions::refresh(&core).unwrap());
+    assert_eq!(list_calls(&fake), before, "com a leitura online desligada, nenhuma fonte é consultada");
+
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    assert!(suggested(&core, now).is_empty(), "sem candidatas ainda, nada aparece");
+    assert!(suggestions::refresh(&core).unwrap());
+    assert_eq!(list_calls(&fake), before + 2, "Populares e Recentes");
+    assert!(!suggestions::refresh(&core).unwrap(), "uma vez por dia");
+    assert_eq!(list_calls(&fake), before + 2);
+
+    let shelf = suggestions::shelf_at(&core, now).unwrap();
+    assert_eq!(shelf.len(), 14, "o que não tem gênero em comum com a biblioteca fica de fora");
+    assert!(shelf.iter().all(|item| item.series.title.starts_with("Ação") && item.because.starts_with("Lida")));
+    assert_eq!(list_calls(&fake), before + 2, "a prateleira sai do banco, sem consultar a fonte");
+}
+
+#[test]
+fn suggestions_stay_the_same_for_a_day_and_then_give_room_to_others() {
+    let (_dir, core, _fake) = core_with_taste();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    suggestions::refresh(&core).unwrap();
+    let now = prancha_core::db::now_ms();
+    let first = suggested(&core, now);
+    assert_eq!(suggested(&core, now + DAY / 2), first);
+    let next = suggested(&core, now + DAY);
+    assert!(next[..suggestions::SHELF].iter().any(|title| first[suggestions::SHELF..].contains(title)), "quem ficou de fora ontem entra hoje");
+
+    let saved = stored_id(&core, &next[0]).unwrap();
+    sources::set_favorite(&core.db(), saved, true).unwrap();
+    assert_eq!(suggested(&core, now + DAY + 1), next[1..], "a que entrou na biblioteca sai, e as outras ficam no lugar");
+}
+
+#[test]
+fn a_dismissed_suggestion_does_not_come_back_until_undone() {
+    let (_dir, core, _fake) = core_with_taste();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    suggestions::refresh(&core).unwrap();
+    let now = prancha_core::db::now_ms();
+    let first = suggested(&core, now);
+    let id = stored_id(&core, &first[0]).unwrap();
+    suggestions::set_dismissed(&core.db(), id, true).unwrap();
+    assert_eq!(suggested(&core, now), first[1..]);
+    assert!(!suggested(&core, now + 3 * DAY).contains(&first[0]));
+    suggestions::set_dismissed(&core.db(), id, false).unwrap();
+    assert!(suggested(&core, now + 6 * DAY).contains(&first[0]));
+}
+
+#[test]
+fn suggestions_wait_for_a_library_and_leave_with_the_source() {
+    let (_dir, core, fake) = core_with_taste();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    let one = stored_id(&core, "Lida 1").unwrap();
+    sources::set_favorite(&core.db(), one, false).unwrap();
+    let before = list_calls(&fake);
+    assert!(!suggestions::refresh(&core).unwrap());
+    assert_eq!(list_calls(&fake), before, "com duas obras ainda não há gosto para seguir");
+    sources::set_favorite(&core.db(), one, true).unwrap();
+    suggestions::refresh(&core).unwrap();
+    let now = prancha_core::db::now_ms();
+    assert!(!suggested(&core, now).is_empty());
+    install::set_enabled(&core.db(), BRIDGED, false).unwrap();
+    assert!(suggested(&core, now).is_empty(), "sem a fonte, não haveria onde ler");
+}
+
+#[test]
+fn a_source_that_fails_does_not_break_the_suggestions() {
+    let (dir, core, fake) = core_with_taste();
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    fake.works.lock().unwrap().clear();
+    assert!(!suggestions::refresh(&core).unwrap());
+    assert!(suggested(&core, prancha_core::db::now_ms()).is_empty());
+    std::fs::write(dir.path().join("sugestoes.json"), b"{quebrado").unwrap();
+    assert!(suggested(&core, prancha_core::db::now_ms()).is_empty(), "um arquivo ilegível é o mesmo que nenhum");
 }

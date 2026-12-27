@@ -18,6 +18,7 @@ import { ComicShelf } from "./ComicCollectionView";
 import { useImport } from "./import-context";
 import { useComicActions } from "./comic-actions";
 import { useLibrarySeries } from "./use-library-series";
+import { SuggestionShelf, useSuggestions } from "./Suggestions";
 import { OnlineCover } from "../online/parts";
 
 function Section({ title, to, children }: { title: string; to?: Route; children: ReactNode }) {
@@ -125,6 +126,7 @@ function EmptyHome() {
 export function HomeScreen() {
   const { data: home, error, reload } = useLibraryData(() => api.home(), [], "home");
   const series = useLibrarySeries();
+  const suggestions = useSuggestions();
   const data = useMemo(() => home && homeItems(home, series), [home, series]);
   const scrollRef = useScrollMemory<HTMLDivElement>("home");
   return (
@@ -150,6 +152,11 @@ export function HomeScreen() {
             {data.continueReading.length > 1 && (
               <Section title="Continuar lendo" to={{ name: "continue" }}>
                 <ComicShelf items={data.continueReading.slice(1)} />
+              </Section>
+            )}
+            {suggestions.length > 0 && (
+              <Section title="Recomendados" to={{ name: "suggestions" }}>
+                <SuggestionShelf items={suggestions} />
               </Section>
             )}
             {data.recentlyAdded.length > 0 && (

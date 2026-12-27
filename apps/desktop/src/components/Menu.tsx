@@ -31,6 +31,8 @@ interface MenuProps {
   items: MenuEntry[];
   label: string;
   align?: "start" | "end";
+  /** Mostra `label` no alto do menu também no PC, quando ele diz algo que a tela não diz. Na folha do celular aparece sempre. */
+  showLabel?: boolean;
 }
 
 /** Remove separadores no início, no fim e repetidos. */
@@ -45,7 +47,7 @@ function cleanSeparators(items: MenuEntry[]): MenuEntry[] {
 }
 
 /** Menu suspenso acessível (setas, Home/End, Esc, clique fora). */
-export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuProps) {
+export function Menu({ trigger, items: rawItems, label, align = "end", showLabel = false }: MenuProps) {
   const items = cleanSeparators(rawItems);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; up: boolean } | null>(null);
@@ -75,7 +77,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
       return;
     }
     const r = triggerNode.getBoundingClientRect();
-    const height = Math.min(items.length * 34 + 12, 420);
+    const height = Math.min(items.length * 34 + 12 + (showLabel ? 52 : 0), 420);
     const up = r.bottom + height > window.innerHeight - 8 && r.top > height;
     const width = 240;
     const left = align === "end" ? Math.max(8, r.right - width) : Math.min(r.left, window.innerWidth - width - 8);
@@ -193,6 +195,7 @@ export function Menu({ trigger, items: rawItems, label, align = "end" }: MenuPro
               maxHeight: 420,
             }}
           >
+            {showLabel && <p className="line-clamp-2 border-b border-border px-3 pt-1 pb-2 text-sm text-muted">{label}</p>}
             {items.map((item, i) =>
               item.kind === "separator" ? (
                 <div key={`sep-${i}`} role="separator" className="my-1.5 h-px bg-border" />

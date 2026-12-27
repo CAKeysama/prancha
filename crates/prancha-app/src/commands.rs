@@ -1915,6 +1915,18 @@ pub async fn series_similar(state: S<'_>, id: i64) -> AppResult<crate::extension
     blocking(&state, move |c| crate::extensions::similar::similar_in_library(&c.db(), id)).await
 }
 
+/// Recomendados do Início: a prateleira do dia, calculada no aparelho e sem consultar as fontes.
+#[tauri::command]
+pub async fn series_suggestions(state: S<'_>) -> AppResult<Vec<crate::extensions::suggestions::Suggestion>> {
+    blocking(&state, crate::extensions::suggestions::shelf).await
+}
+
+/// "Não me interessa" numa recomendação, ou desfazer.
+#[tauri::command]
+pub async fn series_suggestion_dismiss(state: S<'_>, id: i64, dismissed: bool) -> AppResult<()> {
+    changing(&state, move |c| crate::extensions::suggestions::set_dismissed(&c.db(), id, dismissed)).await
+}
+
 /// Trocar a fonte da obra (M16): as obras parecidas que uma fonte tem.
 #[tauri::command]
 pub async fn series_migration_candidates(state: S<'_>, request_id: String, id: i64, extension_id: String, source_id: String) -> AppResult<Vec<crate::extensions::migrate::Candidate>> {
