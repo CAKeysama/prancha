@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Confere no emulador o que conta como queda, depois do android-smoke.sh (o app já está instalado): o Android encerrar o app
 # parado, a pessoa tirá-lo dos recentes ou forçar a parada não é queda; um erro que derruba o app é, e deixa no registro
-# onde foi (Exits.kt e crates/prancha-core/src/exit_reason.rs). Precisa de um emulador que aceite `adb root`.
+# onde foi (Exits.kt e crates/prancha-core/src/exit_reason.rs). Com downloads correndo, tirá-lo dos recentes não encerra nada. Precisa de um emulador que aceite `adb root`.
 set -euo pipefail
 adb root > /dev/null
 adb wait-for-device
@@ -60,13 +60,27 @@ leave_app
 check "Encerrado pelo Android com o app parado" 0 adb shell am kill app.prancha
 leave_app
 check "Tirado dos recentes" 0 remove_from_recents
-# Com downloads correndo, o serviço segura o processo quando a tela sai dos recentes.
+# Com downloads correndo, o serviço segura o processo quando a tela sai dos recentes, e abrir o app de novo troca o
+# processo sem contar queda (PranchaActivity.kt).
 adb shell am start-foreground-service -n app.prancha/.DownloadService > /dev/null
 leave_app
+kept="$(pid)"
+before="$(count 'terminou sem fechar o Prancha')"
 remove_from_recents
-sleep 5
-echo "Tirado dos recentes com downloads: processo '$(pid)'"
-adb shell dumpsys activity exit-info app.prancha | head -n 24
+sleep 10
+if [ -n "$kept" ] && [ "$(pid)" = "$kept" ]; then
+  echo "Tirado dos recentes com downloads: o processo continua."
+else
+  echo "::error::Tirado dos recentes com downloads: o processo era '$kept' e ficou '$(pid)'."
+  failed=1
+fi
+open_app
+if [ -z "$(pid)" ] || [ "$(pid)" = "$kept" ]; then
+  echo "::error::O app não abriu de novo depois dos downloads sem a tela: processo '$(pid)'."
+  failed=1
+fi
+[ "$(count 'terminou sem fechar o Prancha')" = "$before" ] || { echo "::error::Abrir o app depois dos downloads sem a tela contou queda."; failed=1; }
+adb shell dumpsys activity activities | grep -E 'topResumedActivity=.* app\.prancha/' > /dev/null || { echo "::error::A tela do app não voltou depois dos downloads."; failed=1; }
 check "Parada forçada" 0 adb shell am force-stop app.prancha
 # Pelo número: pelo nome, o comando derruba também o processo do WebView, e aí é o WebView que derruba o app.
 check "Queda de verdade" 1 adb shell am crash "$(pid)"
