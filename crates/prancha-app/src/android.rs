@@ -317,7 +317,7 @@ pub fn last_ending(app: &tauri::AppHandle, session: &Session) -> Option<Ending> 
 pub fn close_session() {
     if let Some(core) = RUNNING.get() {
         crate::close_session(core);
-        log::info!("Prancha fechado pela troca do ícone");
+        log::info!("Prancha fechado para abrir num processo novo");
     }
 }
 

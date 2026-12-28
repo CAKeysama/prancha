@@ -33,9 +33,11 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun setDownloading(invoke: Invoke) {
     val on = invoke.parseArgs(DownloadingArgs::class.java).on
-    val intent = Intent(activity, DownloadService::class.java)
+    // Pelo app, e não pela tela, que pode ter saído com os downloads correndo.
+    val app = activity.applicationContext
+    val intent = Intent(app, DownloadService::class.java)
     try {
-      if (on) ContextCompat.startForegroundService(activity, intent) else activity.stopService(intent)
+      if (on) ContextCompat.startForegroundService(app, intent) else app.stopService(intent)
     } catch (e: Exception) {
       // Android 12 ou mais novo não deixa começar com o app fora da tela: a fila segue enquanto o processo viver.
       Log.w("Prancha", "serviço de downloads: $e")

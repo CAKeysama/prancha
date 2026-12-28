@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.4] - 2026-12-28
+
+No Android, os downloads continuam quando você tira o Prancha dos recentes.
+
+### Correções
+
+- **Downloads com o app fechado (Android)**: tirar o Prancha dos recentes com capítulos baixando derrubava o app, e a fila parava até você abrir de novo. Agora ela segue até o fim, como a notificação já dizia.
+
 ## [0.22.3] - 2026-12-28
 
 No Android, o aviso de que o Prancha fechou de forma inesperada só aparece quando ele caiu de verdade.
