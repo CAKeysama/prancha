@@ -132,14 +132,14 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 - **Uma página só, de cima para baixo:** o que aconteceu (instalações, aberturas, plataformas e um quadrado por abertura em cada dia), **Para olhar** (o que merece atenção, com a prova ao lado), e as tabelas de versões, fontes e falhas. Clicar numa versão filtra o painel por ela; clicar de novo volta a todas.
 - **Filtros:** período (7, 30, 90 ou 180 dias) e versão. Atualiza sozinho a cada 5 minutos com a aba à vista. O topo diz há quanto tempo chegou o último envio.
 - **Copiar tudo como texto** (ícone no topo) põe os mesmos números em Markdown na área de transferência, para colar numa conversa ou numa issue. Só totais, como na tela.
-- **Datas das versões:** o navegador pega de `/api/github-metrics` só quando cada versão oficial saiu e para quais sistemas. Esses dados são públicos e não são gravados com a telemetria. Uma versão sem release oficial aparece como "prévia".
+- **Datas das versões:** o navegador pega de `/api/github-metrics?only=releases` só quando cada versão oficial saiu e para quais sistemas. Esses dados são públicos e não são gravados com a telemetria. Uma versão sem release oficial aparece como "prévia". Se o GitHub não responder, o rodapé e o texto copiado avisam, e nenhuma versão é chamada de prévia.
 
 **Quando algo entra em Para olhar** (os limites ficam em `site/admin/analise.js`, em `LIMITS`; mude os dois juntos):
 
 | Item | Regra |
 |---|---|
 | Dados que não chegam | Nenhum envio há 5 dias; uma plataforma com instalador oficial há 3 dias e nenhum dado; ou uma plataforma sem uso há 14 dias. |
-| O app não fechou direito | 2 vezes ou mais e em pelo menos 10% das aberturas. |
+| O app não fechou direito | 2 vezes ou mais e em pelo menos 10% das aberturas, contando só as versões que não confundem atualizar com fechar errado (`countsUpdates`). |
 | Fonte que falha | 2 erros ou mais e pelo menos 20% dos pedidos (listas, buscas, obras e capítulos). As três piores. |
 | Outras falhas | As três mais frequentes que não são de fonte nem de fechamento. |
 | Espera longa | Média acima de 2 s para abrir o app, ou de 5 s para Explorar, obra e capítulo, com 5 medições ou mais. |
@@ -148,8 +148,11 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 
 - "Instalações" são as que aceitaram a telemetria e abriram o app no período, não o total de usuários do Prancha.
 - Com menos de 20 casos, o painel escreve "3 de 7" em vez de uma porcentagem, que enganaria. Tempos com menos de 5 medições ficam apagados.
-- **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, atualizar o app deixava essa marca: antes de 27/12/2026 há quedas falsas.
+- **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, e nas prévias 0.20.0 e 0.21.0, a primeira abertura depois de atualizar o app também deixava essa marca. O painel mostra esses casos em azul claro ou apagados, com a dúvida escrita, e não faz alarme com eles.
 - **Aberturas por versão** vêm das medições de abertura (`startup`), porque `install_days` guarda só a última versão usada em cada dia. Uma abertura que caiu antes da primeira tela não entra nelas.
+- **Tempos** são médias dos pedidos que deram certo. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar.
+- **Erros em Fontes e em Falhas podem não somar igual:** uma obra que abriu com os dados guardados porque a fonte falhou conta como erro da fonte, mas não vira uma linha em Falhas.
+- **Dias sem abertura e com instalações** existem: o app continuou aberto de um dia para o outro.
 - O período anterior só aparece quando a telemetria já existia nele inteiro.
 
 O campo `category` do relatório continua aceito pela API, mas o painel não o usa mais.

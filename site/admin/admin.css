@@ -262,6 +262,10 @@ main.wrap {
 .open {
   fill: var(--open);
 }
+.unsure {
+  fill: var(--open);
+  fill-opacity: 0.35;
+}
 .bad {
   fill: var(--bad);
 }

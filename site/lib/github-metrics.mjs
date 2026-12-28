@@ -205,19 +205,28 @@ async function mapLimited(items, limit, fn) {
   return out;
 }
 
-/** Busca e resume tudo. Sem token, pula o detalhe por job para caber no limite da API pública (60 por hora). */
-export async function collectMetrics({ fetch, token = "", now = Date.now() } = {}) {
+async function withTokenFallback(run, { fetch, token = "", now = Date.now() } = {}) {
   try {
-    return await collect({ fetch, token, now });
+    return await run({ fetch, token, now });
   } catch (e) {
     // Token vencido ou revogado: a página continua com a API pública, só sem o detalhe por job.
     if (token && e instanceof GitHubError && e.status === 401) {
       console.warn("GITHUB_TOKEN recusado pelo GitHub (401); usando a API pública sem token.");
-      return collect({ fetch, token: "", now });
+      return run({ fetch, token: "", now });
     }
     throw e;
   }
 }
+
+/** Busca e resume tudo. Sem token, pula o detalhe por job para caber no limite da API pública (60 por hora). */
+export const collectMetrics = (options) => withTokenFallback(collect, options);
+
+/** Só as releases: uma chamada em vez de até 24. O resumo completo passa de 8 s quando não há cache. */
+export const collectReleases = (options) =>
+  withTokenFallback(async ({ fetch, token, now }) => {
+    const get = createClient({ fetch, token });
+    return { repository: `https://github.com/${REPO}`, generatedAt: new Date(now).toISOString(), releases: summarizeReleases(await get("/releases", { per_page: 100 })) };
+  }, options);
 
 async function collect({ fetch, token, now }) {
   const get = createClient({ fetch, token });

@@ -1,9 +1,11 @@
 // GET /api/github-metrics: resumo público das releases, dos downloads e do CI do Prancha.
+// GET /api/github-metrics?only=releases: só as releases, bem mais rápido quando não há cache (painel da telemetria).
 // O token do GitHub é opcional e só existe aqui, na variável de ambiente GITHUB_TOKEN da Vercel.
 // Duas camadas de cache: a CDN da Vercel guarda a resposta (s-maxage) e a função guarda o último resumo na memória.
-import { TTL_MS, collectMetrics, createMetricsCache } from "../lib/github-metrics.mjs";
+import { TTL_MS, collectMetrics, collectReleases, createMetricsCache } from "../lib/github-metrics.mjs";
 
 const getMetrics = createMetricsCache({ load: () => collectMetrics({ token: process.env.GITHUB_TOKEN ?? "" }) });
+const getReleases = createMetricsCache({ load: () => collectReleases({ token: process.env.GITHUB_TOKEN ?? "" }) });
 
 const CDN_SECONDS = TTL_MS / 1000;
 
@@ -20,11 +22,12 @@ export function respond(result) {
   return new Response(JSON.stringify({ ...result.data, stale: result.stale }), { status: 200, headers });
 }
 
-export async function handle(request, metrics = getMetrics) {
+export async function handle(request, metrics = getMetrics, releases = getReleases) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(JSON.stringify({ error: "Método não permitido." }), { status: 405, headers: { Allow: "GET, HEAD", "Content-Type": "application/json; charset=utf-8" } });
   }
-  return respond(await metrics());
+  const only = new URL(request.url).searchParams.get("only");
+  return respond(await (only === "releases" ? releases() : metrics()));
 }
 
 export default { fetch: (request) => handle(request) };
