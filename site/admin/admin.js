@@ -1,56 +1,44 @@
 // Painel da telemetria. Login pelo Supabase Auth (link mágico, sem senha e sem cadastro aberto) e números
 // agregados de /api/telemetry/report. Quem decide se a pessoa é administradora é o banco (telemetry_report).
-// Nenhum dado vindo do servidor entra como HTML: tudo vira texto com textContent.
+// Nenhum dado vindo do servidor entra como HTML: tudo vira texto com textContent. O que os números querem dizer
+// fica em analise.js; aqui, só a tela.
+import {
+  LIMITS, METRICS, PLATFORMS, ago, bins, compareVersions, duration, errorTitle, findings, focus, plural, previousTotals, share, shortDay,
+  snapshot, sourceFails, sourceLabels, sourceUses, tooManyUnclean, versionRows,
+} from "./analise.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "prancha.admin.session";
 const SVG = "http://www.w3.org/2000/svg";
 const nf = new Intl.NumberFormat("pt-BR");
-const pf = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
-const df = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
-
-const CATEGORY_LABELS = {
-  network: "Rede", source: "Fonte", extension: "Extensão", reader: "Leitor", library: "Biblioteca", import: "Importação",
-  database: "Banco", update: "Atualização", interface: "Interface", crash: "Saída inesperada", other: "Outra",
-};
-const METRIC_LABELS = {
-  startup: "Abertura do app", library_load: "Biblioteca", explore_results: "Resultados do Explorar",
-  series_open: "Abrir obra", chapter_open: "Abrir capítulo", reader_first_page: "Primeira página",
-};
-const PLATFORM_LABELS = { windows: "Windows", macos: "macOS", linux: "Linux", android: "Android" };
-const CHANNEL_LABELS = { nsis: "Instalador EXE", msi: "Instalador MSI", apk: "APK do Android", dev: "Desenvolvimento", unknown: "Desconhecido" };
+const num = (v) => Number(v ?? 0);
 
 let config = null;
 let session = null;
 let report = null;
-let tab = "overview";
+/** Versões oficiais, de /api/github-metrics (dados públicos do GitHub). Sem elas o painel funciona, só sem as datas. */
+let releases = null;
 let loading = false;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Utilidades
 // ---------------------------------------------------------------------------------------------------------------
 
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
+function fill(el, attrs, children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "color") el.style.background = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : String(v));
   }
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
   return el;
 }
-
-function s(tag, attrs = {}) {
-  const el = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-  return el;
-}
+const h = (tag, attrs = {}, ...children) => fill(document.createElement(tag), attrs, children);
+const s = (tag, attrs = {}, ...children) => fill(document.createElementNS(SVG, tag), attrs, children);
 
 function show(id) {
   for (const section of ["booting", "login", "fatal", "dash"]) $(section).hidden = section !== id;
+  $("tools").hidden = id !== "dash";
 }
 
 function fatal(title, text) {
@@ -59,312 +47,302 @@ function fatal(title, text) {
   show("fatal");
 }
 
-const iso = (d) => d.toISOString().slice(0, 10);
-const num = (v) => Number(v ?? 0);
-const ratio = (a, b) => (b > 0 ? a / b : null);
-const fmtPct = (v) => (v === null ? "—" : pf.format(v));
-const day = (value) => df.format(new Date(`${value}T00:00:00Z`));
-const compareVersions = (a, b) => {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
-  return 0;
-};
-
-// Dica ao passar o mouse ou focar uma marca.
-const tooltip = $("tooltip");
-function attachTip(el, lines) {
-  el.setAttribute("tabindex", "0");
-  el.setAttribute("aria-label", lines.join(", "));
-  const move = (e) => {
-    tooltip.replaceChildren(...lines.map((line, i) => (i === 0 ? h("div", {}, h("b", {}, line)) : h("div", {}, line))));
-    tooltip.hidden = false;
-    const rect = e.clientX !== undefined ? { x: e.clientX, y: e.clientY } : (() => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top }; })();
-    const w = tooltip.offsetWidth;
-    tooltip.style.left = `${Math.min(window.innerWidth - w - 8, Math.max(8, rect.x - w / 2))}px`;
-    tooltip.style.top = `${Math.max(8, rect.y - tooltip.offsetHeight - 12)}px`;
+/** Detalhe ao apontar ou tocar. Nada que só exista aqui: as tabelas e o texto copiado trazem o mesmo. */
+const tip = $("tip");
+function withTip(el, lines) {
+  const place = (e) => {
+    tip.replaceChildren(...lines.map((line, i) => h("div", {}, i === 0 ? h("b", {}, line) : line)));
+    tip.hidden = false;
+    tip.style.left = `${Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, e.clientX - tip.offsetWidth / 2))}px`;
+    tip.style.top = `${e.clientY - tip.offsetHeight - 14 > 0 ? e.clientY - tip.offsetHeight - 14 : e.clientY + 18}px`;
   };
-  el.addEventListener("mousemove", move);
-  el.addEventListener("focus", move);
-  el.addEventListener("mouseleave", () => (tooltip.hidden = true));
-  el.addEventListener("blur", () => (tooltip.hidden = true));
+  el.addEventListener("pointermove", place);
+  el.addEventListener("pointerdown", place);
+  el.addEventListener("pointerleave", () => (tip.hidden = true));
+  return el;
 }
+addEventListener("scroll", () => (tip.hidden = true), { passive: true });
+
+const period = () => Number(document.querySelector("#f-period input:checked").value);
 
 // ---------------------------------------------------------------------------------------------------------------
-// Gráficos (SVG simples: barras horizontais, colunas por dia e colunas empilhadas)
+// Peças
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Barras horizontais em HTML (texto nítido em qualquer largura). Uma série: sem legenda, o título diz o que é. */
-function hbars(rows, { label, value, format = nf.format, tip, color = "var(--s1)" }) {
-  const shown = rows.slice(0, 12);
-  const max = Math.max(1, ...shown.map((r) => num(value(r))));
-  return h(
-    "div",
-    { class: "hbars", role: "list" },
-    shown.map((r) => {
-      const v = num(value(r));
-      const text = String(label(r));
-      const bar = h("span", { class: "hbar-fill", color });
-      bar.style.width = `${Math.max(v > 0 ? 1 : 0, (100 * v) / max)}%`;
-      const row = h("div", { class: "hbar", role: "listitem" }, h("span", { class: "hbar-label", title: text }, text), h("span", { class: "hbar-track" }, bar), h("span", { class: "hbar-value" }, format(v)));
-      attachTip(row, tip ? tip(r) : [text, format(v)]);
-      return row;
-    }),
-  );
+/** headers: [texto, classe]. Cada linha: { cells, current } e cada célula: texto, nó ou { value, class }. A primeira é o nome da linha. */
+function table(headers, rows, foot) {
+  const cell = (c, i) => {
+    const { value, class: extra } = c !== null && typeof c === "object" && !(c instanceof Node) ? c : { value: c };
+    const classes = [headers[i][1], extra].filter(Boolean).join(" ").replace("wide", "").trim();
+    return h(i === 0 ? "th" : "td", { class: classes || null, scope: i === 0 ? "row" : null }, value);
+  };
+  return h("div", { class: "scroll" }, h("table", {},
+    h("thead", {}, h("tr", {}, headers.map(([text, cls]) => h("th", { class: cls, scope: "col" }, text)))),
+    h("tbody", {}, rows.map((r) => h("tr", { "aria-current": r.current ? "true" : null }, r.cells.map(cell)))),
+    foot ? h("tfoot", {}, h("tr", {}, foot.map(cell))) : null,
+  ));
 }
 
-/** Colunas por dia. Os rótulos do eixo saem espaçados para não colidir. */
-function columns(rows, { value, format = nf.format, tip, color = "var(--s1)", height = 130 }) {
-  const width = 420;
-  const pad = { l: 36, r: 8, t: 8, b: 22 };
-  const max = Math.max(1, ...rows.map((r) => num(value(r))));
-  const svg = s("svg", { class: "chart", viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "Gráfico por dia" });
-  const plotW = width - pad.l - pad.r;
-  const plotH = height - pad.t - pad.b;
-  for (const f of [0, 0.5, 1]) {
-    const y = pad.t + plotH * (1 - f);
-    svg.append(s("line", { class: "gridline", x1: pad.l, x2: width - pad.r, y1: y, y2: y }));
-    const t = s("text", { x: pad.l - 6, y: y + 4, "text-anchor": "end" });
-    t.textContent = format(max >= 10 ? Math.round(max * f) : max * f);
-    svg.append(t);
+const count = (v) => ({ value: nf.format(num(v)), class: num(v) ? null : "zero" });
+const block = (id, title, ...content) => h("section", { class: "block", id }, h("h2", {}, title), ...content);
+const none = (text) => h("p", { class: "none" }, text);
+
+/** Colunas pequenas na mesma linha do tempo do período. `max` é o mesmo em todas as linhas de uma tabela, para comparar. */
+function strip(byDay, grid, max, cls) {
+  const totals = grid.columns.map(() => 0);
+  for (const [day, value] of byDay) {
+    const i = grid.indexOf(day);
+    if (i >= 0) totals[i] += num(value);
   }
-  const step = plotW / Math.max(1, rows.length);
-  const barW = Math.max(2, step - 2);
-  const every = Math.ceil(rows.length / 6);
-  rows.forEach((r, i) => {
-    const v = num(value(r));
-    const hgt = (plotH * v) / max;
-    const x = pad.l + i * step + 1;
-    svg.append(s("rect", { class: "bar", x, y: pad.t + plotH - hgt, width: barW, height: Math.max(0, hgt), rx: Math.min(3, barW / 2), fill: color }));
-    if (i % every === 0) {
-      const t = s("text", { x: x + barW / 2, y: height - 6, "text-anchor": "middle" });
-      t.textContent = day(r.day);
-      svg.append(t);
-    }
-    const hit = s("rect", { class: "hit", x: pad.l + i * step, y: pad.t, width: step, height: plotH });
-    svg.append(hit);
-    attachTip(hit, tip ? tip(r) : [day(r.day), format(v)]);
+  const n = grid.columns.length;
+  const svg = s("svg", { class: "strip", viewBox: `0 0 ${n * 10} 18`, preserveAspectRatio: "none", "aria-hidden": "true" });
+  svg.append(s("line", { class: "axis", x1: 0, x2: n * 10, y1: 17.5, y2: 17.5, "vector-effect": "non-scaling-stroke" }));
+  totals.forEach((v, i) => {
+    if (!v) return;
+    const height = Math.max(4, (17 * v) / max);
+    svg.append(s("rect", { class: cls, x: i * 10 + 1, y: 17 - height, width: 8, height }));
   });
   return svg;
 }
-
-/** Adoção de versões por dia: até 5 versões com cor própria e o resto em "Outras". A cor segue a versão. */
-function adoptionChart(adoption) {
+const stripMax = (rows, grid) => Math.max(1, ...rows.flatMap((byDay) => {
   const totals = new Map();
-  for (const a of adoption) totals.set(a.version, (totals.get(a.version) ?? 0) + num(a.installs));
-  const top = [...totals.keys()].sort(compareVersions).reverse().slice(0, 5);
-  const colors = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)"];
-  const colorOf = (v) => colors[top.indexOf(v)] ?? "var(--other)";
-  const byDay = new Map();
-  for (const a of adoption) {
-    const key = top.includes(a.version) ? a.version : "Outras";
-    const d = byDay.get(a.day) ?? {};
-    d[key] = (d[key] ?? 0) + num(a.installs);
-    byDay.set(a.day, d);
-  }
-  const days = [...byDay.keys()].sort();
-  const series = [...top, ...(totals.size > top.length ? ["Outras"] : [])];
-  const width = 420;
-  const height = 150;
-  const pad = { l: 36, r: 8, t: 8, b: 22 };
-  const plotW = width - pad.l - pad.r;
-  const plotH = height - pad.t - pad.b;
-  const max = Math.max(1, ...days.map((d) => Object.values(byDay.get(d)).reduce((a, b) => a + b, 0)));
-  const svg = s("svg", { class: "chart", viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "Instalações por versão ao longo do tempo" });
-  for (const f of [0, 0.5, 1]) {
-    const y = pad.t + plotH * (1 - f);
-    svg.append(s("line", { class: "gridline", x1: pad.l, x2: width - pad.r, y1: y, y2: y }));
-    const t = s("text", { x: pad.l - 6, y: y + 4, "text-anchor": "end" });
-    t.textContent = nf.format(Math.round(max * f));
-    svg.append(t);
-  }
-  const step = plotW / Math.max(1, days.length);
-  const barW = Math.max(2, step - 2);
-  const every = Math.ceil(days.length / 6);
-  days.forEach((d, i) => {
-    const counts = byDay.get(d);
-    let y = pad.t + plotH;
-    const x = pad.l + i * step + 1;
-    for (const v of series) {
-      const c = counts[v] ?? 0;
-      if (!c) continue;
-      const hgt = (plotH * c) / max;
-      // 1 px de superfície entre os segmentos.
-      svg.append(s("rect", { x, y: y - hgt + 1, width: barW, height: Math.max(0, hgt - 1), fill: v === "Outras" ? "var(--other)" : colorOf(v) }));
-      y -= hgt;
-    }
-    if (i % every === 0) {
-      const t = s("text", { x: x + barW / 2, y: height - 6, "text-anchor": "middle" });
-      t.textContent = day(d);
-      svg.append(t);
-    }
-    const hit = s("rect", { class: "hit", x: pad.l + i * step, y: pad.t, width: step, height: plotH });
-    svg.append(hit);
-    attachTip(hit, [day(d), ...series.filter((v) => counts[v]).map((v) => `${v}: ${nf.format(counts[v])}`)]);
-  });
-  const legend = h("div", { class: "legend" }, series.map((v) => h("span", {}, h("i", { color: v === "Outras" ? "var(--other)" : colorOf(v) }), v)));
-  return h("div", {}, svg, legend);
-}
-
-function table(headers, rows) {
-  return h(
-    "div",
-    { class: "table-wrap" },
-    h(
-      "table",
-      {},
-      h("thead", {}, h("tr", {}, headers.map(([text, isNum]) => h("th", { class: isNum ? "num" : null, scope: "col" }, text)))),
-      h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((c, i) => h("td", { class: headers[i][1] ? "num" : null }, c))))),
-    ),
-  );
-}
-
-/** Todo gráfico tem a mesma informação em tabela, para leitor de tela e para copiar. */
-function withTable(chart, headers, rows) {
-  return h("div", {}, chart, h("details", { class: "table-view" }, h("summary", {}, "Ver como tabela"), table(headers, rows)));
-}
-
-function panel(title, desc, ...content) {
-  return h("section", { class: "panel" }, h("h2", {}, title), desc ? h("p", { class: "desc" }, desc) : null, ...content);
-}
-
-function tile(label, value, hint) {
-  return h("div", { class: "tile" }, h("div", { class: "label" }, label), h("div", { class: "value" }, value), hint ? h("div", { class: "hint" }, hint) : null);
-}
-
-function empty(text) {
-  return h("div", { class: "panel empty" }, h("h2", {}, "Ainda não há dados neste período"), h("p", {}, text));
-}
+  for (const [day, value] of byDay) totals.set(grid.indexOf(day), (totals.get(grid.indexOf(day)) ?? 0) + num(value));
+  return [...totals.values()];
+}));
 
 // ---------------------------------------------------------------------------------------------------------------
 // Seções
 // ---------------------------------------------------------------------------------------------------------------
 
-function totalsOf(r) {
+function answer(r) {
   const t = r.totals;
+  const installs = num(t.installs);
   const launches = num(t.launches);
-  return { installs: num(t.installs), launches, unclean: num(t.unclean_exits), errors: num(t.errors), events: num(t.events), batches: num(t.batches), withErrors: num(t.installs_with_errors) };
+  const previous = previousTotals(r);
+  const span = period();
+  const platforms = Object.entries(PLATFORMS)
+    .map(([id, name]) => [name, r.platforms.find((p) => p.platform === id)?.installs, r.platformsSeen.some((p) => p.platform === id)])
+    .filter(([name, , seen]) => seen || name === "Windows" || name === "Android");
+  const items = findings(r, releases);
+  const version = r.version;
+  const what = version ? `a ${version},` : "o Prancha";
+  return h("div", { class: "answer" },
+    h("div", {},
+      h("h1", {}, launches ? `${plural(installs, "instalação abriu", "instalações abriram")} ${what} ${plural(launches, "vez", "vezes")} em ${span} dias` : `Ninguém abriu ${version ? `a ${version}` : what} com telemetria em ${span} dias`),
+      previous ? h("p", { class: "muted" }, `Nos ${span} dias antes: ${plural(num(previous.installs), "instalação", "instalações")} e ${plural(num(previous.launches), "abertura", "aberturas")}.`) : null,
+      h("dl", { class: "platforms" }, platforms.map(([name, n]) => h("div", {}, h("dt", {}, name), h("dd", {}, nf.format(num(n)))))),
+      days(r),
+    ),
+    h("div", { class: "look" },
+      h("h2", {}, "Para olhar"),
+      items.length
+        ? h("ul", {}, items.map((f) => h("li", {}, h("a", { href: `#${f.where}` }, h("strong", {}, f.title), f.detail ? h("span", {}, f.detail) : null))))
+        : none("Nada fora do esperado neste período."),
+    ),
+  );
 }
 
-const NO_DATA =
-  "Os números aparecem depois que pessoas usando uma versão do Prancha com telemetria aceitarem enviar estatísticas. Nada aqui é estimado: sem adesão, o painel fica vazio.";
+/** Um quadrado por abertura. Quando não cabem mais quadrados, vira coluna com a escala ao lado. */
+function drawDays(r, host) {
+  const width = host.clientWidth;
+  if (!width) return;
+  const grid = bins(r.period.from, r.period.to, Math.floor(width / 9));
+  const columns = grid.columns.map((c) => ({ ...c, installs: 0, launches: 0, unclean: 0, releases: [] }));
+  for (const d of r.daily) {
+    const c = columns[grid.indexOf(d.day)];
+    if (!c) continue;
+    c.installs = Math.max(c.installs, num(d.installs));
+    c.launches += num(d.launches);
+    c.unclean += num(d.unclean_exits);
+  }
+  for (const release of releases ?? []) {
+    const c = columns[grid.indexOf(release.publishedAt.slice(0, 10))];
+    if (c) c.releases.push(release.version);
+  }
+  const max = Math.max(1, ...columns.map((c) => c.launches));
+  const cell = (step) => Math.min(18, step - 2);
+  const squares = max * (cell(width / columns.length) + 2) <= 190;
+  const left = squares ? 0 : nf.format(max).length * 7 + 8;
+  const step = (width - left) / columns.length;
+  const size = squares ? cell(step) : step - 2;
+  const plot = squares ? Math.max(40, max * (size + 2)) : 170;
+  const top = 24;
+  const base = top + plot;
+  const svg = s("svg", { width, height: base + 24, viewBox: `0 0 ${width} ${base + 24}`, role: "img", "aria-label": "Aberturas do app por dia. Os números estão em Ver os números, logo abaixo." });
+  if (!squares) {
+    svg.append(s("text", { x: 0, y: top + 5 }, nf.format(max)), s("text", { x: 0, y: base + 4 }, "0"));
+  }
 
-function overview(r) {
-  const t = totalsOf(r);
-  if (t.installs === 0 && t.events === 0) return [empty(NO_DATA)];
-  const latest = [...r.versions].sort((a, b) => compareVersions(b.version, a.version))[0];
-  return [
-    h(
-      "div",
-      { class: "tiles" },
-      tile("Instalações ativas com telemetria", nf.format(t.installs), "Só quem aceitou. Não é o total de usuários do Prancha."),
-      tile("Aberturas do app", nf.format(t.launches)),
-      tile("Falhas registradas", nf.format(t.errors), `${nf.format(t.withErrors)} instalação(ões) com alguma falha`),
-      tile("Falhas por abertura", fmtPct(ratio(t.errors, t.launches)), "Falhas ÷ aberturas no período"),
-      tile("Saídas inesperadas", fmtPct(ratio(t.unclean, t.launches)), `${nf.format(t.unclean)} de ${nf.format(t.launches)} aberturas`),
-      tile("Eventos recebidos", nf.format(t.events), `${nf.format(t.batches)} lote(s)`),
-    ),
-    h(
-      "div",
-      { class: "grid2" },
-      panel(
-        "Instalações ativas por dia",
-        "Instalações com telemetria autorizada que abriram o app em cada dia (UTC).",
-        withTable(columns(r.daily, { value: (d) => d.installs, tip: (d) => [day(d.day), `${nf.format(d.installs)} instalação(ões)`, `${nf.format(d.launches)} abertura(s)`] }), [["Dia"], ["Instalações", true], ["Aberturas", true]], r.daily.map((d) => [day(d.day), nf.format(d.installs), nf.format(d.launches)])),
-      ),
-      panel(
-        "Estabilidade: falhas a cada 100 aberturas",
-        "Quanto menor, melhor. Dias sem aberturas ficam em zero.",
-        withTable(
-          columns(r.daily, { value: (d) => (num(d.launches) ? (100 * num(d.errors)) / num(d.launches) : 0), format: (v) => nf.format(Math.round(v * 10) / 10), color: "var(--s2)", tip: (d) => [day(d.day), `${nf.format(d.errors)} falha(s)`, `${nf.format(d.launches)} abertura(s)`, `${nf.format(d.unclean_exits)} saída(s) inesperada(s)`] }),
-          [["Dia"], ["Falhas", true], ["Aberturas", true], ["Saídas inesperadas", true]],
-          r.daily.map((d) => [day(d.day), nf.format(d.errors), nf.format(d.launches), nf.format(d.unclean_exits)]),
-        ),
-      ),
-      panel("Versões em uso", latest ? `Versão mais nova vista: ${latest.version}.` : null, hbars(r.versions, { label: (v) => v.version, value: (v) => v.installs, tip: (v) => [v.version, `${nf.format(v.installs)} instalação(ões)`, fmtPct(ratio(num(v.installs), t.installs))] })),
-      panel("Plataformas", null, hbars(r.platforms, { label: (p) => PLATFORM_LABELS[p.platform] ?? p.platform, value: (p) => p.installs })),
-      panel("Fontes mais usadas", "Consultas + obras abertas, por identificador técnico da fonte.", r.sources.length ? hbars(r.sources, { label: (x) => x.source, value: (x) => num(x.queries) + num(x.opens), tip: (x) => [x.source, `${nf.format(x.queries)} consulta(s)`, `${nf.format(x.opens)} obra(s) aberta(s)`] }) : h("p", { class: "muted" }, "Nenhuma fonte usada no período.")),
-      panel("Tempos médios", "Média e pior caso no período.", r.performance.length ? table([["Medida"], ["Amostras", true], ["Média", true], ["Máximo", true]], r.performance.map((p) => [METRIC_LABELS[p.metric] ?? p.metric, nf.format(p.samples), `${nf.format(p.avg_ms)} ms`, `${nf.format(p.max_ms)} ms`])) : h("p", { class: "muted" }, "Sem medições no período.")),
-    ),
-  ];
+  // Os rótulos das versões entram do mais novo para o mais antigo e somem quando encostariam no vizinho.
+  let labelLimit = Infinity;
+  let dateLimit = Infinity;
+  for (let i = columns.length - 1; i >= 0; i--) {
+    const c = columns[i];
+    const x = left + i * step + step / 2;
+    c.releases.sort(compareVersions);
+    if (c.releases.length) {
+      svg.append(s("line", { class: "tick", x1: x, x2: x, y1: top - 6, y2: base }));
+      const label = c.releases.at(-1);
+      const half = label.length * 3.4;
+      const at = Math.min(width - half, Math.max(left + half, x));
+      if (at + half + 6 < labelLimit) {
+        svg.append(s("text", { class: "release", x: at, y: top - 11, "text-anchor": "middle" }, label));
+        labelLimit = at - half;
+      }
+    }
+    const every = Math.max(1, Math.ceil(56 / step));
+    if ((columns.length - 1 - i) % every === 0) {
+      const at = Math.min(width - 15, Math.max(left + 15, x));
+      if (at + 15 + 8 < dateLimit) {
+        svg.append(s("text", { x: at, y: base + 18, "text-anchor": "middle" }, shortDay(c.to)));
+        dateLimit = at - 15;
+      }
+    }
+    if (squares) {
+      for (let n = 0; n < c.launches; n++) {
+        svg.append(s("rect", { class: n < c.unclean ? "bad" : "open", x: x - size / 2, y: base - (n + 1) * (size + 2), width: size, height: size, rx: size > 10 ? 2 : 1 }));
+      }
+    } else {
+      const bad = (plot * Math.min(c.unclean, c.launches)) / max;
+      const all = (plot * c.launches) / max;
+      if (all > bad) svg.append(s("rect", { class: "open", x: x - size / 2, y: base - all, width: size, height: Math.max(1, all - bad - (bad ? 1 : 0)) }));
+      if (bad) svg.append(s("rect", { class: "bad", x: x - size / 2, y: base - bad, width: size, height: bad }));
+    }
+  }
+  svg.append(s("line", { class: "axis", x1: left, x2: width, y1: base + 0.5, y2: base + 0.5 }));
+  columns.forEach((c, i) => {
+    const label = c.from === c.to ? shortDay(c.from) : `${shortDay(c.from)} a ${shortDay(c.to)}`;
+    svg.append(withTip(s("rect", { class: "hit", x: left + i * step, y: 0, width: step, height: base }), [
+      label,
+      ...(c.launches ? [plural(c.launches, "abertura", "aberturas"), c.from === c.to ? plural(c.installs, "instalação", "instalações") : `até ${plural(c.installs, "instalação", "instalações")} por dia`] : ["Nenhuma abertura"]),
+      ...(c.unclean ? [`${nf.format(c.unclean)} depois de não fechar direito`] : []),
+      ...(c.releases.length ? [`Saiu a ${c.releases.join(", ")}`] : []),
+    ]));
+  });
+  host.replaceChildren(svg);
+}
+
+function days(r) {
+  const used = r.daily.filter((d) => num(d.launches) > 0).reverse();
+  const swatch = (cls) => s("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, s("rect", { class: cls, width: 12, height: 12, rx: 2 }));
+  const line = s("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, s("line", { class: "tick", x1: 6, x2: 6, y1: 0, y2: 12 }));
+  return h("section", { class: "days", id: "dias" },
+    h("h2", {}, "Aberturas por dia"),
+    h("div", { id: "plot" }),
+    h("div", { class: "key" },
+      h("span", {}, swatch("open"), "Abriu normalmente"),
+      h("span", {}, swatch("bad"), "Abriu depois de não fechar direito"),
+      releases?.length ? h("span", {}, line, "Saiu uma versão") : null),
+    used.length
+      ? h("details", {}, h("summary", {}, "Ver os números"),
+        table([["Dia"], ["Instalações", "n"], ["Aberturas", "n"], ["Depois de não fechar direito", "n"]],
+          used.map((d) => ({ cells: [shortDay(d.day), count(d.installs), count(d.launches), count(d.unclean_exits)] }))))
+      : null,
+  );
+}
+
+function wait(p, metric) {
+  if (!p) return { value: "", class: "zero" };
+  const samples = num(p.samples);
+  const cls = samples < LIMITS.slowSamples ? "few" : num(p.avg_ms) >= LIMITS.slowMs[metric] ? "slow" : null;
+  const text = h("span", {}, duration(p.avg_ms));
+  return { value: withTip(text, [`${METRICS[metric]}: ${duration(p.avg_ms)} em média`, plural(samples, "medição", "medições"), `A pior levou ${duration(p.max_ms)}`]), class: cls };
 }
 
 function versions(r) {
-  const t = totalsOf(r);
-  if (!r.versions.length) return [empty(NO_DATA)];
-  const sorted = [...r.versions].sort((a, b) => compareVersions(b.version, a.version));
-  const newest = sorted[0].version.split(".").map(Number);
-  // Antiga: atrás da versão mais nova vista em minor ou major.
-  const isOld = (v) => {
-    const p = v.split(".").map(Number);
-    return p[0] < newest[0] || (p[0] === newest[0] && p[1] < newest[1]);
-  };
-  return [
-    h("div", { class: "tiles" }, tile("Versões detectadas", nf.format(r.versions.length)), tile("Na versão mais nova", fmtPct(ratio(num(sorted[0].installs), t.installs)), sorted[0].version), tile("Em versões antigas", fmtPct(ratio(sorted.filter((v) => isOld(v.version)).reduce((a, v) => a + num(v.installs), 0), t.installs)), "Atrás da minor mais nova")),
-    panel(
-      "Instalações por versão",
-      "Cada instalação conta na versão do último dia em que apareceu no período.",
-      table([["Versão"], ["Instalações", true], ["Percentual", true]], sorted.map((v) => [h("span", {}, h("span", { class: "mono" }, v.version), isOld(v.version) ? h("span", { class: "badge old" }, "antiga") : null), nf.format(v.installs), fmtPct(ratio(num(v.installs), t.installs))])),
-    ),
-    panel("Adoção ao longo do tempo", "Instalações ativas por dia, separadas pela versão daquele dia.", r.adoption.length ? adoptionChart(r.adoption) : h("p", { class: "muted" }, "Sem dados no período.")),
-    panel("Canais de distribuição", null, hbars(r.channels, { label: (c) => CHANNEL_LABELS[c.channel] ?? c.channel, value: (c) => c.installs })),
-  ];
+  const { rows, latest } = versionRows(r, releases);
+  if (!rows.length) return block("versoes", "Versões", none("Nenhuma versão em uso neste período."));
+  const selected = r.version;
+  const grid = bins(r.period.from, r.period.to, 30);
+  const byDay = (v) => (v.days ?? []).map((d) => [d.day, d.launches]);
+  const max = stripMax(rows.map(byDay), grid);
+  const metrics = Object.keys(METRICS);
+  const total = num(rows.reduce((sum, v) => sum + num(v.current), 0));
+  const overall = Object.fromEntries(r.performance.map((p) => [p.metric, p]));
+  return block("versoes", "Versões", table(
+    [["Versão"], ["Publicada"], ["Aberturas no período", "strip-cell"], ["Estão nela agora", "n wide"], ["Aberturas", "n"], ["Depois de não fechar direito", "n wide"], ["Outras falhas", "n wide"], ...metrics.map((m) => [METRICS[m], "n wide"])],
+    rows.map((v) => ({
+      current: v.version === selected,
+      cells: [
+        num(v.installs)
+          ? h("button", { type: "button", class: "pick", "aria-pressed": String(v.version === selected), title: v.version === selected ? "Voltar a todas as versões" : `Ver só a ${v.version}`, onclick: () => pickVersion(v.version === selected ? "" : v.version) }, v.version)
+          : v.version,
+        { value: v.published ? `${shortDay(v.published)}${v.version === latest ? ", atual" : ""}` : releases ? "prévia" : "", class: "few" },
+        strip(byDay(v), grid, max, "open"),
+        count(v.current),
+        count(v.launches),
+        num(v.unclean_exits) ? { value: nf.format(num(v.unclean_exits)), class: tooManyUnclean(num(v.unclean_exits), num(v.launches)) ? "wrong" : null } : count(0),
+        count(v.errors),
+        ...metrics.map((m) => wait(v.performance?.[m], m)),
+      ],
+    })),
+    selected ? null : ["Todas", "", "", nf.format(total), nf.format(num(r.totals.launches)), nf.format(num(r.totals.unclean_exits)), nf.format(rows.reduce((sum, v) => sum + num(v.errors), 0)), ...metrics.map((m) => wait(overall[m], m))],
+  ));
 }
 
 function sources(r) {
-  if (!r.sources.length) return [empty("Nenhuma instalação com telemetria usou fontes de leitura no período.")];
-  const rate = (x) => ratio(num(x.errors), num(x.queries) + num(x.opens) + num(x.chapters));
-  return [
-    panel(
-      "Ranking das fontes",
-      "Por identificador técnico (extensão/fonte). Taxa de erro = erros ÷ (consultas + obras + capítulos). Nenhum título ou busca é coletado.",
-      table(
-        [["Fonte"], ["Consultas", true], ["Obras abertas", true], ["Capítulos", true], ["Instalações", true], ["Dias com uso", true], ["Erros", true], ["Taxa de erro", true]],
-        r.sources.map((x) => [h("span", { class: "mono" }, x.source), nf.format(x.queries), nf.format(x.opens), nf.format(x.chapters), nf.format(x.installs), nf.format(x.active_days), nf.format(x.errors), fmtPct(rate(x))]),
-      ),
-    ),
-    h(
-      "div",
-      { class: "grid2" },
-      panel("Consultas por fonte", null, hbars(r.sources, { label: (x) => x.source, value: (x) => x.queries })),
-      panel("Taxa de erro por fonte", "Só fontes com 20 usos ou mais, para a taxa não enganar.", (() => {
-        const rows = r.sources.filter((x) => num(x.queries) + num(x.opens) + num(x.chapters) >= 20).sort((a, b) => (rate(b) ?? 0) - (rate(a) ?? 0));
-        return rows.length ? hbars(rows, { label: (x) => x.source, value: (x) => rate(x) ?? 0, format: (v) => pf.format(v), color: "var(--s2)" }) : h("p", { class: "muted" }, "Nenhuma fonte com uso suficiente.");
-      })()),
-    ),
-  ];
+  if (!r.sources.length) return block("fontes", "Fontes", none("Nenhuma fonte usada neste período."));
+  const labels = sourceLabels(r.sources.map((x) => x.source));
+  const rows = [...r.sources].sort((a, b) => sourceUses(b) - sourceUses(a));
+  const max = Math.max(1, ...rows.map(sourceUses));
+  return block("fontes", "Fontes", table(
+    [["Fonte"], ["Pedidos", "strip-cell"], ["Com erro"], ["Listas e buscas", "n"], ["Obras", "n"], ["Capítulos", "n"], ["Instalações", "n"], ["Último uso", "n"]],
+    rows.map((x) => {
+      const uses = sourceUses(x);
+      const errors = num(x.errors);
+      const { name, lang } = labels.get(x.source);
+      const bad = Math.min(errors, uses);
+      const bar = s("svg", { class: "strip", viewBox: `0 0 ${max} 18`, preserveAspectRatio: "none", "aria-hidden": "true" },
+        s("rect", { class: "open", x: 0, y: 5, width: uses - bad, height: 8 }), s("rect", { class: "bad", x: uses - bad, y: 5, width: bad, height: 8 }));
+      return {
+        cells: [
+          h("span", { title: x.source }, name, lang ? h("span", { class: "lang" }, lang) : null),
+          withTip(bar, [name, plural(uses, "pedido", "pedidos"), plural(errors, "erro", "erros")]),
+          { value: errors ? share(errors, uses) : `0 de ${nf.format(uses)}`, class: sourceFails(errors, uses) ? "wrong" : errors ? null : "zero" },
+          count(x.queries), count(x.opens), count(x.chapters), count(x.installs), shortDay(x.last_day),
+        ],
+      };
+    }),
+  ));
 }
 
 function failures(r) {
-  const t = totalsOf(r);
-  if (t.errors === 0) return [empty("Nenhuma falha registrada neste período e com estes filtros.")];
-  return [
-    h("div", { class: "tiles" }, tile("Falhas", nf.format(t.errors)), tile("Falhas por abertura", fmtPct(ratio(t.errors, t.launches))), tile("Instalações afetadas", nf.format(t.withErrors), fmtPct(ratio(t.withErrors, t.installs))), tile("Saídas inesperadas", nf.format(t.unclean))),
-    panel("Falhas por dia", null, columns(r.daily, { value: (d) => d.errors, color: "var(--s2)" })),
-    h(
-      "div",
-      { class: "grid2" },
-      panel("Por versão", null, hbars(r.errorsByVersion, { label: (x) => x.version, value: (x) => x.errors, color: "var(--s2)" })),
-      panel("Por plataforma", null, hbars(r.errorsByPlatform, { label: (x) => PLATFORM_LABELS[x.platform] ?? x.platform, value: (x) => x.errors, color: "var(--s2)" })),
-      panel("Por componente", null, hbars(r.errorsByComponent, { label: (x) => x.component, value: (x) => x.errors, color: "var(--s2)" })),
-      panel("Por categoria", null, hbars(r.errorsByCategory, { label: (x) => CATEGORY_LABELS[x.category] ?? x.category, value: (x) => x.errors, color: "var(--s2)" })),
-    ),
-    panel(
-      "Erros mais recorrentes",
-      null,
-      table(
-        [["Categoria"], ["Componente"], ["Código"], ["HTTP", true], ["Ocorrências", true], ["Instalações", true], ["Versões"], ["Último dia"]],
-        r.topErrors.map((e) => [CATEGORY_LABELS[e.category] ?? e.category, h("span", { class: "mono" }, e.component), h("span", { class: "mono" }, e.code), e.http_status ? String(e.http_status) : "—", nf.format(e.errors), nf.format(e.installs), e.first_version === e.last_version ? e.first_version : `${e.first_version} a ${e.last_version}`, day(e.last_day)]),
-      ),
-    ),
-  ];
+  if (!r.topErrors.length) return block("falhas", "Falhas", none("Nenhuma falha neste período."));
+  const grid = bins(r.period.from, r.period.to, 30);
+  const byDay = (e) => Object.entries(e.by_day ?? {});
+  const max = stripMax(r.topErrors.map(byDay), grid);
+  return block("falhas", "Falhas", table(
+    [["Falha", "text"], ["No período", "strip-cell"], ["Vezes", "n"], ["Instalações", "n"], ["Plataforma"], ["Versões"], ["Último dia", "n"]],
+    r.topErrors.map((e) => ({
+      cells: [
+        h("span", {}, errorTitle(e), errorTitle(e).startsWith(`${e.component} /`) ? null : h("code", { class: "sub" }, `${e.component} / ${e.code}`)),
+        strip(byDay(e), grid, max, "bad"),
+        count(e.errors), count(e.installs),
+        (e.platforms ?? []).map((p) => PLATFORMS[p] ?? p).join(", "),
+        e.first_version === e.last_version ? e.first_version : `${e.first_version} a ${e.last_version}`,
+        shortDay(e.last_day),
+      ],
+    })),
+  ));
 }
 
 function render() {
-  const out = $("panel");
   if (!report) return;
-  const sections = { overview, versions, sources, failures };
-  out.replaceChildren(...sections[tab](report));
+  $("report").replaceChildren(
+    answer(report), versions(report), sources(report), failures(report),
+    h("p", { class: "foot" }, "Só entra aqui quem aceitou enviar estatísticas. Os dias são contados em UTC."),
+  );
+  drawDays(report, $("plot"));
+  freshness();
+}
+
+function freshness() {
+  $("status").textContent = report?.lastReceived ? `Último envio ${ago(report.lastReceived)}` : "";
+}
+
+function pickVersion(version) {
+  $("f-version").value = version;
+  load();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -416,19 +394,11 @@ async function refreshSession() {
   if (!session?.refresh_token) return false;
   try {
     const data = await auth("token?grant_type=refresh_token", { refresh_token: session.refresh_token });
-    saveSession({ access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at ?? Date.now() / 1000 + data.expires_in, email: data.user?.email ?? session.email });
+    saveSession({ access_token: data.access_token, refresh_token: data.refresh_token, expires_at: data.expires_at ?? Date.now() / 1000 + data.expires_in });
     return true;
   } catch {
     saveSession(null);
     return false;
-  }
-}
-
-function emailFromToken(token) {
-  try {
-    return JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? "";
-  } catch {
-    return "";
   }
 }
 
@@ -437,60 +407,86 @@ function emailFromToken(token) {
 // ---------------------------------------------------------------------------------------------------------------
 
 function query() {
-  const days = Number($("f-period").value);
   const to = new Date();
-  const from = new Date(to.getTime() - (days - 1) * 86_400_000);
-  const q = new URLSearchParams({ from: iso(from), to: iso(to) });
+  const from = new Date(to.getTime() - (period() - 1) * 86_400_000);
+  const q = new URLSearchParams({ from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) });
   if ($("f-version").value) q.set("version", $("f-version").value);
-  if ($("f-category").value) q.set("category", $("f-category").value);
   return q;
 }
 
+async function loadReleases() {
+  try {
+    const res = await fetch("/api/github-metrics", { signal: AbortSignal.timeout(6000) });
+    const list = (await res.json())?.releases?.releases;
+    if (res.ok && Array.isArray(list)) releases = list;
+  } catch {
+    /* sem o GitHub, a tabela de versões fica sem as datas */
+  }
+}
+
+let again = false;
 async function load(retry = true) {
-  if (loading) return;
+  if (loading) {
+    // Trocou o filtro com um pedido em andamento: busca de novo quando ele terminar.
+    again = true;
+    return;
+  }
   loading = true;
   $("refresh").disabled = true;
-  $("updated").textContent = "Carregando…";
+  $("report").setAttribute("aria-busy", "true");
+  const version = $("f-version").value;
   try {
     if (session.expires_at && session.expires_at - Date.now() / 1000 < 60) await refreshSession();
     if (!session) return toLogin();
-    const res = await fetch(`/api/telemetry/report?${query()}`, { headers: { authorization: `Bearer ${session.access_token}` } });
+    const [res] = await Promise.all([
+      fetch(`/api/telemetry/report?${query()}`, { headers: { authorization: `Bearer ${session.access_token}` } }),
+      releases ? null : loadReleases(),
+    ]);
     if (res.status === 401 && retry && (await refreshSession())) {
       loading = false;
-      return load(false);
+      return await load(false);
     }
     if (res.status === 401) return toLogin("Sua sessão terminou. Entre de novo.");
     if (res.status === 403) {
-      return fatal("Esta conta não é administradora", "O login funcionou, mas este e-mail não está na lista de administradores da telemetria (tabela telemetry.admins). Peça a quem administra o Supabase do Prancha.");
+      return fatal("Esta conta não é administradora", "O login funcionou, mas este e-mail não está na tabela telemetry.admins do Supabase.");
     }
     if (res.status === 503) return fatal("Painel ainda não configurado", "Faltam as variáveis do Supabase na Vercel. Veja docs/TELEMETRY.md.");
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    report = await res.json();
+    const data = await res.json();
+    if (!data.versionStats) return fatal("Falta atualizar o banco", "Aplique supabase/migrations/20261228060000_telemetry_painel.sql no SQL Editor do Supabase.");
+    report = focus(data, version);
     fillVersions(report.allVersions ?? []);
     show("dash");
     render();
-    $("updated").textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
   } catch {
-    $("updated").textContent = "";
-    $("panel").replaceChildren(h("div", { class: "panel error-box" }, h("h2", {}, "Não foi possível carregar os dados"), h("p", { class: "muted" }, "O servidor ou o Supabase não respondeu. Tente atualizar em instantes.")));
-    show("dash");
+    if (report) {
+      // Os números de antes continuam na tela; só o aviso muda.
+      $("status").textContent = "Não atualizou: o servidor não respondeu";
+    } else {
+      fatal("Não foi possível carregar os dados", "O servidor ou o Supabase não respondeu.");
+    }
   } finally {
     loading = false;
     $("refresh").disabled = false;
+    $("report").removeAttribute("aria-busy");
+    if (again) {
+      again = false;
+      if (session) load();
+    }
   }
 }
 
 function fillVersions(list) {
   const select = $("f-version");
   const current = select.value;
-  const versions = [...list].sort(compareVersions).reverse();
-  select.replaceChildren(h("option", { value: "" }, "Todas"), ...versions.map((v) => h("option", { value: v }, v)));
-  select.value = versions.includes(current) ? current : "";
+  const options = [...list].sort(compareVersions).reverse();
+  if (current && !options.includes(current)) options.unshift(current);
+  select.replaceChildren(h("option", { value: "" }, "Todas as versões"), ...options.map((v) => h("option", { value: v }, v)));
+  select.value = current;
 }
 
 function toLogin(note) {
   saveSession(null);
-  $("who").hidden = true;
   if (note) $("login-note").textContent = note;
   show("login");
 }
@@ -510,9 +506,7 @@ async function start() {
   }
   const restored = loadSession();
   if (!restored?.access_token) return toLogin();
-  saveSession({ ...restored, email: restored.email ?? emailFromToken(restored.access_token) });
-  $("who-email").textContent = session.email;
-  $("who").hidden = false;
+  saveSession(restored);
   await load();
 }
 
@@ -527,7 +521,7 @@ $("login-form").addEventListener("submit", async (e) => {
   } catch {
     /* A resposta é a mesma com ou sem conta, para não revelar quem é administrador. */
   }
-  $("login-note").textContent = "Se este e-mail for de um administrador, o link de acesso chega em instantes. Ele vale por pouco tempo.";
+  $("login-note").textContent = "Se este e-mail for de um administrador, o link chega em instantes.";
   $("login-submit").disabled = false;
 });
 
@@ -539,20 +533,34 @@ $("logout").addEventListener("click", async () => {
   toLogin();
 });
 
-for (const id of ["f-period", "f-version", "f-category"]) $(id).addEventListener("change", () => load());
+$("copy").addEventListener("click", async () => {
+  const icon = $("copy").querySelector("use");
+  try {
+    await navigator.clipboard.writeText(snapshot(report, releases));
+    icon.setAttribute("href", "/icons.svg#copiado");
+    $("status").textContent = "Copiado";
+  } catch {
+    $("status").textContent = "O navegador não deixou copiar";
+  }
+  setTimeout(() => {
+    icon.setAttribute("href", "/icons.svg#copiar");
+    freshness();
+  }, 2000);
+});
+
+$("f-period").addEventListener("change", () => load());
+$("f-version").addEventListener("change", () => load());
 $("refresh").addEventListener("click", () => load());
 $("fatal-retry").addEventListener("click", () => {
   show("booting");
   start();
 });
 
-for (const name of ["overview", "versions", "sources", "failures"]) {
-  $(`tab-${name}`).addEventListener("click", () => {
-    tab = name;
-    for (const other of ["overview", "versions", "sources", "failures"]) $(`tab-${other}`).setAttribute("aria-selected", String(other === name));
-    render();
-  });
-}
+let redraw = 0;
+addEventListener("resize", () => {
+  cancelAnimationFrame(redraw);
+  redraw = requestAnimationFrame(() => report && $("plot") && drawDays(report, $("plot")));
+});
 
 // Atualiza sozinho a cada 5 minutos com a aba à vista.
 setInterval(() => {

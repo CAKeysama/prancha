@@ -183,6 +183,25 @@ begin
   if r::text ilike '%install_id%' or r::text like '%20000000-0000-0000-0000-000000000001%' then
     raise exception 'o relatório expôs o identificador de uma instalação';
   end if;
+  -- O que o painel usa para comparar versões e perceber que os dados pararam
+  if (r #>> '{versionStats,0,version}') <> '0.9.0' or (r #>> '{versionStats,0,launches}')::int <> 2
+     or (r #>> '{versionStats,0,current}')::int <> 1 or (r #>> '{versionStats,0,errors}')::int <> 3
+     or (r #>> '{versionStats,0,performance,startup,avg_ms}')::int <> 900
+     or (r #>> '{versionStats,0,days,0,launches}')::int <> 2 then raise exception 'versões lado a lado: %', r -> 'versionStats'; end if;
+  if r ->> 'lastReceived' is null or r ->> 'since' is null then raise exception 'último envio: %', r; end if;
+  if (r #>> '{platformsSeen,0,platform}') <> 'windows' then raise exception 'plataformas: %', r -> 'platformsSeen'; end if;
+  if (r #>> '{previous,launches}')::int <> 0 then raise exception 'período anterior: %', r -> 'previous'; end if;
+  if r #>> array['topErrors', '0', 'by_day', pg_temp.hoje()] <> '3' then raise exception 'falhas por dia: %', r -> 'topErrors'; end if;
+  -- Com uma versão escolhida, a comparação continua com todas; o resto obedece ao filtro
+  r := public.telemetry_report(current_date - 30, current_date + 1, '9.9.9');
+  if jsonb_array_length(r -> 'versionStats') <> 1 or (r #>> '{versionStats,0,launches}')::int <> 2 or (r #>> '{totals,launches}')::int <> 0 then
+    raise exception 'filtro de versão: %', r;
+  end if;
+  -- O período seguinte enxerga este como o anterior
+  r := public.telemetry_report(current_date + 2, current_date + 10);
+  if (r #>> '{previous,launches}')::int <> 2 or (r #>> '{previous,unclean_exits}')::int <> 1 then
+    raise exception 'período anterior: %', r -> 'previous';
+  end if;
   -- Filtro por categoria
   r := public.telemetry_report(current_date - 30, current_date + 1, null, 'crash');
   if (r #>> '{totals,errors}')::int <> 0 then raise exception 'filtro de categoria: %', r -> 'totals'; end if;
