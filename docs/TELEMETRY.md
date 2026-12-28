@@ -42,7 +42,7 @@ Tudo é agregado no app antes de sair: um lote leva somas por dia, nunca eventos
 
 | Tipo | Campos | Origem |
 |---|---|---|
-| `session` | `day`, `launches`, `uncleanExits` | Abertura do app. A saída inesperada é a marca `telemetry.running` que o fechamento normal apaga: se ela ainda estiver lá na abertura seguinte, a anterior não fechou direito. |
+| `session` | `day`, `launches`, `uncleanExits` | Abertura do app. A saída inesperada é a marca `telemetry.running` que o fechamento normal apaga: se ela ainda estiver lá na abertura seguinte, a anterior não fechou direito. No Android, só conta quando o motivo que o sistema guardou é uma queda; ele encerrar o app parado não conta. |
 | `source` | `day`, `source`, `queries`, `opens`, `chapters`, `errors` | `source_popular`, `source_latest`, `source_search` (consultas), `series_open` (obras), `chapter_open` (capítulos). `source` é `extensão/fonte`, os identificadores técnicos do repositório. Cancelar uma busca ao trocar de tela não conta como erro. |
 | `error` | `day`, `hour`, `category`, `component`, `code`, `httpStatus`, `count` | Falhas de fontes (código do `AppError`), saídas inesperadas (`crash/app/unclean_exit`) e erros não tratados da interface (`interface/window/uncaught_error` e `unhandled_rejection`). |
 | `perf` | `day`, `metric`, `count`, `totalMs`, `maxMs` | `startup` (do início do processo até a primeira tela), `explore_results`, `series_open`, `chapter_open`. As métricas `library_load` e `reader_first_page` já são aceitas pelo servidor, mas o app ainda não as mede. |
@@ -139,7 +139,7 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 | Item | Regra |
 |---|---|
 | Dados que não chegam | Nenhum envio há 5 dias; uma plataforma com instalador oficial há 3 dias e nenhum dado; ou uma plataforma sem uso há 14 dias. |
-| O app não fechou direito | 2 vezes ou mais e em pelo menos 10% das aberturas, contando só as versões que não confundem atualizar com fechar errado (`countsUpdates`). |
+| O app não fechou direito | 2 vezes ou mais e em pelo menos 10% das aberturas, contando só as versões em que a marca quer dizer queda (`trustsUnclean`). |
 | Fonte que falha | 2 erros ou mais e pelo menos 20% dos pedidos (listas, buscas, obras e capítulos). As três piores. |
 | Outras falhas | As três mais frequentes que não são de fonte nem de fechamento. |
 | Espera longa | Média acima de 2 s para abrir o app, ou de 5 s para Explorar, obra e capítulo, com 5 medições ou mais. |
@@ -148,7 +148,7 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 
 - "Instalações" são as que aceitaram a telemetria e abriram o app no período, não o total de usuários do Prancha.
 - Com menos de 20 casos, o painel escreve "3 de 7" em vez de uma porcentagem, que enganaria. Tempos com menos de 5 medições ficam apagados.
-- **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, e nas prévias 0.20.0 e 0.21.0, a primeira abertura depois de atualizar o app também deixava essa marca. O painel mostra esses casos em azul claro ou apagados, com a dúvida escrita, e não faz alarme com eles.
+- **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, e nas prévias 0.20.0 e 0.21.0, a primeira abertura depois de atualizar o app também deixava essa marca; no Android, antes da 0.22.3, o sistema encerrar o app parado também. O painel mostra esses casos em azul claro ou apagados, com a dúvida escrita, e não faz alarme com eles.
 - **Aberturas por versão** vêm das medições de abertura (`startup`), porque `install_days` guarda só a última versão usada em cada dia. Uma abertura que caiu antes da primeira tela não entra nelas.
 - **Tempos** são médias dos pedidos que deram certo. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar.
 - **Erros em Fontes e em Falhas podem não somar igual:** uma obra que abriu com os dados guardados porque a fonte falhou conta como erro da fonte, mas não vira uma linha em Falhas.

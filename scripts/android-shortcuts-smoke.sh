@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Confere no emulador os atalhos do toque longo no ícone, depois do android-smoke.sh (o app já está instalado e aberto):
+# Confere no emulador os atalhos do toque longo no ícone, depois do android-exits-smoke.sh (o app já está instalado e aberto):
 # cada ícone traz os próprios atalhos e abre o app, trocar o ícone não derruba o app com um erro, e os atalhos que abrem o
 # app aproveitam o que já estava aberto. Na troca, o app aberto pelo ícone que sai encerra (ShortcutActivity.kt).
 # Precisa de um emulador que aceite `adb root`, porque a ShortcutActivity não abre para outros apps.
@@ -35,9 +35,9 @@ adb shell am force-stop app.prancha
 open_icon app.prancha/.MainActivity
 sleep 10
 [ -n "$(pid)" ] || fail "O ícone azul não abriu o app."
-# O force-stop acima conta como queda: prova que o registro está sendo lido.
+# A queda provocada pelo android-exits-smoke.sh, que roda antes, prova que o registro está sendo lido.
 unclean_before="$(unclean)"
-[ "$unclean_before" -ge 1 ] || fail "O registro do app não mostra o encerramento forçado."
+[ "$unclean_before" -ge 1 ] || fail "O registro do app não mostra a queda do teste anterior."
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb logcat -c

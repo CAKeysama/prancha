@@ -12,6 +12,7 @@ pub mod sync;
 pub mod covers;
 pub mod db;
 pub mod error;
+pub mod exit_reason;
 pub mod extensions;
 pub mod formats;
 pub mod guided;

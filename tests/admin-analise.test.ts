@@ -1,7 +1,7 @@
 // O que o painel da telemetria conclui dos números (site/admin/analise.js).
 import { describe, expect, it } from "vitest";
 // @ts-expect-error módulo em JS puro, sem tipos
-import { bins, countsUpdates, doubtfulDays, duration, errorTitle, findings, focus, previousTotals, share, snapshot, sourceLabels, sourceName, versionRows } from "../site/admin/analise.js";
+import { bins, countsUpdates, doubtfulDays, duration, errorTitle, findings, focus, previousTotals, share, snapshot, sourceLabels, sourceName, trustsUnclean, versionRows } from "../site/admin/analise.js";
 
 const NOW = new Date("2026-12-28T05:00:00Z");
 const release = (version: string, day: string, kinds: string[]) => ({ version, publishedAt: `${day}T12:00:00Z`, assets: kinds.map((kind) => ({ kind })) });
@@ -66,10 +66,18 @@ describe("Para olhar", () => {
     expect(ids(report({ versionStats: [old] }))).toEqual([]);
     const [f] = findings(report({ versionStats: [old, { version: "0.19.3", launches: 5, unclean_exits: 2 }] }), RELEASES, NOW);
     expect(f.title).toBe("O app não tinha fechado direito em 2 de 5 aberturas");
-    expect(f.detail).toBe("Na mais nova em uso, 0.19.3: 2 de 5. Sem contar 6 de versões antigas, que marcavam também as atualizações do app.");
+    expect(f.detail).toBe("Na mais nova em uso, 0.19.3: 2 de 5. Sem contar 6 de versões antigas, em que a marca não prova uma queda.");
     // Num dia em que também abriu uma versão confiável, a marca vale.
     expect([...doubtfulDays(report({ versionStats: [old] }))]).toEqual(["2026-12-27"]);
     expect([...doubtfulDays(report({ versionStats: [old, { version: "0.19.3", launches: 1, days: [{ day: "2026-12-27", launches: 1 }] }] }))]).toEqual([]);
+  });
+
+  it("antes da 0.22.3, uma marca vinda do Android põe a versão em dúvida", () => {
+    const exits = (platform: string) => [{ category: "crash", component: "app", code: "unclean_exit", platforms: [platform] }];
+    const versionStats = [{ version: "0.22.1", launches: 5, unclean_exits: 3 }];
+    expect(ids(report({ versionStats, topErrors: exits("windows") }))).toEqual(["unclean"]);
+    expect(ids(report({ versionStats, topErrors: exits("android") }))).toEqual([]);
+    expect(trustsUnclean({ topErrors: exits("android") })("0.22.3")).toBe(true);
   });
 
   it("mostra a fonte que falha pelo nome e deixa de fora a que quase não falha", () => {
@@ -153,8 +161,8 @@ describe("textos e grupos", () => {
     for (const heading of ["## Para olhar", "## Versões", "## Fontes", "## Falhas", "## Dias com uso"]) expect(text).toContain(heading);
     expect(text).toContain("Nada fora do esperado.");
     expect(text).toContain("Última versão oficial: 0.19.3.");
-    expect(text).toContain("| 0.18.3 | 2026-12-24 | 1 | 10 | 1 (pode ser atualização) | 0 |");
-    expect(text).toContain("| 2026-12-27 | 1 | 10 | 1 (pode ser atualização) |");
+    expect(text).toContain("| 0.18.3 | 2026-12-24 | 1 | 10 | 1 (pode não ser queda) | 0 |");
+    expect(text).toContain("| 2026-12-27 | 1 | 10 | 1 (pode não ser queda) |");
   });
 
   it("sem o GitHub, o texto copiado não chama nenhuma versão de prévia", () => {

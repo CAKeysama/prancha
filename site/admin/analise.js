@@ -26,6 +26,15 @@ export const LIMITS = {
 export const countsUpdates = (version) =>
   compareVersions(version, "0.19.3") < 0 || (compareVersions(version, "0.20.0") >= 0 && compareVersions(version, "0.21.1") < 0);
 
+/**
+ * Em quais versões "não fechou direito" quer dizer queda. No Android, antes da 0.22.3, o sistema encerrar o app parado também
+ * marcava. O relatório não separa as marcas por plataforma e versão: se alguma veio do Android, as versões até lá ficam em dúvida.
+ */
+export function trustsUnclean(report) {
+  const android = (report.topErrors ?? []).some((e) => e.code === "unclean_exit" && (e.platforms ?? []).includes("android"));
+  return (version) => !countsUpdates(version) && !(android && compareVersions(version, "0.22.3") < 0);
+}
+
 export const METRICS = { startup: "Abrir o app", explore_results: "Explorar", series_open: "Abrir obra", chapter_open: "Abrir capítulo" };
 export const PLATFORMS = { windows: "Windows", android: "Android", linux: "Linux", macos: "macOS" };
 
@@ -89,19 +98,21 @@ export function sourceLabels(ids) {
 
 export const tooManyUnclean = (unclean, launches) => unclean >= LIMITS.uncleanCount && unclean / Math.max(1, launches) >= LIMITS.uncleanRate;
 
-/** As aberturas depois de um fechamento errado: `count` de `launches` nas versões confiáveis, e `doubtful` nas que contavam atualizações. */
+/** As aberturas depois de um fechamento errado: `count` de `launches` nas versões confiáveis, e `doubtful` nas outras. */
 export function uncleanExits(report) {
   const rows = (report.versionStats ?? []).filter((v) => !report.version || v.version === report.version);
   const sum = (list, key) => list.reduce((total, v) => total + num(v[key]), 0);
-  const sure = rows.filter((v) => !countsUpdates(v.version));
+  const trusted = trustsUnclean(report);
+  const sure = rows.filter((v) => trusted(v.version));
   return { launches: sum(sure, "launches"), count: sum(sure, "unclean_exits"), doubtful: sum(rows, "unclean_exits") - sum(sure, "unclean_exits") };
 }
 
-/** Os dias em que só abriram versões que contavam atualizações: a marca de fechamento errado deles não é confiável. */
+/** Os dias em que só abriram versões em dúvida: a marca de fechamento errado deles não prova uma queda. */
 export function doubtfulDays(report) {
+  const trusted = trustsUnclean(report);
   const sure = new Map();
   for (const v of (report.versionStats ?? []).filter((x) => !report.version || x.version === report.version)) {
-    for (const d of v.days ?? []) sure.set(d.day, sure.get(d.day) || !countsUpdates(v.version));
+    for (const d of v.days ?? []) sure.set(d.day, sure.get(d.day) || trusted(v.version));
   }
   return new Set([...sure].filter(([, ok]) => !ok).map(([day]) => day));
 }
@@ -222,15 +233,15 @@ export function findings(report, releases, now = new Date()) {
     }
   }
 
-  // Só as versões que não confundem atualizar com fechar errado: as outras fariam um alarme falso.
+  // Só as versões em que a marca quer dizer queda: as outras fariam um alarme falso.
   const unclean = uncleanExits(report);
   if (tooManyUnclean(unclean.count, unclean.launches)) {
-    const newest = all && [...(report.versionStats ?? [])].sort((a, b) => compareVersions(b.version, a.version)).filter((v) => num(v.launches) > 0 && !countsUpdates(v.version))[0];
+    const newest = all && [...(report.versionStats ?? [])].sort((a, b) => compareVersions(b.version, a.version)).filter((v) => num(v.launches) > 0 && trustsUnclean(report)(v.version))[0];
     out.push({
       id: "unclean", where: "versoes", title: `O app não tinha fechado direito em ${share(unclean.count, unclean.launches, "aberturas", "das")}`,
       detail: [
         newest && `Na mais nova em uso, ${newest.version}: ${nf.format(num(newest.unclean_exits))} de ${nf.format(num(newest.launches))}.`,
-        unclean.doubtful > 0 && `Sem contar ${nf.format(unclean.doubtful)} de versões antigas, que marcavam também as atualizações do app.`,
+        unclean.doubtful > 0 && `Sem contar ${nf.format(unclean.doubtful)} de versões antigas, em que a marca não prova uma queda.`,
       ].filter(Boolean).join(" "),
     });
   }
@@ -272,14 +283,15 @@ export function snapshot(report, releases, { now = new Date() } = {}) {
   const labels = sourceLabels((report.sources ?? []).map((s) => s.source));
   const { doubtful } = uncleanExits(report);
   const unsure = doubtfulDays(report);
-  const mark = (n, isDoubtful) => (num(n) && isDoubtful ? `${num(n)} (pode ser atualização)` : num(n));
+  const trusted = trustsUnclean(report);
+  const mark = (n, isDoubtful) => (num(n) && isDoubtful ? `${num(n)} (pode não ser queda)` : num(n));
   const official = releases ? `Última versão oficial: ${latest ?? "nenhuma"}.` : "O GitHub não respondeu: não dá para dizer quais versões são oficiais nem se falta alguma plataforma.";
   return [
     `# Telemetria do Prancha, ${report.period.from} a ${report.period.to}${report.version ? `, só a ${report.version}` : ""}`,
     "",
     `Só instalações que aceitaram a telemetria. Dias em UTC. Último envio: ${report.lastReceived ? `${new Date(report.lastReceived).toISOString().slice(0, 16).replace("T", " ")} UTC` : "nenhum em 30 dias"}. ${official}`,
     `${plural(num(t.installs), "instalação", "instalações")}, ${plural(num(t.launches), "abertura", "aberturas")}, ${nf.format(num(t.unclean_exits))} depois de o app não fechar direito.`,
-    ...(doubtful ? [`${doubtful >= num(t.unclean_exits) ? "Todas" : `Dessas, ${nf.format(doubtful)}`} em versões que marcavam assim também a primeira abertura depois de atualizar o app (até a 0.19.2, a 0.20.0 e a 0.21.0): não provam uma queda.`] : []),
+    ...(doubtful ? [`${doubtful >= num(t.unclean_exits) ? "Todas" : `Dessas, ${nf.format(doubtful)}`} em versões que marcavam assim também a primeira abertura depois de atualizar o app (até a 0.19.2, a 0.20.0 e a 0.21.0) ou, no Android, o sistema encerrar o app parado (antes da 0.22.3): não provam uma queda.`] : []),
     ...(previous ? [`Período anterior (${previous.from} a ${previous.to}): ${nf.format(num(previous.installs))} instalações, ${nf.format(num(previous.launches))} aberturas, ${nf.format(num(previous.unclean_exits))} depois de não fechar direito.`] : []),
     `Plataformas desde ${report.since ?? "sempre"}: ${(report.platformsSeen ?? []).map((p) => `${PLATFORMS[p.platform] ?? p.platform} ${num(p.installs)} (último dia ${p.last_day})`).join(", ") || "nenhuma"}.`,
     "", "## Para olhar", "",
@@ -287,7 +299,7 @@ export function snapshot(report, releases, { now = new Date() } = {}) {
     "", "## Versões", "",
     ...table(
       ["Versão", "Publicada", "Nela agora", "Aberturas", "Não fechou direito antes", "Outras falhas", ...Object.values(METRICS)],
-      rows.map((v) => [v.version, v.published ?? (releases ? "prévia" : "não consultado"), num(v.current), num(v.launches), mark(v.unclean_exits, countsUpdates(v.version)), num(v.errors), ...Object.keys(METRICS).map((m) => time(v, m))]),
+      rows.map((v) => [v.version, v.published ?? (releases ? "prévia" : "não consultado"), num(v.current), num(v.launches), mark(v.unclean_exits, !trusted(v.version)), num(v.errors), ...Object.keys(METRICS).map((m) => time(v, m))]),
     ),
     "", "Os tempos são médias dos pedidos que deram certo. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar. \"Nela agora\" conta as instalações em que esta foi a última versão usada no período.",
     "", "## Fontes", "",

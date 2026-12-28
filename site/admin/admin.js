@@ -3,8 +3,8 @@
 // Nenhum dado vindo do servidor entra como HTML: tudo vira texto com textContent. O que os números querem dizer
 // fica em analise.js; aqui, só a tela.
 import {
-  LIMITS, METRICS, PLATFORMS, ago, bins, compareVersions, countsUpdates, doubtfulDays, duration, errorTitle, findings, focus, plural,
-  previousTotals, share, shortDay, snapshot, sourceFails, sourceLabels, sourceUses, tooManyUnclean, usedDays, versionRows,
+  LIMITS, METRICS, PLATFORMS, ago, bins, compareVersions, doubtfulDays, duration, errorTitle, findings, focus, plural,
+  previousTotals, share, shortDay, snapshot, sourceFails, sourceLabels, sourceUses, tooManyUnclean, trustsUnclean, usedDays, versionRows,
 } from "./analise.js";
 
 const $ = (id) => document.getElementById(id);
@@ -84,11 +84,11 @@ function table(headers, rows, foot) {
 }
 
 const count = (v) => ({ value: nf.format(num(v)), class: num(v) ? null : "zero" });
-/** Fechamentos errados. Os de versões que contavam também as atualizações do app ficam apagados, com a explicação ao apontar. */
+/** Fechamentos errados. Os de versões em que a marca não prova uma queda ficam apagados, com a explicação ao apontar. */
 const exits = (v, unsure, wrong = false) => {
   if (!num(v)) return count(0);
   if (!unsure) return { value: nf.format(num(v)), class: wrong ? "wrong" : null };
-  return { value: withTip(h("span", {}, nf.format(num(v))), ["Pode ter sido uma atualização", "Esta versão marcava as duas coisas do mesmo jeito"]), class: "few" };
+  return { value: withTip(h("span", {}, nf.format(num(v))), ["Pode não ter sido uma queda", "Versões antigas marcavam assim também uma atualização ou o Android encerrando o app parado"]), class: "few" };
 };
 const block = (id, title, ...content) => h("section", { class: "block", id }, h("h2", {}, title), ...content);
 const none = (text) => h("p", { class: "none" }, text);
@@ -225,7 +225,7 @@ function drawDays(r, host) {
       label,
       ...(c.launches ? [plural(c.launches, "abertura", "aberturas"), c.from === c.to ? plural(c.installs, "instalação", "instalações") : `até ${plural(c.installs, "instalação", "instalações")} por dia`] : ["Nenhuma abertura"]),
       ...(c.unclean ? [`${nf.format(c.unclean)} depois de não fechar direito`] : []),
-      ...(c.unsure ? [`${nf.format(c.unsure)} depois de atualizar ou de não fechar direito`] : []),
+      ...(c.unsure ? [`${nf.format(c.unsure)} com marca que pode não ser queda`] : []),
       ...(c.releases.length ? [`Saiu a ${c.releases.join(", ")}`] : []),
     ]));
   });
@@ -244,7 +244,7 @@ function days(r) {
     h("div", { class: "key" },
       h("span", {}, swatch("open"), "Abriu normalmente"),
       has((day) => !unsure.has(day)) ? h("span", {}, swatch("bad"), "Abriu depois de não fechar direito") : null,
-      has((day) => unsure.has(day)) ? h("span", {}, swatch("unsure"), "Abriu depois de atualizar ou de não fechar direito") : null,
+      has((day) => unsure.has(day)) ? h("span", {}, swatch("unsure"), "Marca antiga, pode não ter sido queda") : null,
       releases?.length ? h("span", {}, line, "Saiu uma versão") : null),
     used.length
       ? h("details", {}, h("summary", {}, "Ver os números"),
@@ -266,6 +266,7 @@ function versions(r) {
   const { rows, latest } = versionRows(r, releases);
   if (!rows.length) return block("versoes", "Versões", none("Nenhuma versão em uso neste período."));
   const selected = r.version;
+  const trusted = trustsUnclean(r);
   const grid = bins(r.period.from, r.period.to, 30);
   const byDay = (v) => (v.days ?? []).map((d) => [d.day, d.launches]);
   const max = stripMax(rows.map(byDay), grid);
@@ -284,7 +285,7 @@ function versions(r) {
         strip(byDay(v), grid, max, "open"),
         count(v.current),
         count(v.launches),
-        exits(v.unclean_exits, countsUpdates(v.version), tooManyUnclean(num(v.unclean_exits), num(v.launches))),
+        exits(v.unclean_exits, !trusted(v.version), tooManyUnclean(num(v.unclean_exits), num(v.launches))),
         count(v.errors),
         ...metrics.map((m) => wait(v.performance?.[m], m)),
       ],
