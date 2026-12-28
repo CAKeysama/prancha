@@ -1809,6 +1809,10 @@ fn fake_chapter_number(manga: u64, index: usize) -> u64 {
     manga * 1000 + index as u64
 }
 
+fn asks_about_a_work(query: &str) -> bool {
+    query.contains("fetchManga(") || query.contains("fetchMangaAndChapters(")
+}
+
 impl FakeSuwayomi {
     fn new(works: Vec<FakeWork>, check_delay: Duration) -> Self {
         Self::numbered_from(1, works, check_delay)
@@ -1873,18 +1877,21 @@ impl FakeSuwayomi {
             let Some(work) = known.iter().find(|(number, _)| *number == id).and_then(|(_, url)| works.iter().find(|work| work.url() == *url)) else {
                 return Reply::ok(json!({ "errors": [{ "message": "obra desconhecida" }], "data": null }).to_string());
             };
-            if query.contains("fetchManga") {
-                if let Some(message) = &work.failure {
-                    return Reply::ok(json!({ "errors": [{ "message": message }], "data": null }).to_string()).after(check_delay);
-                }
-                let manga = json!({ "id": id, "title": work.title, "author": "Autoria", "artist": null, "description": "Sinopse", "status": "ONGOING", "genre": work.details, "thumbnailUrl": format!("/api/v1/manga/{id}/thumbnail") });
-                return data("fetchManga", json!({ "manga": manga })).after(check_delay);
-            }
             let chapters: Vec<Value> = if work.chapters.is_empty() { &[1][..] } else { &work.chapters }
                 .iter()
                 .enumerate()
                 .map(|(at, chapter)| json!({ "id": fake_chapter_number(id, at), "url": format!("{}/{chapter}", work.url()), "name": format!("Capítulo {chapter}"), "chapterNumber": chapter, "sourceOrder": at, "uploadDate": "1620684028000" }))
                 .collect();
+            if query.contains("fetchManga") {
+                if let Some(message) = &work.failure {
+                    return Reply::ok(json!({ "errors": [{ "message": message }], "data": null }).to_string()).after(check_delay);
+                }
+                let manga = json!({ "id": id, "title": work.title, "author": "Autoria", "artist": null, "description": "Sinopse", "status": "ONGOING", "genre": work.details, "thumbnailUrl": format!("/api/v1/manga/{id}/thumbnail") });
+                if query.contains("fetchMangaAndChapters") {
+                    return data("fetchMangaAndChapters", json!({ "manga": manga, "chapters": chapters })).after(check_delay);
+                }
+                return data("fetchManga", json!({ "manga": manga })).after(check_delay);
+            }
             if query.contains("fetchChapters") {
                 return data("fetchChapters", json!({ "chapters": chapters }));
             }
@@ -1897,8 +1904,9 @@ impl FakeSuwayomi {
         FakeSuwayomi { server, works, numbers, first }
     }
 
+    /// Quantas vezes a fonte foi consultada sobre uma obra, com ou sem os capítulos junto.
     fn checks(&self) -> usize {
-        self.server.seen().iter().filter(|seen| String::from_utf8_lossy(&seen.body).contains("fetchManga(")).count()
+        self.server.seen().iter().filter(|seen| asks_about_a_work(&String::from_utf8_lossy(&seen.body))).count()
     }
 
     /// O número que uma obra tem (ou ganha agora) no banco deste componente.
@@ -1914,7 +1922,7 @@ impl FakeSuwayomi {
 
     fn checks_of(&self, remote_id: &str) -> usize {
         let number = self.numbers.lock().unwrap().iter().find(|(_, url)| remote_id.ends_with(url.as_str())).unwrap().0.to_string();
-        self.server.seen().iter().filter_map(|seen| serde_json::from_slice::<Value>(&seen.body).ok()).filter(|call| call["query"].as_str().is_some_and(|query| query.contains("fetchManga(")) && call["variables"]["i"].to_string() == number).count()
+        self.server.seen().iter().filter_map(|seen| serde_json::from_slice::<Value>(&seen.body).ok()).filter(|call| call["query"].as_str().is_some_and(asks_about_a_work) && call["variables"]["i"].to_string() == number).count()
     }
 }
 
@@ -1981,6 +1989,79 @@ fn a_list_without_genres_shows_every_series_after_the_details() {
     for series in &page.results {
         assert!(sources::cover(&core, series.id).unwrap().is_some(), "{}", series.title);
     }
+}
+
+fn quick_list(core: &Core) -> sources::BrowsePage {
+    sources::browse(core, BRIDGED, BRIDGED_SOURCE, sources::Listing::Popular, 1, None, None).unwrap()
+}
+
+#[test]
+fn the_quick_list_keeps_the_place_of_each_series_and_shows_it_only_after_the_check() {
+    let works = vec![fake_work("Com gêneros", &["Ação"], &["Ação"]), fake_work("Segura", &[], &["Ação"]), fake_work("Bloqueada", &[], &["Loli"])];
+    let fake = FakeSuwayomi::new(works, Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+
+    let page = quick_list(&core);
+    assert_eq!((titles(&page), page.order.len(), page.unverified), (vec!["Com gêneros"], 3, 0));
+    assert_eq!(page.pending, page.order[1..], "na ordem da fonte");
+    assert_eq!(fake.checks(), 0, "a lista não espera obra nenhuma");
+    assert!(!serde_json::to_string(&page).unwrap().contains("Segura"), "o título de uma obra ainda não conferida nem sai do núcleo");
+    assert_eq!(sources::known_cards(&core.db(), &page.order).unwrap().len(), 1);
+
+    let shown = sources::check_one(&core, page.pending[0], None).unwrap().unwrap();
+    assert_eq!((shown.title.as_str(), shown.genres.as_slice()), ("Segura", &["Ação".to_string()][..]));
+    assert!(sources::check_one(&core, page.pending[1], None).unwrap().is_none(), "sexualização de menores nunca aparece");
+    assert!(sources::check_one(&core, page.pending[1], None).unwrap().is_none(), "e já saiu do banco");
+    assert_eq!(fake.checks(), 2);
+
+    let again = quick_list(&core);
+    assert_eq!((titles(&again), again.pending.len()), (vec!["Com gêneros", "Segura"], 0));
+    assert_eq!(sources::known_cards(&core.db(), &page.order).unwrap().len(), 2, "a lista guardada volta sem consultar a fonte");
+    assert_eq!(fake.checks(), 2);
+}
+
+#[test]
+fn opening_a_series_asks_the_source_once_and_goes_ahead_of_the_background() {
+    let works: Vec<FakeWork> = (0..3).map(|at| fake_work(&format!("Obra {at}"), &[], &["Ação"])).collect();
+    let fake = FakeSuwayomi::new(works, Duration::from_millis(400));
+    let (_dir, core) = core_with_bridge(&fake);
+    let page = quick_list(&core);
+
+    let opened = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let view = sources::open_series_now(&core, page.order[0], None).unwrap();
+            assert_eq!((view.source_error, view.chapters.len()), (None, 1));
+            opened.store(true, Ordering::SeqCst);
+        });
+        while fake.checks() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sources::check_one(&core, page.order[1], None).unwrap();
+        assert!(opened.load(Ordering::SeqCst), "a obra que a pessoa abriu respondeu antes de a lista seguir");
+    });
+    assert_eq!(fake.checks(), 2, "detalhes e capítulos num pedido só");
+}
+
+#[test]
+fn a_passing_failure_is_tried_again_only_for_the_person() {
+    let mut shaky = fake_work("Instável", &[], &["Ação"]);
+    shaky.failure = Some("HTTP error 503".into());
+    let fake = FakeSuwayomi::new(vec![shaky], Duration::ZERO);
+    let (_dir, core) = core_with_bridge(&fake);
+    let id = quick_list(&core).order[0];
+
+    let background = sources::open_series(&core, id, None).unwrap();
+    assert_eq!((background.failure, fake.checks()), (Some(("source_error", 503)), 1));
+
+    let works = fake.works.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        works.lock().unwrap()[0].failure = None;
+    });
+    let view = sources::open_series_now(&core, id, None).unwrap();
+    assert_eq!((view.source_error, view.chapters.len()), (None, 1));
+    assert_eq!(fake.checks(), 3);
 }
 
 #[test]

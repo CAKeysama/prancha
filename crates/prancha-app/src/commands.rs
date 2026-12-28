@@ -30,7 +30,7 @@ use crate::extensions::net::Cancel;
 use crate::extensions::recommended::{self, RecommendedList};
 use crate::extensions::reading::{self, ChapterReadInfo};
 use crate::extensions::repository::{self, CatalogItem, CatalogQuery, RepositoryInfo, RepositoryPreview};
-use crate::extensions::sources::{self, BrowsePage, ChapterSession, ComicOrigin, SeriesCard, SeriesView, SourceSummary};
+use crate::extensions::sources::{self, BrowsePage, ChapterSession, ComicOrigin, Listing, SeriesCard, SeriesView, SourceSummary};
 #[cfg(not(target_os = "android"))]
 use crate::extensions::suwayomi;
 use crate::extensions::updates::{self as extension_updates, PendingUpdate, UpdateAllReport};
@@ -1622,46 +1622,38 @@ pub async fn sources_list(state: S<'_>) -> AppResult<Vec<SourceSummary>> {
     blocking(&state, |c| sources::available_sources(&c.db())).await
 }
 
+/// O que da página já pode aparecer. O resto a tela confere obra por obra (`series_check`), e mostra conforme chega.
+fn browse(c: &Core, extension_id: &str, source_id: &str, listing: Listing, page: u32, kind: Option<&str>, cancel: &Cancel) -> AppResult<BrowsePage> {
+    let out = sources::browse(c, extension_id, source_id, listing, page, kind, Some(cancel));
+    c.telemetry.source_query(extension_id, source_id, out.as_ref().err());
+    out
+}
+
 #[tauri::command]
 pub async fn source_popular(state: S<'_>, request_id: String, extension_id: String, source_id: String, page: u32, kind: Option<String>) -> AppResult<BrowsePage> {
-    cancellable(&state, request_id, move |c, cancel| {
-        let started = std::time::Instant::now();
-        let out = sources::popular(c, &extension_id, &source_id, page, kind.as_deref(), Some(cancel));
-        c.telemetry.source_query(&extension_id, &source_id, out.as_ref().err());
-        if out.is_ok() {
-            c.telemetry.timing("explore_results", started.elapsed().as_millis() as u64);
-        }
-        out
-    })
-    .await
+    cancellable(&state, request_id, move |c, cancel| browse(c, &extension_id, &source_id, Listing::Popular, page, kind.as_deref(), cancel)).await
 }
 
 #[tauri::command]
 pub async fn source_latest(state: S<'_>, request_id: String, extension_id: String, source_id: String, page: u32, kind: Option<String>) -> AppResult<BrowsePage> {
-    cancellable(&state, request_id, move |c, cancel| {
-        let started = std::time::Instant::now();
-        let out = sources::latest(c, &extension_id, &source_id, page, kind.as_deref(), Some(cancel));
-        c.telemetry.source_query(&extension_id, &source_id, out.as_ref().err());
-        if out.is_ok() {
-            c.telemetry.timing("explore_results", started.elapsed().as_millis() as u64);
-        }
-        out
-    })
-    .await
+    cancellable(&state, request_id, move |c, cancel| browse(c, &extension_id, &source_id, Listing::Latest, page, kind.as_deref(), cancel)).await
 }
 
 #[tauri::command]
 pub async fn source_search(state: S<'_>, request_id: String, extension_id: String, source_id: String, query: String, page: u32, kind: Option<String>) -> AppResult<BrowsePage> {
-    cancellable(&state, request_id, move |c, cancel| {
-        let started = std::time::Instant::now();
-        let out = sources::search(c, &extension_id, &source_id, &query, page, kind.as_deref(), Some(cancel));
-        c.telemetry.source_query(&extension_id, &source_id, out.as_ref().err());
-        if out.is_ok() {
-            c.telemetry.timing("explore_results", started.elapsed().as_millis() as u64);
-        }
-        out
-    })
-    .await
+    cancellable(&state, request_id, move |c, cancel| browse(c, &extension_id, &source_id, Listing::Search(&query), page, kind.as_deref(), cancel)).await
+}
+
+/// Confere uma obra da lista. `null`: ela não pode aparecer.
+#[tauri::command]
+pub async fn series_check(state: S<'_>, request_id: String, id: i64) -> AppResult<Option<SeriesCard>> {
+    cancellable(&state, request_id, move |c, cancel| sources::check_one(c, id, Some(cancel))).await
+}
+
+/// As obras de uma lista que a tela guardou, para ela aparecer antes de a fonte responder.
+#[tauri::command]
+pub async fn series_cards(state: S<'_>, ids: Vec<i64>) -> AppResult<Vec<SeriesCard>> {
+    blocking(&state, move |c| sources::known_cards(&c.db(), &ids)).await
 }
 
 #[tauri::command]
@@ -1679,13 +1671,13 @@ pub async fn series_stored(state: S<'_>, id: i64) -> AppResult<SeriesView> {
 pub async fn series_open(state: S<'_>, request_id: String, id: i64) -> AppResult<SeriesView> {
     cancellable(&state, request_id, move |c, cancel| {
         let started = std::time::Instant::now();
-        let out = sources::open_series(c, id, Some(cancel));
+        let out = sources::open_series_now(c, id, Some(cancel));
         if let Ok(view) = &out {
-            c.telemetry.source_open(&view.series.extension_id, &view.series.source_id, view.source_error.is_some());
+            c.telemetry.source_open(&view.series.extension_id, &view.series.source_id, view.failure);
             c.telemetry.timing("series_open", started.elapsed().as_millis() as u64);
         } else if let Err(e) = &out {
             if !crate::telemetry::is_cancel(e) {
-                c.telemetry.error("source", "series_open", e.code(), 0);
+                c.telemetry.error("source", "series_open", e.code(), e.http_status());
             }
         }
         out

@@ -215,6 +215,10 @@ export interface BrowsePage {
   hasMore: boolean;
   /** Obras que não puderam ser conferidas agora: ficam de fora e podem aparecer em outra tentativa. */
   unverified: number;
+  /** As obras da página, na ordem da fonte, pelo número. */
+  order?: number[];
+  /** As que ainda não podem aparecer: falta conferir os detalhes de cada uma (`api.seriesCheck`). */
+  pending?: number[];
 }
 
 export type DownloadStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";

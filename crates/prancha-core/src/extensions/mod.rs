@@ -5,6 +5,7 @@ pub mod chapter_feed;
 pub mod dns_proxy;
 pub mod doh;
 pub mod downloads;
+pub mod failure;
 pub mod identity;
 pub mod install;
 pub mod migrate;

@@ -125,25 +125,41 @@ export function SourceTrouble({
 
 export const SERIES_GRID = "grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-4";
 
-export function SeriesGrid({ items, onOpen, showSource }: { items: SeriesCard[]; onOpen: (series: SeriesCard) => void; showSource?: boolean }) {
+function SkeletonCell() {
+  return (
+    <>
+      <div className="p-skeleton aspect-[2/3] rounded-md bg-elevated" />
+      <div className="p-skeleton mt-2 h-3.5 w-3/4 rounded-sm bg-elevated" />
+    </>
+  );
+}
+
+/** Um número em `items` é o lugar de uma obra que ainda não pode aparecer. */
+export function SeriesGrid({ items, onOpen, showSource }: { items: Array<SeriesCard | number>; onOpen: (series: SeriesCard) => void; showSource?: boolean }) {
   return (
     <ul className={SERIES_GRID}>
-      {items.map((series) => (
-        <li key={series.id}>
-          <button type="button" onClick={() => onOpen(series)} className={cn("group block w-full rounded-md text-left focus-visible:outline-2 focus-visible:outline-accent")}>
-            <div className="relative">
-              <OnlineCover series={series} />
-              {series.newCount > 0 && (
-                <span className="pointer-events-none absolute top-1.5 left-1.5">
-                  <NewCount count={series.newCount} className="shadow-overlay" />
-                </span>
-              )}
-            </div>
-            <span className="mt-1.5 line-clamp-2 text-sm font-medium group-hover:underline">{series.title}</span>
-            {showSource && series.sourceName && <span className="block truncate text-xs text-muted">{series.sourceName}</span>}
-          </button>
-        </li>
-      ))}
+      {items.map((series) =>
+        typeof series === "number" ? (
+          <li key={series} aria-hidden>
+            <SkeletonCell />
+          </li>
+        ) : (
+          <li key={series.id}>
+            <button type="button" onClick={() => onOpen(series)} className={cn("group block w-full rounded-md text-left focus-visible:outline-2 focus-visible:outline-accent")}>
+              <div className="relative">
+                <OnlineCover series={series} />
+                {series.newCount > 0 && (
+                  <span className="pointer-events-none absolute top-1.5 left-1.5">
+                    <NewCount count={series.newCount} className="shadow-overlay" />
+                  </span>
+                )}
+              </div>
+              <span className="mt-1.5 line-clamp-2 text-sm font-medium group-hover:underline">{series.title}</span>
+              {showSource && series.sourceName && <span className="block truncate text-xs text-muted">{series.sourceName}</span>}
+            </button>
+          </li>
+        ),
+      )}
     </ul>
   );
 }
@@ -152,7 +168,9 @@ export function GridSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className={SERIES_GRID} aria-hidden>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="p-skeleton aspect-[2/3] rounded-md bg-elevated" />
+        <div key={i}>
+          <SkeletonCell />
+        </div>
       ))}
     </div>
   );
