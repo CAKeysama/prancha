@@ -442,6 +442,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+            bash scripts/android-exits-smoke.sh
             bash scripts/android-shortcuts-smoke.sh
             bash scripts/android-widgets-smoke.sh "$RUNNER_TEMP/emulador"
 

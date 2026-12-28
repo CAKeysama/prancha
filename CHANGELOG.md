@@ -3,6 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.3] - 2026-12-28
+
+No Android, o aviso de que o Prancha fechou de forma inesperada só aparece quando ele caiu de verdade.
+
+### Correções
+
+- **Aviso de fechamento inesperado (Android)**: aparecia também quando o próprio Android encerrava o app parado para liberar memória. Agora o Prancha usa o motivo que o Android guarda de cada encerramento e avisa só se houve um erro, se o app parou de responder ou se sumiu com a tela aberta.
+- **Relatório de diagnóstico (Android)**: depois de uma queda, diz o motivo e, quando o Android ou o app conseguem guardar, onde foi.
+
 ## [0.22.2] - 2026-12-28
 
 Nada muda no aplicativo: o painel interno da telemetria foi refeito.

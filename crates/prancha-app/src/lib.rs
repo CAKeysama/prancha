@@ -9,6 +9,8 @@ pub mod protocol;
 pub mod updates;
 
 // Os módulos do núcleo ficam acessíveis como `crate::db`, `crate::core`… como eram antes da separação.
+#[cfg(target_os = "android")]
+use prancha_core::exit_reason;
 use prancha_core::{account, backup, batch, bookmarks, core, covers, db, error, extensions, folders, formats, guided, import, library, location, mal, notifications, pages, sync, telemetry};
 
 use std::path::PathBuf;
@@ -193,6 +195,11 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     let core = Arc::new(core);
                     if let Err(e) = updates::forgive_exit(&core.db(), &app.package_info().version) {
                         log::warn!("marca de sessão depois da atualização: {e}");
+                    }
+                    // No Android quem encerra o app é o sistema, e quase nunca por uma queda: o motivo que ele guardou decide.
+                    #[cfg(target_os = "android")]
+                    if let Err(e) = exit_reason::settle(&core.db(), |session| android::last_ending(app.handle(), session)) {
+                        log::warn!("motivo do encerramento anterior: {e}");
                     }
                     match diagnostics::on_launch(&core.db()) {
                         Ok(true) => log::warn!("a sessão anterior terminou sem fechamento normal"),
