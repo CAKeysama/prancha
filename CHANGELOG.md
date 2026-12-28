@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.23.1] - 2026-12-28
+
+No Android, os downloads continuam quando você tira o Prancha dos recentes.
+
+### Correções
+
+- **Downloads com o app fechado (Android)**: tirar o Prancha dos recentes com capítulos baixando derrubava o app, e a fila parava até você abrir de novo. Agora ela segue até o fim, como a notificação já dizia.
+
 ## [0.23.0] - 2026-12-28
 
 O Explorar mostra as obras assim que elas chegam, já abre com a lista da última vez, e o que você abre passa na frente do que roda em segundo plano. Quando uma fonte falha, o Prancha tenta de novo e diz o motivo.
