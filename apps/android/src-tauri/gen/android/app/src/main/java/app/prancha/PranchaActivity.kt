@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
  */
 class PranchaActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
+    Exits.watch(this)
     enableEdgeToEdge()
     openedBy = intent.component?.className
     super.onCreate(savedInstanceState)

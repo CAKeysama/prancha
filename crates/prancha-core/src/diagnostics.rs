@@ -10,11 +10,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::AppResult;
-use crate::library;
+use crate::{db, library};
 
 /// Pasta dos registros, dentro da pasta de dados.
 pub const LOG_DIR: &str = "logs";
@@ -28,6 +28,8 @@ const KEEP_OLD_FILES: usize = 4;
 pub const VERBOSE_KEY: &str = "diagnostics.verbose";
 /// Marca de que o app está aberto. Independente da telemetria, que tem a sua.
 const RUNNING_KEY: &str = "diagnostics.running";
+/// O processo e a hora da sessão marcada, para achar o motivo do encerramento dela no Android (`exit_reason`).
+const SESSION_KEY: &str = "diagnostics.session";
 /// Alvo dos registros que vêm da interface.
 const UI_TARGET: &str = "interface";
 /// Registros da interface aceitos por minuto; o excedente vira uma linha de aviso.
@@ -451,13 +453,31 @@ pub fn on_launch(conn: &Connection) -> AppResult<bool> {
     Ok(crashed)
 }
 
+/// A sessão que está com a marca de aberta.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub pid: u32,
+    pub started_at: i64,
+}
+
 pub fn mark_running(conn: &Connection) -> AppResult<()> {
+    let session = Session { pid: std::process::id(), started_at: db::now_ms() };
+    library::set_setting(conn, SESSION_KEY, &json!(session))?;
     library::set_setting(conn, RUNNING_KEY, &json!(true))
+}
+
+/// Antes de [`on_launch`]: a sessão anterior, se ela não fechou normalmente.
+pub fn open_session(conn: &Connection) -> AppResult<Option<Session>> {
+    if !library::get_setting(conn, RUNNING_KEY)?.and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Ok(None);
+    }
+    Ok(Some(library::get_setting(conn, SESSION_KEY)?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()))
 }
 
 /// No fechamento normal.
 pub fn on_exit(conn: &Connection) -> AppResult<()> {
-    conn.execute("DELETE FROM settings WHERE key = ?1", [RUNNING_KEY])?;
+    conn.execute("DELETE FROM settings WHERE key IN (?1, ?2)", [RUNNING_KEY, SESSION_KEY])?;
     Ok(())
 }
 
@@ -646,7 +666,6 @@ fn linux_name(release: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db;
 
     fn places() -> Places {
         Places::new(Some(Path::new(r"C:\Users\Joana\AppData\Roaming\app.prancha")), Some(Path::new(r"C:\Users\Joana")))

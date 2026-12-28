@@ -8,6 +8,7 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 
 @InvokeArg
@@ -20,7 +21,13 @@ class ScheduleArgs {
   lateinit var dataDir: String
 }
 
-/** O que roda com o app fora da tela: o serviço de downloads e a verificação de capítulos novos. O Rust chama (crates/prancha-app/src/android.rs). */
+@InvokeArg
+class EndingArgs {
+  var pid: Int = 0
+  var since: Long = 0
+}
+
+/** O que roda com o app fora da tela: o serviço de downloads e a verificação de capítulos novos. Também diz como a sessão anterior terminou. O Rust chama (crates/prancha-app/src/android.rs). */
 @TauriPlugin
 class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
@@ -46,5 +53,14 @@ class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("Não foi possível agendar a verificação: $e")
     }
+  }
+
+  /** Por que o Android encerrou o processo de uma sessão anterior ([Exits]). Sem registro, a resposta vem vazia. */
+  @Command
+  fun lastEnding(invoke: Invoke) {
+    val args = invoke.parseArgs(EndingArgs::class.java)
+    val answer = JSObject()
+    Exits.last(activity, args.pid, args.since)?.let { answer.put("ending", it) }
+    invoke.resolve(answer)
   }
 }

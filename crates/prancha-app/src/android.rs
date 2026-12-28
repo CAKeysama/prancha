@@ -14,6 +14,9 @@ use tauri::plugin::mobile::PluginInvokeError;
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Emitter, Manager, Wry};
 
+use prancha_core::diagnostics::Session;
+use prancha_core::exit_reason::Ending;
+
 use crate::core::Core;
 use crate::import::{self, DuplicatePolicy};
 use crate::location::{self, Entry, Meta, Provider};
@@ -285,6 +288,29 @@ pub fn app_started(app: &tauri::AppHandle, core: Arc<Core>) {
             log::warn!("verificação em segundo plano não agendada: {e}");
         }
     });
+}
+
+#[derive(Serialize)]
+struct EndingArgs {
+    pid: u32,
+    since: i64,
+}
+
+#[derive(Deserialize)]
+struct LastEnding {
+    ending: Option<Ending>,
+}
+
+/// Como o Android diz que uma sessão anterior terminou (`Exits.kt`). `None` se ele não guardou.
+pub fn last_ending(app: &tauri::AppHandle, session: &Session) -> Option<Ending> {
+    let args = EndingArgs { pid: session.pid, since: session.started_at };
+    match app.state::<Background>().0.run_mobile_plugin::<LastEnding>("lastEnding", args) {
+        Ok(found) => found.ending,
+        Err(e) => {
+            log::warn!("motivo do encerramento anterior: {e}");
+            None
+        }
+    }
 }
 
 /// Fecha a sessão do app aberto, para quem vai encerrar o processo sem passar pelo `RunEvent::Exit`.

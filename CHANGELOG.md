@@ -25,6 +25,15 @@ O Explorar mostra as obras assim que elas chegam, já abre com a lista da últim
 
 - **Verificação anti-robô (Windows)**: um site que não libera sozinho não abre mais uma tentativa atrás da outra, cada uma com até 25 segundos de espera.
 
+## [0.22.3] - 2026-12-28
+
+No Android, o aviso de que o Prancha fechou de forma inesperada só aparece quando ele caiu de verdade.
+
+### Correções
+
+- **Aviso de fechamento inesperado (Android)**: aparecia também quando o próprio Android encerrava o app parado para liberar memória. Agora o Prancha usa o motivo que o Android guarda de cada encerramento e avisa só se houve um erro, se o app parou de responder ou se sumiu com a tela aberta.
+- **Relatório de diagnóstico (Android)**: depois de uma queda, diz o motivo e, quando o Android ou o app conseguem guardar, onde foi.
+
 ## [0.22.2] - 2026-12-28
 
 Nada muda no aplicativo: o painel interno da telemetria foi refeito.
