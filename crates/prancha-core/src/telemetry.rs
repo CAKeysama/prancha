@@ -527,8 +527,12 @@ impl Telemetry {
         self.source_event(extension_id, source_id, [1, 0, 0, 0], error);
     }
 
-    pub fn source_open(&self, extension_id: &str, source_id: &str, failed: bool) {
-        self.source_event(extension_id, source_id, [0, 1, 0, u64::from(failed)], None);
+    /// Abrir uma obra: a falha da fonte (código e status) não impede a tela, que mostra o último conhecido.
+    pub fn source_open(&self, extension_id: &str, source_id: &str, failure: Option<(&'static str, u16)>) {
+        self.source_event(extension_id, source_id, [0, 1, 0, u64::from(failure.is_some())], None);
+        if let Some((code, status)) = failure {
+            self.error("source", "series_open", code, status);
+        }
     }
 
     pub fn source_chapter(&self, extension_id: &str, source_id: &str, error: Option<&AppError>) {
@@ -545,7 +549,7 @@ impl Telemetry {
                 return;
             }
             counts[3] += 1;
-            self.error("source", "sources", e.code(), 0);
+            self.error("source", "sources", e.code(), e.http_status());
         }
         let Some(source) = source_key(extension_id, source_id) else { return };
         let (day, _) = utc_day_hour(now_ms());
@@ -800,7 +804,8 @@ mod tests {
         t.on_launch(&conn, meta()).unwrap();
         t.source_query("Ext.Uma", "Fonte 1", None);
         t.source_query("Ext.Uma", "Fonte 1", None);
-        t.source_open("Ext.Uma", "Fonte 1", false);
+        t.source_open("Ext.Uma", "Fonte 1", None);
+        t.source_open("Ext.Uma", "Fonte 1", Some(("source_error", 503)));
         t.timing("explore_results", 200);
         t.timing("explore_results", 400);
         assert!(t.flush());
@@ -814,7 +819,9 @@ mod tests {
         let source = events.iter().find(|e| e["type"] == "source").unwrap();
         assert_eq!(source["source"], "ext.uma/fonte-1");
         assert_eq!(source["queries"], 2);
-        assert_eq!(source["opens"], 1);
+        assert_eq!((source["opens"].as_u64(), source["errors"].as_u64()), (Some(2), Some(1)));
+        let error = events.iter().find(|e| e["component"] == "series_open").unwrap();
+        assert_eq!((error["code"].as_str(), error["httpStatus"].as_u64()), (Some("source_error"), Some(503)));
         let perf = events.iter().find(|e| e["type"] == "perf").unwrap();
         assert_eq!((perf["count"].as_u64(), perf["totalMs"].as_u64(), perf["maxMs"].as_u64()), (Some(2), Some(600), Some(400)));
         drop(sent);

@@ -23,6 +23,11 @@ pub const SOLVE_TIMEOUT: Duration = Duration::from_secs(25);
 pub const SERVER_TIMEOUT_SECS: u64 = 40;
 /// Cookies de uma liberação recente servem para os pedidos seguintes ao mesmo site sem abrir outra janela.
 const REUSE_FOR: Duration = Duration::from_secs(60);
+/// Um site que não liberou sozinho não ganha outra janela logo em seguida: conferir uma lista faz um pedido por obra, e
+/// cada um esperaria o tempo todo de novo, na fila dos outros.
+const REFUSED_FOR: Duration = Duration::from_secs(60);
+/// Só conta como recusa quando a janela chegou a esperar: "outra verificação está aberta" responde na hora.
+const WAITED: Duration = Duration::from_secs(3);
 /// O protocolo é pequeno: nada além disso é aceito.
 const MAX_BODY: usize = 64 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
@@ -192,6 +197,15 @@ pub type Solve = Arc<dyn Fn(&url::Url, Duration) -> Result<Solved, String> + Sen
 #[derive(Default)]
 struct Recent {
     by_host: HashMap<String, (Instant, Solved)>,
+    refused: HashMap<String, (Instant, String)>,
+}
+
+impl Recent {
+    fn refuse(&mut self, host: String, waited: Duration, why: &str) {
+        if waited >= WAITED {
+            self.refused.insert(host, (Instant::now(), why.to_string()));
+        }
+    }
 }
 
 pub struct Endpoint {
@@ -252,12 +266,20 @@ fn handle(command: Command, started: i64, solve: &Solve, recent: &Mutex<Recent>)
             if let Some((_, solved)) = recent.by_host.get(&host) {
                 return (200, solved_reply(solved, started));
             }
+            recent.refused.retain(|_, (at, _)| at.elapsed() < REFUSED_FOR);
+            if let Some((_, why)) = recent.refused.get(&host) {
+                return (500, error_reply(why, started));
+            }
+            let asked = Instant::now();
             match solve(&url, max_timeout.min(SOLVE_TIMEOUT)) {
                 Ok(solved) => {
                     recent.by_host.insert(host, (Instant::now(), solved.clone()));
                     (200, solved_reply(&solved, started))
                 }
-                Err(why) => (500, error_reply(&why, started)),
+                Err(why) => {
+                    recent.refuse(host, asked.elapsed(), &why);
+                    (500, error_reply(&why, started))
+                }
             }
         }
     }
@@ -310,6 +332,22 @@ mod tests {
         assert!(checked_url("https://192.168.0.1/").is_err());
         assert!(checked_url("https://intranet/").is_err());
         assert!(checked_url("file:///c:/x").is_err());
+    }
+
+    #[test]
+    fn a_site_that_just_refused_gets_no_other_window() {
+        let solve: Solve = Arc::new(|_, _| Err("a janela abriu".into()));
+        let recent = Mutex::new(Recent::default());
+        let get = |url: &str| handle(Command::Get { url: url.into(), max_timeout: SOLVE_TIMEOUT }, 1, &solve, &recent);
+        recent.lock().unwrap().refuse("trava.com".into(), Duration::from_secs(25), "o site não liberou");
+        recent.lock().unwrap().refuse("ocupado.com".into(), Duration::ZERO, "outra verificação está aberta");
+        let (status, reply) = get("https://trava.com/obra");
+        assert_eq!((status, reply["message"].as_str()), (500, Some("Cloudflare: o site não liberou")));
+        let (_, reply) = get("https://ocupado.com/obra");
+        assert_eq!(reply["message"], "Cloudflare: a janela abriu", "quem nem esperou tenta de novo");
+        // Depois do prazo, o site ganha outra chance.
+        recent.lock().unwrap().refused.get_mut("trava.com").unwrap().0 = Instant::now().checked_sub(REFUSED_FOR).unwrap();
+        assert_eq!(get("https://trava.com/obra").1["message"], "Cloudflare: a janela abriu");
     }
 
     #[test]

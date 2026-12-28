@@ -15,7 +15,7 @@ use crate::extensions::net::Net;
 use crate::extensions::page_cache::PageCache;
 use crate::extensions::page_queue::PageQueue;
 use crate::extensions::runtime::SourceEngine;
-use crate::extensions::sources::{ChapterPages, Gate, Requests};
+use crate::extensions::sources::{ChapterPages, Foreground, Gate, Requests};
 use crate::extensions::suwayomi::Suwayomi;
 use crate::folders::Folders;
 use crate::import::{EVENT_LIBRARY, Emit, Importer};
@@ -62,6 +62,8 @@ pub struct Core {
     engine: OnceLock<Result<SourceEngine, String>>,
     pub downloads: Downloads,
     pub requests: Requests,
+    /// Quem a pessoa está esperando passa na frente do segundo plano na mesma fonte.
+    pub foreground: Foreground,
     pub cover_gate: Gate,
     /// Separada das capas: a página que a pessoa está lendo não espera uma grade de capas.
     pub page_gate: PageQueue,
@@ -113,7 +115,7 @@ impl Core {
         let net = Arc::new(Net::from_env());
         let dns = library::get_setting(&conn, doh::SETTING).ok().flatten();
         net.doh().set_provider(Provider::from_setting(dns.as_ref().and_then(|v| v.as_str())));
-        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), identity: crate::extensions::identity::Identity::default(), suggestions: Mutex::new(()), notifier: OnceLock::new(), telemetry, mal, account, sync: crate::sync::Sync::default(), folders: Folders::default() })
+        Ok(Core { pages: PageService::new(paths.pages_cache.clone()), paths, db: Mutex::new(conn), importer, emit, guided_lock: Mutex::new(()), net, engine: OnceLock::new(), downloads: Downloads::default(), requests: Requests::default(), foreground: Foreground::default(), cover_gate: Gate::default(), page_gate: PageQueue::default(), chapter_pages: ChapterPages::default(), page_cache, suwayomi: Suwayomi::default(), identity: crate::extensions::identity::Identity::default(), suggestions: Mutex::new(()), notifier: OnceLock::new(), telemetry, mal, account, sync: crate::sync::Sync::default(), folders: Folders::default() })
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {

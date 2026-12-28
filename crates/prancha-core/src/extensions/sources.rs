@@ -18,7 +18,7 @@ use super::runtime::{ComicDetails, Filter, Installed, Page, PublicationStatus, S
 use super::suwayomi::{self, Browse};
 use super::identity;
 use super::reading::{self, ReadState};
-use super::{address, downloads, install, minors};
+use super::{address, downloads, failure, install, minors};
 use crate::core::Core;
 use crate::covers;
 use crate::db::now_ms;
@@ -84,6 +84,52 @@ impl Requests {
     pub fn cancel(&self, id: &str) {
         if let Some(cancel) = self.0.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
             cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// As fontes que a pessoa está esperando agora. Cada extensão limita os pedidos por segundo ao site dela, então a fila é
+/// uma só: enquanto alguém espera uma obra ou um capítulo, o que roda em segundo plano na mesma fonte dá a vez.
+#[derive(Default)]
+pub struct Foreground {
+    waiting: Mutex<HashMap<String, usize>>,
+    left: Condvar,
+}
+
+/// O segundo plano não espera para sempre: uma fonte travada não segura o resto da lista.
+const YIELD_FOR: Duration = Duration::from_secs(30);
+const YIELD_STEP: Duration = Duration::from_millis(200);
+
+struct InFront<'a> {
+    foreground: &'a Foreground,
+    source_id: String,
+}
+
+impl Drop for InFront<'_> {
+    fn drop(&mut self) {
+        let mut waiting = self.foreground.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = waiting.get_mut(&self.source_id) {
+            *count -= 1;
+            if *count == 0 {
+                waiting.remove(&self.source_id);
+            }
+        }
+        self.foreground.left.notify_all();
+    }
+}
+
+impl Foreground {
+    fn enter(&self, source_id: &str) -> InFront<'_> {
+        *self.waiting.lock().unwrap_or_else(|e| e.into_inner()).entry(source_id.to_string()).or_default() += 1;
+        InFront { foreground: self, source_id: source_id.to_string() }
+    }
+
+    /// Volta quando ninguém espera por esta fonte, ou quando a consulta é cancelada.
+    fn yield_to_person(&self, source_id: &str, cancel: Option<&Cancel>) {
+        let until = Instant::now() + YIELD_FOR;
+        let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        while waiting.contains_key(source_id) && Instant::now() < until && !cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            waiting = self.left.wait_timeout(waiting, YIELD_STEP).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 }
@@ -434,6 +480,18 @@ pub struct BrowsePage {
     pub has_more: bool,
     /// Obras que a consulta não conseguiu conferir agora: ficam de fora e podem aparecer em outra tentativa.
     pub unverified: usize,
+    /// As obras da página, na ordem da fonte. Com `pending`, a tela guarda o lugar das que ainda não pode mostrar.
+    pub order: Vec<i64>,
+    /// As que ainda não tiveram os detalhes conferidos (ver `check_one`). Só o número: o título também não aparece antes.
+    pub pending: Vec<i64>,
+}
+
+/// O que pedir a uma fonte.
+#[derive(Debug, Clone, Copy)]
+pub enum Listing<'a> {
+    Popular,
+    Latest,
+    Search(&'a str),
 }
 
 fn genres_json(genres: &[String]) -> Option<String> {
@@ -515,9 +573,16 @@ fn check_series(core: &Core, extension: &Installed, source_id: &str, source: &So
     first_error.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Grava a página e devolve só o que pode aparecer. `genres` é o que a lista trouxe, por obra: as extensões nativas não trazem,
-/// e nelas a classificação da fonte vale para a obra que não declarar a sua.
-fn store_page(core: &Core, extension: &Installed, source_id: &str, source: &SourceRow, page: SearchPage, genres: &HashMap<String, Vec<String>>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+/// A página já gravada: as obras na ordem da fonte e as que ainda precisam dos detalhes.
+struct Registered {
+    ids: Vec<i64>,
+    to_check: Vec<ToCheck>,
+    has_more: bool,
+}
+
+/// Grava a página. `genres` é o que a lista trouxe, por obra: as extensões nativas não trazem, e nelas a classificação da
+/// fonte vale para a obra que não declarar a sua.
+fn register_page(core: &Core, extension: &Installed, source_id: &str, source: &SourceRow, page: SearchPage, genres: &HashMap<String, Vec<String>>) -> AppResult<Registered> {
     let mut ids = Vec::new();
     let mut to_check = Vec::new();
     {
@@ -559,29 +624,41 @@ fn store_page(core: &Core, extension: &Installed, source_id: &str, source: &Sour
         }
         tx.commit()?;
     }
-    let failure = check_series(core, extension, source_id, source, &to_check, cancel);
-    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-        return Err(AppError::user("extension_cancelled", "Operação cancelada."));
-    }
+    Ok(Registered { ids, to_check, has_more: page.has_more })
+}
+
+/// O que da página já pode aparecer. As que faltam conferir entram só em `pending`.
+fn page_view(core: &Core, ids: Vec<i64>, has_more: bool) -> AppResult<BrowsePage> {
     let conn = core.db();
     let mut results = Vec::new();
-    let mut unverified = 0;
+    let mut order = Vec::new();
+    let mut pending = Vec::new();
     // A lista nem sempre traz os gêneros: a obra bloqueada ao abrir os detalhes não volta para ela.
     let mut state = conn.prepare("SELECT o.classification FROM online_series o WHERE o.id = ?1")?;
     for id in ids {
         match state.query_row([id], |r| r.get::<_, String>(0)).optional()? {
-            Some(classification) if classification == "pending" => unverified += 1,
+            Some(classification) if classification == "pending" => pending.push(id),
             Some(_) => results.push(card(&conn, id)?),
-            None => {}
+            None => continue,
         }
+        order.push(id);
     }
+    Ok(BrowsePage { results, has_more, unverified: 0, order, pending })
+}
+
+/// A página inteira, só com o que pode aparecer e depois de conferir obra por obra.
+fn checked_page(core: &Core, extension: &Installed, source_id: &str, source: &SourceRow, page: Registered, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+    let failure = check_series(core, extension, source_id, source, &page.to_check, cancel);
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(AppError::user("extension_cancelled", "Operação cancelada."));
+    }
+    let mut view = page_view(core, page.ids, page.has_more)?;
+    view.unverified = view.pending.len();
     // Nada para mostrar, ou um site pedindo uma verificação que a pessoa precisa saber que existe.
-    if let Some(error) = failure {
-        if results.is_empty() || error.code() == "source_protected" {
-            return Err(error);
-        }
+    match failure {
+        Some(error) if view.results.is_empty() || error.code() == "source_protected" => Err(error),
+        _ => Ok(view),
     }
-    Ok(BrowsePage { results, has_more: page.has_more, unverified })
 }
 
 fn kind_filter(kind: Option<&str>) -> Vec<Filter> {
@@ -597,28 +674,99 @@ fn browse_bridge(core: &Core, source_id: &str, kind: Browse, page: u32, cancel: 
     suwayomi::browse(core, source_id, kind, page, cancel)
 }
 
-pub fn popular(core: &Core, extension_id: &str, source_id: &str, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+/// Pede a página à fonte e a grava, sem conferir obra por obra.
+fn fetch_page(core: &Core, extension: &Installed, source: &SourceRow, source_id: &str, listing: Listing, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<Registered> {
+    let (found, genres) = if extension.bridged {
+        let browse = || match listing {
+            Listing::Popular => Browse::Popular,
+            Listing::Latest => Browse::Latest,
+            Listing::Search(query) => Browse::Search(query.trim()),
+        };
+        failure::retrying(cancel, || browse_bridge(core, source_id, browse(), page, cancel))?
+    } else {
+        let (engine, kinds) = (core.engine()?, kind_filter(kind));
+        let found = match listing {
+            Listing::Popular => engine.popular(extension, cancel, source_id, page, &kinds)?,
+            Listing::Latest => engine.latest(extension, cancel, source_id, page, &kinds)?,
+            Listing::Search(query) => engine.search(extension, cancel, source_id, query.trim(), page, &kinds)?,
+        };
+        (found, HashMap::new())
+    };
+    register_page(core, extension, source_id, source, found, &genres)
+}
+
+fn listing_source(core: &Core, extension_id: &str, source_id: &str, listing: Listing) -> AppResult<(Installed, SourceRow)> {
     let (extension, source) = usable(core, extension_id, source_id)?;
-    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Popular, page, cancel)? } else { (core.engine()?.popular(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
-    store_page(core, &extension, source_id, &source, found, &genres, cancel)
+    match listing {
+        Listing::Latest if !source.supports_latest => Err(AppError::user("source_unsupported", "Esta fonte não informa atualizações recentes.")),
+        Listing::Search(_) if !source.supports_search => Err(AppError::user("source_unsupported", "Esta fonte não oferece pesquisa.")),
+        _ => Ok((extension, source)),
+    }
+}
+
+/// Uma página da fonte assim que ela responde, para a tela mostrar aos poucos: o que falta conferir vem em `pending`, e a
+/// tela pede cada obra com `check_one`.
+pub fn browse(core: &Core, extension_id: &str, source_id: &str, listing: Listing, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+    let (extension, source) = listing_source(core, extension_id, source_id, listing)?;
+    let found = fetch_page(core, &extension, &source, source_id, listing, page, kind, cancel)?;
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(AppError::user("extension_cancelled", "Operação cancelada."));
+    }
+    page_view(core, found.ids, found.has_more)
+}
+
+/// A mesma página, só depois de conferir todas as obras dela.
+fn browse_checked(core: &Core, extension_id: &str, source_id: &str, listing: Listing, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+    let (extension, source) = listing_source(core, extension_id, source_id, listing)?;
+    let found = fetch_page(core, &extension, &source, source_id, listing, page, kind, cancel)?;
+    checked_page(core, &extension, source_id, &source, found, cancel)
+}
+
+pub fn popular(core: &Core, extension_id: &str, source_id: &str, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
+    browse_checked(core, extension_id, source_id, Listing::Popular, page, kind, cancel)
 }
 
 pub fn latest(core: &Core, extension_id: &str, source_id: &str, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
-    let (extension, source) = usable(core, extension_id, source_id)?;
-    if !source.supports_latest {
-        return Err(AppError::user("source_unsupported", "Esta fonte não informa atualizações recentes."));
-    }
-    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Latest, page, cancel)? } else { (core.engine()?.latest(&extension, cancel, source_id, page, &kind_filter(kind))?, HashMap::new()) };
-    store_page(core, &extension, source_id, &source, found, &genres, cancel)
+    browse_checked(core, extension_id, source_id, Listing::Latest, page, kind, cancel)
 }
 
 pub fn search(core: &Core, extension_id: &str, source_id: &str, query: &str, page: u32, kind: Option<&str>, cancel: Option<&Cancel>) -> AppResult<BrowsePage> {
-    let (extension, source) = usable(core, extension_id, source_id)?;
-    if !source.supports_search {
-        return Err(AppError::user("source_unsupported", "Esta fonte não oferece pesquisa."));
+    browse_checked(core, extension_id, source_id, Listing::Search(query), page, kind, cancel)
+}
+
+/// Confere uma obra que a lista deixou em `pending`. `None`: ela não pode aparecer (ou não está mais registrada).
+/// Dá a vez a quem está abrindo uma obra ou um capítulo da mesma fonte.
+pub fn check_one(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<Option<SeriesCard>> {
+    let shown = |conn: &Connection| -> AppResult<Option<(String, SeriesCard)>> {
+        let state: Option<String> = conn.query_row("SELECT classification FROM online_series WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        state.map(|state| Ok((state, card(conn, id)?))).transpose()
+    };
+    let Some((state, series)) = shown(&core.db())? else { return Ok(None) };
+    if state != "pending" {
+        return Ok(Some(series));
     }
-    let (found, genres) = if extension.bridged { browse_bridge(core, source_id, Browse::Search(query.trim()), page, cancel)? } else { (core.engine()?.search(&extension, cancel, source_id, query.trim(), page, &kind_filter(kind))?, HashMap::new()) };
-    store_page(core, &extension, source_id, &source, found, &genres, cancel)
+    let (extension, source) = usable(core, &series.extension_id, &series.source_id)?;
+    core.foreground.yield_to_person(&series.source_id, cancel);
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(AppError::user("extension_cancelled", "Operação cancelada."));
+    }
+    let details = suwayomi::details(core, &series.remote_id, cancel)?;
+    let conn = core.db();
+    store_details(core, &conn, &SeriesPlace { extension: &extension, source_id: &series.source_id, source: &source, remote_id: &series.remote_id }, &series.title, &details)?;
+    Ok(shown(&conn)?.filter(|(state, _)| state != "pending").map(|(_, series)| series))
+}
+
+/// As obras de uma lista guardada pela tela, para ela aparecer na hora na próxima abertura do app. As que sumiram ou
+/// ainda não foram conferidas ficam de fora.
+pub fn known_cards(conn: &Connection, ids: &[i64]) -> AppResult<Vec<SeriesCard>> {
+    let mut known = conn.prepare("SELECT EXISTS (SELECT 1 FROM online_series WHERE id = ?1 AND classification <> 'pending')")?;
+    let mut cards = Vec::new();
+    for id in ids.iter().take(MAX_RESULTS) {
+        if known.query_row([id], |r| r.get(0))? {
+            cards.push(card(conn, *id)?);
+        }
+    }
+    Ok(cards)
 }
 
 // ---------------------------------------------------------------------------
@@ -691,6 +839,9 @@ pub struct SeriesView {
     pub source_error: Option<String>,
     /// O motivo foi uma verificação anti-robô, que a pessoa pode passar no site.
     pub source_protected: bool,
+    /// O código e o status da falha, para a telemetria.
+    #[serde(skip)]
+    pub failure: Option<(&'static str, u16)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -921,7 +1072,7 @@ pub fn store_chapters(conn: &mut Connection, series_id: i64, chapters: &[SourceC
 /// O que há registrado, sem consultar a fonte. Funciona sem internet e depois de remover a extensão.
 pub fn stored_series(conn: &Connection, id: i64) -> AppResult<SeriesView> {
     let chapters = chapters_of(conn, id)?;
-    Ok(SeriesView { series: card(conn, id)?, reading: reading_of(conn, id, &chapters)?, groups: groups_of(conn, id, &chapters)?, chapters, source_error: None, source_protected: false })
+    Ok(SeriesView { series: card(conn, id)?, reading: reading_of(conn, id, &chapters)?, groups: groups_of(conn, id, &chapters)?, chapters, source_error: None, source_protected: false, failure: None })
 }
 
 pub fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()> {
@@ -935,8 +1086,20 @@ pub fn remove_if_unused(core: &Core, conn: &Connection, id: i64) -> AppResult<()
     Ok(())
 }
 
+/// A obra que a pessoa abriu: passa na frente do que roda em segundo plano na mesma fonte, e uma falha passageira ganha
+/// outra tentativa.
+pub fn open_series_now(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<SeriesView> {
+    let source_id = card(&core.db(), id)?.source_id;
+    let _front = core.foreground.enter(&source_id);
+    refresh_series(core, id, cancel, true)
+}
+
 /// Atualiza detalhes e capítulos. Se a fonte falhar, mostra o último conhecido e diz o motivo.
 pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<SeriesView> {
+    refresh_series(core, id, cancel, false)
+}
+
+fn refresh_series(core: &Core, id: i64, cancel: Option<&Cancel>, retry: bool) -> AppResult<SeriesView> {
     let mut series = card(&core.db(), id)?;
     let remote = (|| -> AppResult<_> {
         let (extension, source) = usable(core, &series.extension_id, &series.source_id)?;
@@ -944,16 +1107,21 @@ pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<S
             identity::ensure(core, id, cancel)?;
             series = card(&core.db(), id)?;
         }
-        let details = if extension.bridged { suwayomi::details(core, &series.remote_id, cancel)? } else { core.engine()?.details(&extension, cancel, &series.source_id, &series.remote_id)? };
+        let (details, bridged_chapters) = if extension.bridged {
+            let ask = || suwayomi::series(core, &series.remote_id, cancel);
+            let (details, chapters) = if retry { failure::retrying(cancel, ask)? } else { ask()? };
+            (details, Some(chapters))
+        } else {
+            (core.engine()?.details(&extension, cancel, &series.source_id, &series.remote_id)?, None)
+        };
         let genres = clean_names(&details.genres);
         if minors::sexualizes_minors(&details_title(&details, &series.title), &genres) {
             return Err(AppError::user("series_blocked", "Esta obra não está disponível no Prancha."));
         }
         store_details(core, &core.db(), &SeriesPlace { extension: &extension, source_id: &series.source_id, source: &source, remote_id: &series.remote_id }, &series.title, &details)?;
-        let chapters: Vec<SourceChapter> = if extension.bridged {
-            suwayomi::chapters(core, &series.remote_id, cancel)?
-        } else {
-            core.engine()?.chapters(&extension, cancel, &series.source_id, &series.remote_id)?.into_iter().map(SourceChapter::from).collect()
+        let chapters: Vec<SourceChapter> = match bridged_chapters {
+            Some(chapters) => chapters,
+            None => core.engine()?.chapters(&extension, cancel, &series.source_id, &series.remote_id)?.into_iter().map(SourceChapter::from).collect(),
         };
         Ok(chapters)
     })();
@@ -980,6 +1148,7 @@ pub fn open_series(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<S
             let mut view = stored_series(&core.db(), id)?;
             view.source_error = Some(error.to_string());
             view.source_protected = error.code() == "source_protected";
+            view.failure = Some((error.code(), error.http_status()));
             Ok(view)
         }
     }
@@ -1109,10 +1278,11 @@ pub fn open_chapter(core: &Core, id: i64, cancel: Option<&Cancel>) -> AppResult<
         None => {
             let (extension, _) = usable(core, &chapter.extension_id, &chapter.source_id)?;
             chapter = addressed_chapter(core, id, cancel)?;
+            let _front = core.foreground.enter(&chapter.source_id);
             // Lido há menos de 24 h: o número de páginas já é conhecido, e as páginas vêm do cache.
             let count = match core.page_cache.page_count(&cache_slot(core, &chapter)) {
                 Some(count) => count as i64,
-                None => fetch_pages(core, id, &chapter, &extension, cancel)?.len() as i64,
+                None => failure::retrying(cancel, || fetch_pages(core, id, &chapter, &extension, cancel))?.len() as i64,
             };
             let stored: Option<(i64, f64, i64)> = core.db().query_row("SELECT page_index, scroll_ratio, updated_at FROM chapter_progress WHERE chapter_id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
             // Como na biblioteca, um capítulo concluído recomeça ao reler. Um não concluído volta exatamente onde parou.
@@ -1336,6 +1506,20 @@ pub(crate) fn online_enabled(conn: &Connection) -> bool {
     library::get_setting(conn, "plugins.online").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
+/// Depois de a janela abrir, para não disputar a máquina com ela.
+pub const WARM_UP_DELAY: Duration = Duration::from_secs(4);
+
+/// Deixa as extensões do Mihon prontas logo depois da abertura do app, para quem lê online: no PC é o Java que inicia, no
+/// Android são as extensões que carregam. Sem isso, a primeira tela online espera por elas.
+pub fn warm_up(core: &Core) -> AppResult<()> {
+    if !online_enabled(&core.db()) {
+        return Ok(());
+    }
+    let extensions: HashSet<String> = available_sources(&core.db())?.into_iter().map(|source| source.extension_id).collect();
+    let wanted = extensions.iter().any(|id| install::runnable(core, id).is_ok_and(|extension| extension.bridged));
+    if wanted { suwayomi::warm(core) } else { Ok(()) }
+}
+
 /// As obras online da biblioteca que não foram consultadas há pouco, agrupadas por fonte. As acompanhadas vêm
 /// primeiro, porque são as que avisam na central; depois, as consultadas há mais tempo.
 fn library_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<(SourceKey, Vec<i64>)>> {
@@ -1408,6 +1592,7 @@ pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, neede
             if !online_enabled(&core.db()) || downloads::wait_turn(core, &source, interval, &cancel).is_err() {
                 break;
             }
+            core.foreground.yield_to_person(&source_id, Some(&cancel));
             let had_cover = has_cover(core, id);
             match open_series(core, id, Some(&cancel)) {
                 Ok(view) if view.source_error.is_none() => failures = 0,
