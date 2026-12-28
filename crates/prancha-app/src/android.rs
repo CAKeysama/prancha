@@ -282,13 +282,6 @@ pub fn app_started(app: &tauri::AppHandle, core: Arc<Core>) {
     follow_downloads(app, &core);
     let data_dir = core.paths.data_dir.to_string_lossy().into_owned();
     let _ = RUNNING.set(core);
-    let probe = app.clone();
-    std::thread::spawn(move || {
-        for n in 0.. {
-            std::thread::sleep(Duration::from_secs(2));
-            log::info!("sonda {n}: na tela = {}", app_visible(&probe));
-        }
-    });
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = app.state::<Background>().0.run_mobile_plugin::<serde_json::Value>("scheduleFollowCheck", ScheduleArgs { data_dir: &data_dir }) {
