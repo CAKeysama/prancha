@@ -2,7 +2,7 @@
 
 Estatísticas de uso voluntárias. Ficam **desligadas** até a pessoa aceitar e servem para saber quais versões estão em uso, quais fontes são mais usadas ou falham e onde o Prancha trava ou fica lento. O aviso para quem usa o app está em [PRIVACIDADE.md](PRIVACIDADE.md).
 
-A telemetria é independente do resto do app: sem consentimento, sem rede, sem servidor ou com o Supabase fora do ar, o Prancha funciona igual. Ela também é separada das métricas públicas do projeto (releases, downloads e CI do GitHub): os dois conjuntos de dados não se cruzam.
+A telemetria é independente do resto do app: sem consentimento, sem rede, sem servidor ou com o Supabase fora do ar, o Prancha funciona igual. Ela também é separada das métricas públicas do projeto (releases, downloads e CI do GitHub): os dois conjuntos de dados não são gravados juntos.
 
 ## Visão geral
 
@@ -68,7 +68,7 @@ A versão do sistema operacional não é enviada (`app.os` fica vazio): o Pranch
 
 ## Banco (Supabase)
 
-Migração: [`supabase/migrations/20261109140000_telemetry.sql`](../supabase/migrations/20261109140000_telemetry.sql). Projeto `prancha` (ref `irbyfncttguwcoznfiii`, região sa-east-1).
+Migrações, nesta ordem: [`20261109140000_telemetry.sql`](../supabase/migrations/20261109140000_telemetry.sql) (tabelas e funções), [`20261116150000_telemetry_android.sql`](../supabase/migrations/20261116150000_telemetry_android.sql) (aceita o Android) e [`20261228060000_telemetry_painel.sql`](../supabase/migrations/20261228060000_telemetry_painel.sql) (o relatório que o painel atual usa). São aplicadas à mão, no SQL Editor: um PR com migração nova só entra depois dela. Projeto `prancha` (ref `irbyfncttguwcoznfiii`, região sa-east-1).
 
 | Tabela | Chave | Conteúdo |
 |---|---|---|
@@ -129,10 +129,30 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
   insert into telemetry.admins (user_id) select id from auth.users where email = 'pessoa@exemplo.com';
   ```
 
-- **Seções:** Visão geral (instalações ativas com telemetria, aberturas, falhas, falhas por abertura, saídas inesperadas, eventos, séries por dia, versões, plataformas, fontes, tempos), Versões (instalações por versão, percentual, versões antigas, adoção por dia, canais), Fontes (ranking com consultas, obras, capítulos, instalações, dias com uso e taxa de erro) e Falhas (por versão, plataforma, componente e categoria, mais recorrentes, por dia).
-- **Filtros:** período (7, 30, 90 ou 180 dias), versão e categoria de falha. Atualiza sozinho a cada 5 minutos com a aba à vista.
-- **Definições:** "instalações ativas" são as que aceitaram a telemetria e abriram o app no período, não o total de usuários do Prancha. "Falhas por abertura" é falhas ÷ aberturas no período; "saídas inesperadas" é aberturas cuja anterior não fechou direito ÷ aberturas. Sem dados, o painel mostra um estado vazio e nenhuma estimativa.
-- Todo gráfico tem a tabela equivalente em **Ver como tabela**.
+- **Uma página só, de cima para baixo:** o que aconteceu (instalações, aberturas, plataformas e um quadrado por abertura em cada dia), **Para olhar** (o que merece atenção, com a prova ao lado), e as tabelas de versões, fontes e falhas. Clicar numa versão filtra o painel por ela; clicar de novo volta a todas.
+- **Filtros:** período (7, 30, 90 ou 180 dias) e versão. Atualiza sozinho a cada 5 minutos com a aba à vista. O topo diz há quanto tempo chegou o último envio.
+- **Copiar tudo como texto** (ícone no topo) põe os mesmos números em Markdown na área de transferência, para colar numa conversa ou numa issue. Só totais, como na tela.
+- **Datas das versões:** o navegador pega de `/api/github-metrics` só quando cada versão oficial saiu e para quais sistemas. Esses dados são públicos e não são gravados com a telemetria. Uma versão sem release oficial aparece como "prévia".
+
+**Quando algo entra em Para olhar** (os limites ficam em `site/admin/analise.js`, em `LIMITS`; mude os dois juntos):
+
+| Item | Regra |
+|---|---|
+| Dados que não chegam | Nenhum envio há 5 dias; uma plataforma com instalador oficial há 3 dias e nenhum dado; ou uma plataforma sem uso há 14 dias. |
+| O app não fechou direito | 2 vezes ou mais e em pelo menos 10% das aberturas. |
+| Fonte que falha | 2 erros ou mais e pelo menos 20% dos pedidos (listas, buscas, obras e capítulos). As três piores. |
+| Outras falhas | As três mais frequentes que não são de fonte nem de fechamento. |
+| Espera longa | Média acima de 2 s para abrir o app, ou de 5 s para Explorar, obra e capítulo, com 5 medições ou mais. |
+
+**Como ler os números:**
+
+- "Instalações" são as que aceitaram a telemetria e abriram o app no período, não o total de usuários do Prancha.
+- Com menos de 20 casos, o painel escreve "3 de 7" em vez de uma porcentagem, que enganaria. Tempos com menos de 5 medições ficam apagados.
+- **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, atualizar o app deixava essa marca: antes de 27/12/2026 há quedas falsas.
+- **Aberturas por versão** vêm das medições de abertura (`startup`), porque `install_days` guarda só a última versão usada em cada dia. Uma abertura que caiu antes da primeira tela não entra nelas.
+- O período anterior só aparece quando a telemetria já existia nele inteiro.
+
+O campo `category` do relatório continua aceito pela API, mas o painel não o usa mais.
 
 ## Limites da anonimização
 
@@ -148,6 +168,7 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 | Consentimento, revogação, envio em andamento cancelado, repetição com o mesmo lote, saída inesperada, sanitização, limite de memória, exclusão | `crates/prancha-core/src/telemetry.rs` (`mod tests`) | `cargo test -p prancha-core --lib telemetry` |
 | Tela de Privacidade, convite, revogação, cliente de falhas da interface, backend indisponível | `apps/desktop/tests/unit/telemetry.test.tsx` | `npx vitest run apps/desktop/tests/unit/telemetry.test.tsx` |
 | Validação, limites, chaves que não vazam, mapeamento de erros, autorização do relatório | `tests/telemetry-api.test.ts` | `npx vitest run tests/telemetry-api.test.ts` |
+| O que entra em Para olhar, nomes das fontes, grupos de dias, texto copiado | `tests/admin-analise.test.ts` | `npx vitest run tests/admin-analise.test.ts` |
 | Permissões, RLS, validação no banco, frequência, painel só para admin, exclusão, retenção | `supabase/tests/telemetry.test.sql` | `bash supabase/tests/run.sh` |
 
-O CI roda os três primeiros grupos e o teste do banco no job de interface (Ubuntu já traz o Postgres).
+O CI roda os quatro primeiros grupos e o teste do banco no job de interface (Ubuntu já traz o Postgres).
