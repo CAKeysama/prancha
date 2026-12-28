@@ -42,7 +42,7 @@ Tudo é agregado no app antes de sair: um lote leva somas por dia, nunca eventos
 
 | Tipo | Campos | Origem |
 |---|---|---|
-| `session` | `day`, `launches`, `uncleanExits` | Abertura do app. A saída inesperada é a marca `telemetry.running` que o fechamento normal apaga: se ela ainda estiver lá na abertura seguinte, a anterior não fechou direito. |
+| `session` | `day`, `launches`, `uncleanExits` | Abertura do app. A saída inesperada é a marca `telemetry.running` que o fechamento normal apaga: se ela ainda estiver lá na abertura seguinte, a anterior não fechou direito. No Android, só conta quando o motivo que o sistema guardou é uma queda; ele encerrar o app parado não conta. |
 | `source` | `day`, `source`, `queries`, `opens`, `chapters`, `errors` | `source_popular`, `source_latest`, `source_search` (consultas), `series_open` (obras), `chapter_open` (capítulos). `source` é `extensão/fonte`, os identificadores técnicos do repositório. Cancelar uma busca ao trocar de tela não conta como erro. |
 | `error` | `day`, `hour`, `category`, `component`, `code`, `httpStatus`, `count` | Falhas de fontes (código do `AppError`), saídas inesperadas (`crash/app/unclean_exit`) e erros não tratados da interface (`interface/window/uncaught_error` e `unhandled_rejection`). |
 | `perf` | `day`, `metric`, `count`, `totalMs`, `maxMs` | `startup` (do início do processo até a primeira tela), `explore_results`, `series_open`, `chapter_open`. As métricas `library_load` e `reader_first_page` já são aceitas pelo servidor, mas o app ainda não as mede. |

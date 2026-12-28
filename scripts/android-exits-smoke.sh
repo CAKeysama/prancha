@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Confere no emulador o que conta como queda, depois do android-smoke.sh (o app já está instalado): o Android encerrar o app
+# parado, a pessoa tirá-lo dos recentes ou forçar a parada não é queda; um erro que derruba o app é, e deixa no registro
+# onde foi (Exits.kt e crates/prancha-core/src/exit_reason.rs). Precisa de um emulador que aceite `adb root`.
+set -euo pipefail
+adb root > /dev/null
+adb wait-for-device
+sleep 2
+# A caixa "O app parou" ficaria por cima dos testes seguintes.
+adb shell settings put global hide_error_dialogs 1
+
+failed=0
+pid() { adb shell pidof app.prancha | tr -d '\r' || true; }
+log() { adb shell "find /data/data/app.prancha/ -name 'prancha*.log' -exec cat {} +"; }
+# Quantas vezes o registro do app diz isto.
+count() { log | grep -c "$1" || true; }
+open_app() {
+  local ready before
+  before="$(count ' iniciando')"
+  adb shell am start -W -n app.prancha/.MainActivity > /dev/null
+  for _ in $(seq 20); do
+    ready="$(count ' iniciando')"
+    [ "$ready" -gt "$before" ] && break
+    sleep 1
+  done
+  sleep 5
+}
+leave_app() { adb shell input keyevent KEYCODE_HOME; sleep 3; }
+remove_from_recents() {
+  local task
+  task="$(adb shell dumpsys activity activities | grep -oE 'Task\{[^}]*app\.prancha[^}]*\}' | grep -oE '#[0-9]+' | head -n 1 | tr -d '#' || true)"
+  adb shell am stack remove "$task"
+}
+# Encerra o app do jeito pedido, abre de novo e compara: check <nome> <0 se não é queda, 1 se é> <comando...>
+check() {
+  local name="$1" expected="$2" before after
+  shift 2
+  before="$(count 'terminou sem fechar o Prancha')"
+  "$@" > /dev/null || true
+  for _ in $(seq 10); do [ -z "$(pid)" ] && break; sleep 1; done
+  if [ -n "$(pid)" ]; then
+    echo "::error::$name: o app não encerrou."
+    failed=1
+    return
+  fi
+  open_app
+  after="$(count 'terminou sem fechar o Prancha')"
+  if [ "$((after - before))" = "$expected" ]; then
+    echo "$name: certo."
+  else
+    echo "::error::$name: contou $((after - before)) queda(s), e deveria contar $expected."
+    failed=1
+  fi
+  log | grep -E 'o Android (encerrou|registrou)|sem registro de queda' | tail -n 1 || true
+}
+
+adb shell am force-stop app.prancha
+open_app
+leave_app
+check "Encerrado pelo Android com o app parado" 0 adb shell am kill app.prancha
+leave_app
+check "Tirado dos recentes" 0 remove_from_recents
+# Com downloads correndo, o serviço segura o processo quando a tela sai dos recentes.
+adb shell am start-foreground-service -n app.prancha/.DownloadService > /dev/null
+leave_app
+remove_from_recents
+sleep 5
+echo "Tirado dos recentes com downloads: processo '$(pid)'"
+adb shell dumpsys activity exit-info app.prancha | head -n 24
+check "Parada forçada" 0 adb shell am force-stop app.prancha
+check "Queda de verdade" 1 adb shell am crash app.prancha
+log | grep -A8 'o Android registrou uma queda: erro não tratado' | tail -n 9 | grep -q 'at ' || { echo "::error::O registro não diz onde o app caiu."; failed=1; }
+
+if [ "$failed" != 0 ]; then
+  adb shell dumpsys activity exit-info app.prancha | head -n 80 || true
+  log | tail -n 60 || true
+  exit 1
+fi
+echo "Só a queda de verdade conta como queda."
