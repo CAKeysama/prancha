@@ -3,8 +3,8 @@
 // Nenhum dado vindo do servidor entra como HTML: tudo vira texto com textContent. O que os números querem dizer
 // fica em analise.js; aqui, só a tela.
 import {
-  LIMITS, METRICS, PLATFORMS, ago, bins, compareVersions, duration, errorTitle, findings, focus, plural, previousTotals, share, shortDay,
-  snapshot, sourceFails, sourceLabels, sourceUses, tooManyUnclean, versionRows,
+  LIMITS, METRICS, PLATFORMS, ago, bins, compareVersions, doubtfulDays, duration, errorTitle, findings, focus, plural,
+  previousTotals, share, shortDay, snapshot, sourceFails, sourceLabels, sourceUses, tooManyUnclean, trustsUnclean, usedDays, versionRows,
 } from "./analise.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +16,7 @@ const num = (v) => Number(v ?? 0);
 let config = null;
 let session = null;
 let report = null;
-/** Versões oficiais, de /api/github-metrics (dados públicos do GitHub). Sem elas o painel funciona, só sem as datas. */
+/** Versões oficiais, de /api/github-metrics (dados públicos do GitHub). Sem elas o painel funciona, sem as datas, e avisa no rodapé. */
 let releases = null;
 let loading = false;
 
@@ -84,6 +84,12 @@ function table(headers, rows, foot) {
 }
 
 const count = (v) => ({ value: nf.format(num(v)), class: num(v) ? null : "zero" });
+/** Fechamentos errados. Os de versões em que a marca não prova uma queda ficam apagados, com a explicação ao apontar. */
+const exits = (v, unsure, wrong = false) => {
+  if (!num(v)) return count(0);
+  if (!unsure) return { value: nf.format(num(v)), class: wrong ? "wrong" : null };
+  return { value: withTip(h("span", {}, nf.format(num(v))), ["Pode não ter sido uma queda", "Versões antigas marcavam assim também uma atualização ou o Android encerrando o app parado"]), class: "few" };
+};
 const block = (id, title, ...content) => h("section", { class: "block", id }, h("h2", {}, title), ...content);
 const none = (text) => h("p", { class: "none" }, text);
 
@@ -147,13 +153,14 @@ function drawDays(r, host) {
   const width = host.clientWidth;
   if (!width) return;
   const grid = bins(r.period.from, r.period.to, Math.floor(width / 9));
-  const columns = grid.columns.map((c) => ({ ...c, installs: 0, launches: 0, unclean: 0, releases: [] }));
+  const columns = grid.columns.map((c) => ({ ...c, installs: 0, launches: 0, unclean: 0, unsure: 0, releases: [] }));
+  const unsure = doubtfulDays(r);
   for (const d of r.daily) {
     const c = columns[grid.indexOf(d.day)];
     if (!c) continue;
     c.installs = Math.max(c.installs, num(d.installs));
     c.launches += num(d.launches);
-    c.unclean += num(d.unclean_exits);
+    c[unsure.has(d.day) ? "unsure" : "unclean"] += num(d.unclean_exits);
   }
   for (const release of releases ?? []) {
     const c = columns[grid.indexOf(release.publishedAt.slice(0, 10))];
@@ -200,12 +207,14 @@ function drawDays(r, host) {
     }
     if (squares) {
       for (let n = 0; n < c.launches; n++) {
-        svg.append(s("rect", { class: n < c.unclean ? "bad" : "open", x: x - size / 2, y: base - (n + 1) * (size + 2), width: size, height: size, rx: size > 10 ? 2 : 1 }));
+        svg.append(s("rect", { class: n < c.unclean ? "bad" : n < c.unclean + c.unsure ? "unsure" : "open", x: x - size / 2, y: base - (n + 1) * (size + 2), width: size, height: size, rx: size > 10 ? 2 : 1 }));
       }
     } else {
       const bad = (plot * Math.min(c.unclean, c.launches)) / max;
+      const marked = (plot * Math.min(c.unclean + c.unsure, c.launches)) / max;
       const all = (plot * c.launches) / max;
-      if (all > bad) svg.append(s("rect", { class: "open", x: x - size / 2, y: base - all, width: size, height: Math.max(1, all - bad - (bad ? 1 : 0)) }));
+      if (all > marked) svg.append(s("rect", { class: "open", x: x - size / 2, y: base - all, width: size, height: Math.max(1, all - marked - (marked ? 1 : 0)) }));
+      if (marked > bad) svg.append(s("rect", { class: "unsure", x: x - size / 2, y: base - marked, width: size, height: Math.max(1, marked - bad - (bad ? 1 : 0)) }));
       if (bad) svg.append(s("rect", { class: "bad", x: x - size / 2, y: base - bad, width: size, height: bad }));
     }
   }
@@ -216,6 +225,7 @@ function drawDays(r, host) {
       label,
       ...(c.launches ? [plural(c.launches, "abertura", "aberturas"), c.from === c.to ? plural(c.installs, "instalação", "instalações") : `até ${plural(c.installs, "instalação", "instalações")} por dia`] : ["Nenhuma abertura"]),
       ...(c.unclean ? [`${nf.format(c.unclean)} depois de não fechar direito`] : []),
+      ...(c.unsure ? [`${nf.format(c.unsure)} com marca que pode não ser queda`] : []),
       ...(c.releases.length ? [`Saiu a ${c.releases.join(", ")}`] : []),
     ]));
   });
@@ -223,7 +233,9 @@ function drawDays(r, host) {
 }
 
 function days(r) {
-  const used = r.daily.filter((d) => num(d.launches) > 0).reverse();
+  const used = usedDays(r).reverse();
+  const unsure = doubtfulDays(r);
+  const has = (test) => used.some((d) => num(d.unclean_exits) && test(d.day));
   const swatch = (cls) => s("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, s("rect", { class: cls, width: 12, height: 12, rx: 2 }));
   const line = s("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" }, s("line", { class: "tick", x1: 6, x2: 6, y1: 0, y2: 12 }));
   return h("section", { class: "days", id: "dias" },
@@ -231,12 +243,13 @@ function days(r) {
     h("div", { id: "plot" }),
     h("div", { class: "key" },
       h("span", {}, swatch("open"), "Abriu normalmente"),
-      h("span", {}, swatch("bad"), "Abriu depois de não fechar direito"),
+      has((day) => !unsure.has(day)) ? h("span", {}, swatch("bad"), "Abriu depois de não fechar direito") : null,
+      has((day) => unsure.has(day)) ? h("span", {}, swatch("unsure"), "Marca antiga, pode não ter sido queda") : null,
       releases?.length ? h("span", {}, line, "Saiu uma versão") : null),
     used.length
       ? h("details", {}, h("summary", {}, "Ver os números"),
         table([["Dia"], ["Instalações", "n"], ["Aberturas", "n"], ["Depois de não fechar direito", "n"]],
-          used.map((d) => ({ cells: [shortDay(d.day), count(d.installs), count(d.launches), count(d.unclean_exits)] }))))
+          used.map((d) => ({ cells: [shortDay(d.day), count(d.installs), count(d.launches), exits(d.unclean_exits, unsure.has(d.day))] }))))
       : null,
   );
 }
@@ -253,6 +266,7 @@ function versions(r) {
   const { rows, latest } = versionRows(r, releases);
   if (!rows.length) return block("versoes", "Versões", none("Nenhuma versão em uso neste período."));
   const selected = r.version;
+  const trusted = trustsUnclean(r);
   const grid = bins(r.period.from, r.period.to, 30);
   const byDay = (v) => (v.days ?? []).map((d) => [d.day, d.launches]);
   const max = stripMax(rows.map(byDay), grid);
@@ -271,7 +285,7 @@ function versions(r) {
         strip(byDay(v), grid, max, "open"),
         count(v.current),
         count(v.launches),
-        num(v.unclean_exits) ? { value: nf.format(num(v.unclean_exits)), class: tooManyUnclean(num(v.unclean_exits), num(v.launches)) ? "wrong" : null } : count(0),
+        exits(v.unclean_exits, !trusted(v.version), tooManyUnclean(num(v.unclean_exits), num(v.launches))),
         count(v.errors),
         ...metrics.map((m) => wait(v.performance?.[m], m)),
       ],
@@ -330,7 +344,8 @@ function render() {
   if (!report) return;
   $("report").replaceChildren(
     answer(report), versions(report), sources(report), failures(report),
-    h("p", { class: "foot" }, "Só entra aqui quem aceitou enviar estatísticas. Os dias são contados em UTC."),
+    h("p", { class: "foot" }, "Só entra aqui quem aceitou enviar estatísticas. Os dias são contados em UTC.",
+      releases ? null : " O GitHub não respondeu: faltam as datas das versões, quais são prévias e o aviso de plataforma sem dados. Atualize para tentar de novo."),
   );
   drawDays(report, $("plot"));
   freshness();
@@ -416,7 +431,7 @@ function query() {
 
 async function loadReleases() {
   try {
-    const res = await fetch("/api/github-metrics", { signal: AbortSignal.timeout(6000) });
+    const res = await fetch("/api/github-metrics?only=releases", { signal: AbortSignal.timeout(10_000) });
     const list = (await res.json())?.releases?.releases;
     if (res.ok && Array.isArray(list)) releases = list;
   } catch {

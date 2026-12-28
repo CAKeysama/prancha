@@ -8,6 +8,7 @@ import {
   STALE_MS,
   TTL_MS,
   collectMetrics,
+  collectReleases,
   createClient,
   createMetricsCache,
   jobTiming,
@@ -159,6 +160,17 @@ describe("cliente do GitHub", () => {
     expect(JSON.stringify(out)).not.toContain(TOKEN);
     const res = await handle(new Request("https://prancha.test/api/github-metrics"), async () => ({ data: out, stale: false }));
     expect(await res.text()).not.toContain(TOKEN);
+  });
+
+  it("only=releases faz uma chamada só e não espera pelo CI", async () => {
+    const gh = fakeGitHub();
+    const out = await collectReleases({ fetch: gh.fetch, token: TOKEN, now: NOW });
+    expect(gh.calls.map((c) => c.url.pathname.split("/").at(-1))).toEqual(["releases"]);
+    expect(out.releases.latest.version).toBe("1.0.0");
+    const all = vi.fn();
+    const res = await handle(new Request("https://prancha.test/api/github-metrics?only=releases"), all, async () => ({ data: out, stale: false }));
+    expect(all).not.toHaveBeenCalled();
+    expect(Object.keys(await res.json()).sort()).toEqual(["generatedAt", "releases", "repository", "stale"]);
   });
 
   it("sem token, não pede o detalhe dos jobs para caber no limite público", async () => {

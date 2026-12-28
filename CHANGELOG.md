@@ -3,6 +3,16 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.23.2] - 2026-12-28
+
+Nada muda no aplicativo: correções no painel interno da telemetria.
+
+### Correções
+
+- **Versões oficiais**: o painel chamava todas as versões de prévia quando a consulta ao GitHub demorava. Agora ela é bem mais rápida, e o painel avisa se o GitHub não responder.
+- **Fechamentos inesperados**: a primeira abertura depois de atualizar o app, que versões antigas marcavam como fechamento inesperado, não gera mais alarme. O mesmo vale para o Android encerrando o app parado, antes da 0.22.3.
+- **Texto copiado**: inclui os dias em que o app já estava aberto e a plataforma de cada falha, e explica o que os tempos e os erros das fontes contam.
+
 ## [0.23.1] - 2026-12-28
 
 No Android, os downloads continuam quando você tira o Prancha dos recentes.

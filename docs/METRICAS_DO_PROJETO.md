@@ -15,7 +15,7 @@ navegador ──► /visao-geral (HTML estático, site/visao-geral.html)
 | Peça | Arquivo | Papel |
 |---|---|---|
 | Página | `site/visao-geral.html` | Cartões, gráficos em SVG sem biblioteca, tabelas, estados de carregamento, vazio e erro. Atualiza sozinha a cada 15 minutos enquanto está visível |
-| Função | `site/api/github-metrics.mjs` | Única rota: `GET /api/github-metrics`. Aceita `GET` e `HEAD`, e responde 405 para o resto |
+| Função | `site/api/github-metrics.mjs` | Única rota: `GET /api/github-metrics`. Com `?only=releases`, responde só `repository`, `generatedAt`, `releases` e `stale`, com uma chamada ao GitHub e cache próprio; é o que o painel da telemetria usa. Aceita `GET` e `HEAD`, e responde 405 para o resto |
 | Coleta e resumo | `site/lib/github-metrics.mjs` | Consulta o GitHub, resume e guarda o cache em memória |
 | App | `open_project_overview` (`commands.rs`) | Só abre o endereço fixo no navegador. O app não consulta o GitHub para isso e não ganhou nenhuma liberação de rede nova |
 

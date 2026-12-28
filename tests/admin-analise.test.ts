@@ -1,7 +1,7 @@
 // O que o painel da telemetria conclui dos números (site/admin/analise.js).
 import { describe, expect, it } from "vitest";
 // @ts-expect-error módulo em JS puro, sem tipos
-import { bins, duration, errorTitle, findings, focus, previousTotals, share, snapshot, sourceLabels, sourceName, versionRows } from "../site/admin/analise.js";
+import { bins, countsUpdates, doubtfulDays, duration, errorTitle, findings, focus, previousTotals, share, snapshot, sourceLabels, sourceName, trustsUnclean, versionRows } from "../site/admin/analise.js";
 
 const NOW = new Date("2026-12-28T05:00:00Z");
 const release = (version: string, day: string, kinds: string[]) => ({ version, publishedAt: `${day}T12:00:00Z`, assets: kinds.map((kind) => ({ kind })) });
@@ -53,11 +53,31 @@ describe("Para olhar", () => {
   });
 
   it("queda conta a partir de duas e de 10% das aberturas", () => {
-    const totals = (launches: number, unclean_exits: number) => report({ totals: { installs: 1, launches, unclean_exits } });
+    const totals = (launches: number, unclean_exits: number) => report({ versionStats: [{ version: "0.19.3", launches, unclean_exits }] });
     expect(ids(totals(3, 1))).toEqual([]);
     expect(ids(totals(100, 9))).toEqual([]);
     expect(findings(totals(14, 6), RELEASES, NOW)[0].title).toBe("O app não tinha fechado direito em 6 de 14 aberturas");
     expect(findings(totals(43, 17), RELEASES, NOW)[0].title).toBe("O app não tinha fechado direito em 40% das aberturas (17 de 43)");
+  });
+
+  it("não faz alarme com versões que contavam atualizar como fechar errado", () => {
+    expect(["0.14.2", "0.19.2", "0.19.3", "0.20.0", "0.21.0", "0.21.1", "0.22.2"].map(countsUpdates)).toEqual([true, true, false, true, true, false, false]);
+    const old = { version: "0.20.0", launches: 8, unclean_exits: 6, days: [{ day: "2026-12-27", launches: 8 }] };
+    expect(ids(report({ versionStats: [old] }))).toEqual([]);
+    const [f] = findings(report({ versionStats: [old, { version: "0.19.3", launches: 5, unclean_exits: 2 }] }), RELEASES, NOW);
+    expect(f.title).toBe("O app não tinha fechado direito em 2 de 5 aberturas");
+    expect(f.detail).toBe("Na mais nova em uso, 0.19.3: 2 de 5. Sem contar 6 de versões antigas, em que a marca não prova uma queda.");
+    // Num dia em que também abriu uma versão confiável, a marca vale.
+    expect([...doubtfulDays(report({ versionStats: [old] }))]).toEqual(["2026-12-27"]);
+    expect([...doubtfulDays(report({ versionStats: [old, { version: "0.19.3", launches: 1, days: [{ day: "2026-12-27", launches: 1 }] }] }))]).toEqual([]);
+  });
+
+  it("antes da 0.22.3, uma marca vinda do Android põe a versão em dúvida", () => {
+    const exits = (platform: string) => [{ category: "crash", component: "app", code: "unclean_exit", platforms: [platform] }];
+    const versionStats = [{ version: "0.22.1", launches: 5, unclean_exits: 3 }];
+    expect(ids(report({ versionStats, topErrors: exits("windows") }))).toEqual(["unclean"]);
+    expect(ids(report({ versionStats, topErrors: exits("android") }))).toEqual([]);
+    expect(trustsUnclean({ topErrors: exits("android") })("0.22.3")).toBe(true);
   });
 
   it("mostra a fonte que falha pelo nome e deixa de fora a que quase não falha", () => {
@@ -140,6 +160,22 @@ describe("textos e grupos", () => {
     const text = snapshot(report(), RELEASES, { now: NOW });
     for (const heading of ["## Para olhar", "## Versões", "## Fontes", "## Falhas", "## Dias com uso"]) expect(text).toContain(heading);
     expect(text).toContain("Nada fora do esperado.");
-    expect(text).toContain("| 0.18.3 | 2026-12-24 | 1 | 10 | 1 | 0 |");
+    expect(text).toContain("Última versão oficial: 0.19.3.");
+    expect(text).toContain("| 0.18.3 | 2026-12-24 | 1 | 10 | 1 (pode não ser queda) | 0 |");
+    expect(text).toContain("| 2026-12-27 | 1 | 10 | 1 (pode não ser queda) |");
+  });
+
+  it("sem o GitHub, o texto copiado não chama nenhuma versão de prévia", () => {
+    const text = snapshot(report(), null, { now: NOW });
+    expect(text).toContain("O GitHub não respondeu");
+    expect(text).toContain("| 0.18.3 | não consultado |");
+    expect(text).not.toMatch(/prévia|desconhecida/);
+  });
+
+  it("um dia com o app já aberto entra em Dias com uso", () => {
+    const daily = [{ day: "2026-12-27", installs: 1, launches: 0, unclean_exits: 0 }, { day: "2026-12-28", installs: 0, launches: 0, unclean_exits: 0 }];
+    const text = snapshot(report({ daily }), RELEASES, { now: NOW });
+    expect(text).toContain("| 2026-12-27 | 1 | 0 | 0 |");
+    expect(text).not.toContain("| 2026-12-28 | 0 |");
   });
 });

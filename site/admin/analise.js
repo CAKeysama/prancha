@@ -19,8 +19,21 @@ export const LIMITS = {
   platformGraceDays: 3,
 };
 
-/** Até a 0.19.2, atualizar o app deixava a marca de queda (corrigido na 0.19.3, deste dia). Antes dele, há quedas falsas. */
-export const FALSE_UNCLEAN_UNTIL = "2026-12-27";
+/**
+ * Nestas versões, abrir o app pela primeira vez depois de atualizar também contava como "não fechou direito".
+ * A correção saiu na 0.19.3 e só chegou à linha seguinte na 0.21.1: as prévias 0.20.0 e 0.21.0 não a têm.
+ */
+export const countsUpdates = (version) =>
+  compareVersions(version, "0.19.3") < 0 || (compareVersions(version, "0.20.0") >= 0 && compareVersions(version, "0.21.1") < 0);
+
+/**
+ * Em quais versões "não fechou direito" quer dizer queda. No Android, antes da 0.22.3, o sistema encerrar o app parado também
+ * marcava. O relatório não separa as marcas por plataforma e versão: se alguma veio do Android, as versões até lá ficam em dúvida.
+ */
+export function trustsUnclean(report) {
+  const android = (report.topErrors ?? []).some((e) => e.code === "unclean_exit" && (e.platforms ?? []).includes("android"));
+  return (version) => !countsUpdates(version) && !(android && compareVersions(version, "0.22.3") < 0);
+}
 
 export const METRICS = { startup: "Abrir o app", explore_results: "Explorar", series_open: "Abrir obra", chapter_open: "Abrir capítulo" };
 export const PLATFORMS = { windows: "Windows", android: "Android", linux: "Linux", macos: "macOS" };
@@ -84,6 +97,29 @@ export function sourceLabels(ids) {
 }
 
 export const tooManyUnclean = (unclean, launches) => unclean >= LIMITS.uncleanCount && unclean / Math.max(1, launches) >= LIMITS.uncleanRate;
+
+/** As aberturas depois de um fechamento errado: `count` de `launches` nas versões confiáveis, e `doubtful` nas outras. */
+export function uncleanExits(report) {
+  const rows = (report.versionStats ?? []).filter((v) => !report.version || v.version === report.version);
+  const sum = (list, key) => list.reduce((total, v) => total + num(v[key]), 0);
+  const trusted = trustsUnclean(report);
+  const sure = rows.filter((v) => trusted(v.version));
+  return { launches: sum(sure, "launches"), count: sum(sure, "unclean_exits"), doubtful: sum(rows, "unclean_exits") - sum(sure, "unclean_exits") };
+}
+
+/** Os dias em que só abriram versões em dúvida: a marca de fechamento errado deles não prova uma queda. */
+export function doubtfulDays(report) {
+  const trusted = trustsUnclean(report);
+  const sure = new Map();
+  for (const v of (report.versionStats ?? []).filter((x) => !report.version || x.version === report.version)) {
+    for (const d of v.days ?? []) sure.set(d.day, sure.get(d.day) || trusted(v.version));
+  }
+  return new Set([...sure].filter(([, ok]) => !ok).map(([day]) => day));
+}
+
+/** Um dia com uso pode não ter abertura nenhuma: o app já estava aberto desde antes. */
+export const usedDays = (report) => (report.daily ?? []).filter((d) => num(d.launches) > 0 || num(d.installs) > 0);
+
 export const sourceFails = (errors, uses) => errors >= LIMITS.sourceErrors && uses > 0 && errors / uses >= LIMITS.sourceRate;
 export const sourceUses = (s) => num(s.queries) + num(s.opens) + num(s.chapters);
 
@@ -177,8 +213,6 @@ export function previousTotals(report) {
 export function findings(report, releases, now = new Date()) {
   const out = [];
   const today = Math.floor(now.getTime() / DAY_MS);
-  const t = report.totals ?? {};
-
   const all = !report.version;
 
   if (all && report.lastReceived) {
@@ -199,15 +233,15 @@ export function findings(report, releases, now = new Date()) {
     }
   }
 
-  const launches = num(t.launches);
-  const unclean = num(t.unclean_exits);
-  if (tooManyUnclean(unclean, launches)) {
-    const newest = all && [...(report.versionStats ?? [])].sort((a, b) => compareVersions(b.version, a.version)).filter((v) => num(v.launches) > 0)[0];
+  // Só as versões em que a marca quer dizer queda: as outras fariam um alarme falso.
+  const unclean = uncleanExits(report);
+  if (tooManyUnclean(unclean.count, unclean.launches)) {
+    const newest = all && [...(report.versionStats ?? [])].sort((a, b) => compareVersions(b.version, a.version)).filter((v) => num(v.launches) > 0 && trustsUnclean(report)(v.version))[0];
     out.push({
-      id: "unclean", where: "versoes", title: `O app não tinha fechado direito em ${share(unclean, launches, "aberturas", "das")}`,
+      id: "unclean", where: "versoes", title: `O app não tinha fechado direito em ${share(unclean.count, unclean.launches, "aberturas", "das")}`,
       detail: [
         newest && `Na mais nova em uso, ${newest.version}: ${nf.format(num(newest.unclean_exits))} de ${nf.format(num(newest.launches))}.`,
-        report.period.from < FALSE_UNCLEAN_UNTIL && "Até a 0.19.2, atualizar o app também contava aqui.",
+        unclean.doubtful > 0 && `Sem contar ${nf.format(unclean.doubtful)} de versões antigas, em que a marca não prova uma queda.`,
       ].filter(Boolean).join(" "),
     });
   }
@@ -247,11 +281,17 @@ export function snapshot(report, releases, { now = new Date() } = {}) {
   const { rows, latest } = versionRows(report, releases);
   const items = findings(report, releases, now);
   const labels = sourceLabels((report.sources ?? []).map((s) => s.source));
+  const { doubtful } = uncleanExits(report);
+  const unsure = doubtfulDays(report);
+  const trusted = trustsUnclean(report);
+  const mark = (n, isDoubtful) => (num(n) && isDoubtful ? `${num(n)} (pode não ser queda)` : num(n));
+  const official = releases ? `Última versão oficial: ${latest ?? "nenhuma"}.` : "O GitHub não respondeu: não dá para dizer quais versões são oficiais nem se falta alguma plataforma.";
   return [
     `# Telemetria do Prancha, ${report.period.from} a ${report.period.to}${report.version ? `, só a ${report.version}` : ""}`,
     "",
-    `Só instalações que aceitaram a telemetria. Dias em UTC. Último envio: ${report.lastReceived ?? "nenhum em 30 dias"}. Última versão oficial: ${latest ?? "desconhecida"}.`,
-    `${nf.format(num(t.installs))} instalações, ${nf.format(num(t.launches))} aberturas, ${nf.format(num(t.unclean_exits))} depois de o app não fechar direito.`,
+    `Só instalações que aceitaram a telemetria. Dias em UTC. Último envio: ${report.lastReceived ? `${new Date(report.lastReceived).toISOString().slice(0, 16).replace("T", " ")} UTC` : "nenhum em 30 dias"}. ${official}`,
+    `${plural(num(t.installs), "instalação", "instalações")}, ${plural(num(t.launches), "abertura", "aberturas")}, ${nf.format(num(t.unclean_exits))} depois de o app não fechar direito.`,
+    ...(doubtful ? [`${doubtful >= num(t.unclean_exits) ? "Todas" : `Dessas, ${nf.format(doubtful)}`} em versões que marcavam assim também a primeira abertura depois de atualizar o app (até a 0.19.2, a 0.20.0 e a 0.21.0) ou, no Android, o sistema encerrar o app parado (antes da 0.22.3): não provam uma queda.`] : []),
     ...(previous ? [`Período anterior (${previous.from} a ${previous.to}): ${nf.format(num(previous.installs))} instalações, ${nf.format(num(previous.launches))} aberturas, ${nf.format(num(previous.unclean_exits))} depois de não fechar direito.`] : []),
     `Plataformas desde ${report.since ?? "sempre"}: ${(report.platformsSeen ?? []).map((p) => `${PLATFORMS[p.platform] ?? p.platform} ${num(p.installs)} (último dia ${p.last_day})`).join(", ") || "nenhuma"}.`,
     "", "## Para olhar", "",
@@ -259,14 +299,16 @@ export function snapshot(report, releases, { now = new Date() } = {}) {
     "", "## Versões", "",
     ...table(
       ["Versão", "Publicada", "Nela agora", "Aberturas", "Não fechou direito antes", "Outras falhas", ...Object.values(METRICS)],
-      rows.map((v) => [v.version, v.published ?? "prévia", num(v.current), num(v.launches), num(v.unclean_exits), num(v.errors), ...Object.keys(METRICS).map((m) => time(v, m))]),
+      rows.map((v) => [v.version, v.published ?? (releases ? "prévia" : "não consultado"), num(v.current), num(v.launches), mark(v.unclean_exits, !trusted(v.version)), num(v.errors), ...Object.keys(METRICS).map((m) => time(v, m))]),
     ),
+    "", "Os tempos são médias dos pedidos que deram certo. Explorar mede até a primeira obra aparecer; antes da 0.23.0, até a página inteira ser conferida, então não compare os dois. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar. \"Nela agora\" conta as instalações em que esta foi a última versão usada no período.",
     "", "## Fontes", "",
     ...table(["Fonte", "Listas e buscas", "Obras", "Capítulos", "Erros", "Instalações", "Último uso"], (report.sources ?? []).map((s) => [`${labels.get(s.source).name} (${s.source})`, num(s.queries), num(s.opens), num(s.chapters), num(s.errors), num(s.installs), s.last_day])),
+    "", "Antes da 0.23.0, uma obra que abriu com os dados guardados porque a fonte falhou conta como erro aqui, mas não aparece em Falhas.",
     "", "## Falhas", "",
-    ...table(["Falha", "Código", "Vezes", "Instalações", "Versões", "Primeiro dia", "Último dia"], (report.topErrors ?? []).map((e) => [errorTitle(e), `${e.category}/${e.component}/${e.code}`, num(e.errors), num(e.installs), versionSpan(e), e.first_day, e.last_day])),
+    ...table(["Falha", "Código", "Vezes", "Instalações", "Plataformas", "Versões", "Primeiro dia", "Último dia"], (report.topErrors ?? []).map((e) => [errorTitle(e), `${e.category}/${e.component}/${e.code}`, num(e.errors), num(e.installs), (e.platforms ?? []).map((p) => PLATFORMS[p] ?? p).join(", "), versionSpan(e), e.first_day, e.last_day])),
     "", "## Dias com uso", "",
-    ...table(["Dia", "Instalações", "Aberturas", "Não fechou direito antes"], (report.daily ?? []).filter((d) => num(d.launches) > 0).map((d) => [d.day, num(d.installs), num(d.launches), num(d.unclean_exits)])),
+    ...table(["Dia", "Instalações", "Aberturas", "Não fechou direito antes"], usedDays(report).map((d) => [d.day, num(d.installs), num(d.launches), mark(d.unclean_exits, unsure.has(d.day))])),
     "",
   ].join("\n");
 }
