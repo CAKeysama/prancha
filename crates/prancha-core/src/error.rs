@@ -7,6 +7,9 @@ pub enum AppError {
     /// Mensagem já pronta para o usuário.
     #[error("{message}")]
     User { code: &'static str, message: String },
+    /// O site de uma fonte respondeu com um status de erro. O status vai para a telemetria; a mensagem já o explica.
+    #[error("{message}")]
+    Site { status: u16, message: String },
     #[error("O item não foi encontrado na biblioteca.")]
     NotFound,
     #[error("Erro no banco de dados: {0}")]
@@ -20,9 +23,22 @@ impl AppError {
         AppError::User { code, message: message.into() }
     }
 
+    pub fn site(status: u16, message: impl Into<String>) -> Self {
+        AppError::Site { status, message: message.into() }
+    }
+
+    /// O status com que o site respondeu, ou 0 quando a falha não veio de uma resposta dele.
+    pub fn http_status(&self) -> u16 {
+        match self {
+            AppError::Site { status, .. } => *status,
+            _ => 0,
+        }
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             AppError::User { code, .. } => code,
+            AppError::Site { .. } => "source_error",
             AppError::NotFound => "not_found",
             AppError::Db(_) => "database",
             AppError::Io(e) => match e.kind() {

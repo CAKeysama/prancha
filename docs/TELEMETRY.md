@@ -43,9 +43,9 @@ Tudo é agregado no app antes de sair: um lote leva somas por dia, nunca eventos
 | Tipo | Campos | Origem |
 |---|---|---|
 | `session` | `day`, `launches`, `uncleanExits` | Abertura do app. A saída inesperada é a marca `telemetry.running` que o fechamento normal apaga: se ela ainda estiver lá na abertura seguinte, a anterior não fechou direito. No Android, só conta quando o motivo que o sistema guardou é uma queda; ele encerrar o app parado não conta. |
-| `source` | `day`, `source`, `queries`, `opens`, `chapters`, `errors` | `source_popular`, `source_latest`, `source_search` (consultas), `series_open` (obras), `chapter_open` (capítulos). `source` é `extensão/fonte`, os identificadores técnicos do repositório. Cancelar uma busca ao trocar de tela não conta como erro. |
-| `error` | `day`, `hour`, `category`, `component`, `code`, `httpStatus`, `count` | Falhas de fontes (código do `AppError`), saídas inesperadas (`crash/app/unclean_exit`) e erros não tratados da interface (`interface/window/uncaught_error` e `unhandled_rejection`). |
-| `perf` | `day`, `metric`, `count`, `totalMs`, `maxMs` | `startup` (do início do processo até a primeira tela), `explore_results`, `series_open`, `chapter_open`. As métricas `library_load` e `reader_first_page` já são aceitas pelo servidor, mas o app ainda não as mede. |
+| `source` | `day`, `source`, `queries`, `opens`, `chapters`, `errors` | `source_popular`, `source_latest`, `source_search` (consultas), `series_open` (obras), `chapter_open` (capítulos). `source` é `extensão/fonte`, os identificadores técnicos do repositório. Cancelar uma busca ao trocar de tela não conta como erro. As listas de Explorar atualizadas em segundo plano, logo depois da abertura, também contam como consulta. |
+| `error` | `day`, `hour`, `category`, `component`, `code`, `httpStatus`, `count` | Falhas de fontes (código do `AppError`, com o status HTTP quando o site respondeu; `component` é `sources` nas listas e nos capítulos e `series_open` ao abrir uma obra), saídas inesperadas (`crash/app/unclean_exit`) e erros não tratados da interface (`interface/window/uncaught_error` e `unhandled_rejection`). |
+| `perf` | `day`, `metric`, `count`, `totalMs`, `maxMs` | `startup` (do início do processo até a primeira tela), `explore_results` (por fonte, até a primeira obra aparecer na tela; até a 0.22, era até a página inteira ser conferida), `series_open`, `chapter_open`. As métricas `library_load` e `reader_first_page` já são aceitas pelo servidor, mas o app ainda não as mede. |
 
 Cada lote ainda leva `schema: 1`, `batchId` (UUID para o servidor descartar repetidos), `installId` e `app` (`version` sem sufixo de pré-lançamento, `platform`: `windows`, `macos`, `linux` ou `android`, `arch`, `channel`: `nsis`, `msi`, `apk` (o APK do Android), `dev` ou `unknown`).
 
@@ -150,8 +150,8 @@ Nomes alternativos aceitos: `SUPABASE_PUBLISHABLE_KEY` e `SUPABASE_SECRET_KEY`. 
 - Com menos de 20 casos, o painel escreve "3 de 7" em vez de uma porcentagem, que enganaria. Tempos com menos de 5 medições ficam apagados.
 - **Não fechou direito** é contado na abertura seguinte, então entra na versão que abriu, não na que caiu. Desligar o computador com o app aberto também conta. Até a 0.19.2, e nas prévias 0.20.0 e 0.21.0, a primeira abertura depois de atualizar o app também deixava essa marca; no Android, antes da 0.22.3, o sistema encerrar o app parado também. O painel mostra esses casos em azul claro ou apagados, com a dúvida escrita, e não faz alarme com eles.
 - **Aberturas por versão** vêm das medições de abertura (`startup`), porque `install_days` guarda só a última versão usada em cada dia. Uma abertura que caiu antes da primeira tela não entra nelas.
-- **Tempos** são médias dos pedidos que deram certo. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar.
-- **Erros em Fontes e em Falhas podem não somar igual:** uma obra que abriu com os dados guardados porque a fonte falhou conta como erro da fonte, mas não vira uma linha em Falhas.
+- **Tempos** são médias dos pedidos que deram certo. Explorar mudou de medida na 0.23.0 (até a primeira obra aparecer, em vez da página inteira): não compare os dois lados. Abrir obra inclui também as que abriram com os dados guardados depois de a fonte falhar.
+- **Erros em Fontes e em Falhas podem não somar igual:** antes da 0.23.0, uma obra que abriu com os dados guardados porque a fonte falhou conta como erro da fonte, mas não vira uma linha em Falhas.
 - **Dias sem abertura e com instalações** existem: o app continuou aberto de um dia para o outro.
 - O período anterior só aparece quando a telemetria já existia nele inteiro.
 

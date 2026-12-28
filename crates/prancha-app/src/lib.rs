@@ -232,6 +232,14 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     #[cfg(target_os = "android")]
                     android::app_started(app.handle(), core.clone());
                     let opened = std::time::Instant::now();
+                    // Em paralelo ao resto, e só depois de a janela abrir: a primeira tela online não espera as extensões.
+                    let warming = core.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(extensions::sources::WARM_UP_DELAY);
+                        if let Err(e) = extensions::sources::warm_up(&warming) {
+                            log::warn!("extensões não preparadas com antecedência: {e}");
+                        }
+                    });
                     std::thread::spawn(move || {
                         // Antes dos downloads: nada da obra que não pode aparecer volta a baixar.
                         if let Err(e) = extensions::sources::forget_blocked(&core, &core.db()) {
@@ -395,6 +403,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commands::source_search,
             commands::source_cancel,
             commands::series_stored,
+            commands::series_check,
+            commands::series_cards,
             commands::series_open,
             commands::series_set_following,
             commands::source_verify,

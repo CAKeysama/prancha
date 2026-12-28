@@ -46,6 +46,14 @@ export function reportError(category: Category, component: string, code: string)
   timer ??= setTimeout(flush, FLUSH_MS);
 }
 
+/** Tempos que só a interface sabe medir: até algo aparecer na tela. */
+export function reportTiming(metric: "explore_results", ms: number) {
+  if (!enabled || queue.length >= MAX_QUEUE) return;
+  const total = Math.max(0, Math.round(ms));
+  queue.push({ type: "perf", day: utcNow().day, metric, count: 1, totalMs: total, maxMs: total });
+  timer ??= setTimeout(flush, FLUSH_MS);
+}
+
 /** Erros que escaparam da interface: conta só que aconteceram e onde, sem a mensagem. */
 export function installGlobalErrorReporting(target: Window = window) {
   const onError = () => reportError("interface", "window", "uncaught_error");

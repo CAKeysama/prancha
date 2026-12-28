@@ -847,6 +847,13 @@ export function SeriesScreen({ id }: { id: number }) {
                 {missingLabel(missing)}
               </p>
             )}
+            {chapters.length === 0 && refreshing && (
+              <div className="flex flex-col gap-2 py-2" aria-hidden>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="p-skeleton h-11 rounded-md bg-elevated" />
+                ))}
+              </div>
+            )}
             {chapters.length === 0 && !refreshing && <p className="py-3 text-sm text-muted">Nenhum capítulo disponível.</p>}
             <ul>
               {chapters.map((chapter) => (

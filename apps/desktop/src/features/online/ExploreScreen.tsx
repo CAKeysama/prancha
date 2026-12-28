@@ -11,7 +11,7 @@ import { useScrollMemory } from "../../app/scroll-memory";
 import { KIND_LABELS, groupByTitle, languageName, nextHistory, type SeriesCard, type SourceSummary, type TitleGroup } from "@prancha/shared/domain/online";
 import { ApiError, api, errorMessage } from "@prancha/shared/services/api";
 import { setData } from "@prancha/shared/services/query-cache";
-import { STEP, ensure, exploreVersion, keyOf, moreTitles, refreshAll, retry, sectionOf, setTitlesShown, showMore, subscribeExplore, titlesShownFor, type Mode, type Search as ExploreSearch, type Section } from "./explore-store";
+import { STEP, ensure, exploreVersion, keyOf, moreTitles, pendingIn, refreshAll, retry, sectionOf, setTitlesShown, showMore, subscribeExplore, titlesShownFor, visibleSlots, type Mode, type Search as ExploreSearch, type Section } from "./explore-store";
 import { GridSkeleton, OnlineCover, SeriesGrid, SourceTrouble } from "./parts";
 import { IS_ANDROID, useCompact } from "../../app/platform";
 import { Chip, ChipDivider, ChipRow, SearchBar, SelectChip } from "../../components/Compact";
@@ -35,7 +35,7 @@ export function searchAcrossSources(title: string) {
   Object.assign(memory, { mode: "popular", query: title, source: "" });
 }
 
-const placeholder = (source: SourceSummary): Section => ({ source, status: "loading", results: [], page: 1, hasMore: false, unverified: 0, loadingMore: false, shown: STEP, error: null, protected: false, refreshing: false, refreshError: null, updatedAt: 0 });
+const placeholder = (source: SourceSummary): Section => ({ source, status: "loading", items: [], results: [], page: 1, hasMore: false, unverified: 0, loadingMore: false, shown: STEP, error: null, protected: false, refreshing: false, refreshError: null, updatedAt: 0 });
 
 const MODE_OPTIONS: Array<{ value: Mode; label: string }> = [
   { value: "popular", label: "Populares" },
@@ -195,7 +195,8 @@ export function ExploreScreen() {
 
   const languages = [...new Set(sources.map((source) => source.language))];
   const kinds = [...new Set(sources.flatMap((source) => source.kinds))];
-  const searching = sections.filter((section) => section.status === "loading").length;
+  // Uma fonte que já respondeu mas ainda não tem obra conferida também está sendo consultada.
+  const searching = sections.filter((section) => section.status === "loading" || (section.loadingMore && section.results.length === 0)).length;
   const failed = sections.filter((section) => section.status === "failed");
   const byTitle = Boolean(query) && selected.length > 1;
   const withoutSearch = query ? filtered.filter((source) => !source.supportsSearch) : [];
@@ -387,14 +388,13 @@ export function ExploreScreen() {
             {failed.length > 0 && <UnansweredSources failed={failed} onRetry={retrySource} />}
             {staleIn.length > 0 && <p className="mb-3 text-sm text-muted">Não deu para atualizar {LIST_FORMAT.format(staleIn.map((section) => section.source.name))} agora. Os resultados são os da consulta anterior.</p>}
             {groups.length === 0 && searching > 0 && <TitlesSkeleton />}
-            {searching > 0 && <p className="p-enter-late mt-3 text-sm text-muted">{CHECKING_NOTE}</p>}
             {groups.length === 0 && searching === 0 && uncheckedIn.length === 0 && (
               <EmptyState icon={Search} title="Nenhum resultado encontrado">
                 {failed.length > 0 ? "As fontes que não responderam podem ter. " : ""}A mesma obra pode ter outro título em cada fonte.
               </EmptyState>
             )}
             {groups.length > 0 && <TitleResults groups={groups.slice(0, shownGroups)} showLanguage={languages.length > 1} onOpen={openSeries} />}
-            {(groups.length > shownGroups || sections.some((section) => section.hasMore)) && (
+            {(groups.length > shownGroups || (groups.length > 0 && sections.some((section) => section.hasMore || section.loadingMore || pendingIn(section)))) && (
               <div className="mt-3">
                 <Button onClick={showMoreTitles} loading={sections.some((section) => section.loadingMore)}>
                   Mostrar mais
@@ -421,10 +421,16 @@ export function ExploreScreen() {
                 {section.source.name}
                 {sources.length > 1 && <span className="text-sm font-normal text-muted">{languageName(section.source.language)}</span>}
                 {section.status === "loading" && <Spinner size={14} />}
-                {section.status === "loading" && <span className="p-enter-late text-sm font-normal text-muted">{CHECKING_NOTE}</span>}
               </h2>
-              {section.status === "ready" && section.refreshError && <p className="mb-2 text-sm text-muted">Não deu para atualizar agora. A lista é a da consulta anterior.</p>}
-              {section.status === "loading" && section.results.length === 0 && <GridSkeleton />}
+              {section.status === "ready" && section.refreshError && !section.protected && <p className="mb-2 text-sm text-muted">Não deu para atualizar agora. A lista é a da consulta anterior.</p>}
+              {section.status === "ready" && section.refreshError && section.protected && (
+                <div className="mb-3">
+                  <SourceTrouble message={section.refreshError} site={{ sourceId: section.source.sourceId }} sourceId={section.source.sourceId} onRetry={() => retrySource(section.source)} retrying={section.refreshing} size="sm">
+                    {troubleLayout}
+                  </SourceTrouble>
+                </div>
+              )}
+              {section.status === "loading" && section.results.length === 0 && <GridSkeleton count={STEP} />}
               {section.status === "failed" && (
                 <div role="alert">
                   <SourceTrouble message={section.error ?? ""} site={section.protected ? { sourceId: section.source.sourceId } : undefined} sourceId={section.source.sourceId} onRetry={() => retrySource(section.source)} elsewhere={sources.length > 1 ? searchElsewhere : undefined} size="sm">
@@ -432,8 +438,8 @@ export function ExploreScreen() {
                   </SourceTrouble>
                 </div>
               )}
-              {section.status === "ready" && section.results.length === 0 && !(section.unverified > 0) && <p className="text-sm text-muted">Nada encontrado.</p>}
-              {section.results.length > 0 && <SeriesGrid items={section.results.slice(0, section.shown)} onOpen={openSeries} />}
+              {section.status === "ready" && section.results.length === 0 && !section.loadingMore && !(section.unverified > 0) && <p className="text-sm text-muted">Nada encontrado.</p>}
+              {(section.results.length > 0 || section.loadingMore) && <SeriesGrid items={visibleSlots(section)} onOpen={openSeries} />}
               {section.status === "ready" && section.unverified > 0 && (
                 <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted">
                   Não deu para conferir os detalhes de {section.unverified === 1 ? "1 obra" : `${section.unverified} obras`} agora.
@@ -442,9 +448,9 @@ export function ExploreScreen() {
                   </Button>
                 </p>
               )}
-              {section.status === "ready" && (section.results.length > section.shown || section.hasMore) && (
+              {section.status === "ready" && !section.loadingMore && (section.results.length > section.shown || section.hasMore || pendingIn(section)) && (
                 <div className="mt-3">
-                  <Button onClick={() => showMore(search, section.source)} loading={section.loadingMore}>
+                  <Button onClick={() => showMore(search, section.source)}>
                     Mostrar mais
                   </Button>
                 </div>
@@ -457,7 +463,6 @@ export function ExploreScreen() {
 }
 
 const LIST_FORMAT = new Intl.ListFormat("pt-BR", { type: "conjunction" });
-const CHECKING_NOTE = "Conferindo os detalhes das obras. Na primeira visita, pode passar de um minuto.";
 const NAMES_SHOWN = 3;
 
 const troubleLayout = (text: string, actions: ReactNode) => (

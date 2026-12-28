@@ -223,6 +223,10 @@ export const api = {
     call<BrowsePage>("source_search", { requestId, extensionId: source.extensionId, sourceId: source.sourceId, query, page, kind }),
   sourceCancel: (requestId: string) => call<void>("source_cancel", { requestId }),
 
+  /** Confere uma obra que a lista deixou em `pending`. `null`: ela não pode aparecer. */
+  seriesCheck: (requestId: string, id: number) => call<SeriesCard | null>("series_check", { requestId, id }),
+  /** As obras de uma lista guardada pela tela, sem consultar a fonte. As que não podem aparecer ficam de fora. */
+  seriesCards: (ids: number[]) => call<SeriesCard[]>("series_cards", { ids }),
   seriesStored: (id: number) => call<SeriesView>("series_stored", { id }),
   seriesOpen: (requestId: string, id: number) => call<SeriesView>("series_open", { requestId, id }),
   seriesSetFollowing: (id: number, following: boolean) => call<SeriesCard>("series_set_following", { id, following }),
