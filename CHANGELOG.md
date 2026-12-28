@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.22.2] - 2026-12-28
+
+Nada muda no aplicativo: o painel interno da telemetria foi refeito.
+
+### Melhorias
+
+- **Painel da telemetria**: numa página só, mostra o que precisa de atenção, compara as versões lado a lado e avisa quando os dados de uma plataforma não estão chegando. Continua mostrando só totais, nunca uma instalação.
+
 ## [0.22.1] - 2026-12-27
 
 Nada muda no aplicativo: acertos na verificação automática do Android.
