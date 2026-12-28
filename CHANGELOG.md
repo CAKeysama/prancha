@@ -9,7 +9,7 @@ No Android, o aviso de que o Prancha fechou de forma inesperada só aparece quan
 
 ### Correções
 
-- **Aviso de fechamento inesperado (Android)**: aparecia também quando o próprio Android encerrava o app parado, ou quando você o tirava dos recentes. Agora o Prancha usa o motivo que o Android guarda de cada encerramento e avisa só se houve um erro, se o app parou de responder ou se sumiu com a tela aberta.
+- **Aviso de fechamento inesperado (Android)**: aparecia também quando o próprio Android encerrava o app parado para liberar memória. Agora o Prancha usa o motivo que o Android guarda de cada encerramento e avisa só se houve um erro, se o app parou de responder ou se sumiu com a tela aberta.
 - **Relatório de diagnóstico (Android)**: depois de uma queda, diz o motivo e, quando o Android ou o app conseguem guardar, onde foi.
 
 ## [0.22.2] - 2026-12-28

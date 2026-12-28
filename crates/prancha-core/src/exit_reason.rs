@@ -1,5 +1,5 @@
 //! Por que o Android encerrou a sessão anterior. Lá o fechamento normal quase nunca acontece: o sistema encerra o app
-//! parado quando quer a memória, ou quando a pessoa o tira dos recentes, e nada disso é uma queda. O Android guarda o
+//! parado quando quer a memória, ou a pessoa força a parada, e nada disso é uma queda. O Android guarda o
 //! motivo de cada encerramento (`ApplicationExitInfo`, Android 11 ou mais novo), e aqui fica só a decisão; quem lê o
 //! registro é o Kotlin (`Exits.kt`).
 

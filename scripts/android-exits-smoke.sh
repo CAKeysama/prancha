@@ -68,11 +68,13 @@ sleep 5
 echo "Tirado dos recentes com downloads: processo '$(pid)'"
 adb shell dumpsys activity exit-info app.prancha | head -n 24
 check "Parada forçada" 0 adb shell am force-stop app.prancha
-check "Queda de verdade" 1 adb shell am crash app.prancha
+# Pelo número: pelo nome, o comando derruba também o processo do WebView, e aí é o WebView que derruba o app.
+check "Queda de verdade" 1 adb shell am crash "$(pid)"
 log | grep -A8 'o Android registrou uma queda: erro não tratado' | tail -n 9 | grep -q 'at ' || { echo "::error::O registro não diz onde o app caiu."; failed=1; }
 
 if [ "$failed" != 0 ]; then
   adb shell dumpsys activity exit-info app.prancha | head -n 80 || true
+  adb logcat -b crash -d | tail -n 80 || true
   log | tail -n 60 || true
   exit 1
 fi
