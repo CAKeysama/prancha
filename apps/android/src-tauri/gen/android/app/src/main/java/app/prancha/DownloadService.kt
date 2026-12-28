@@ -17,7 +17,13 @@ import androidx.core.app.NotificationCompat
 class DownloadService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
+  override fun onDestroy() {
+    running = false
+    super.onDestroy()
+  }
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    running = true
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
@@ -52,5 +58,9 @@ class DownloadService : Service() {
   companion object {
     private const val CHANNEL = "downloads"
     private const val NOTIFICATION_ID = 7301
+
+    /** Há downloads na fila: o processo continua se a tela do app sair ([PranchaActivity]). */
+    @Volatile var running = false
+      private set
   }
 }
