@@ -74,7 +74,12 @@ else
   echo "::error::Tirado dos recentes com downloads: o processo era '$kept' e ficou '$(pid)'."
   failed=1
 fi
+log | tail -n 25
 open_app
+sleep 5
+adb shell uiautomator dump /sdcard/t.xml > /dev/null 2>&1; sleep 2; adb shell uiautomator dump /sdcard/t.xml > /dev/null 2>&1 || true
+adb shell cat /sdcard/t.xml | grep -oE 'text="[^"]+"' | head -n 12 || true
+adb logcat -d | grep -E "FATAL|Fatal signal|panicked|PranchaActivity" | tail -n 20 || true
 if [ -z "$(pid)" ] || [ "$(pid)" = "$kept" ]; then
   echo "::error::O app não abriu de novo depois dos downloads sem a tela: processo '$(pid)'."
   failed=1
