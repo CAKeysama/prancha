@@ -169,6 +169,19 @@ class MihonPlugin(private val activity: Activity) : Plugin(activity) {
     run(invoke) { MihonExtensions.chapters(args.source, args.url) }
   }
 
+  /** Os dois num pedido só, como o Mihon ao abrir uma obra. */
+  @Command
+  fun series(invoke: Invoke) {
+    val args = invoke.parseArgs(MihonUrlArgs::class.java)
+    run(invoke) { MihonExtensions.series(args.source, args.url) }
+  }
+
+  /** Carrega as extensões antes da primeira consulta, em segundo plano. */
+  @Command
+  fun warm(invoke: Invoke) {
+    run(invoke) { MihonExtensions.warm() }
+  }
+
   @Command
   fun pages(invoke: Invoke) {
     val args = invoke.parseArgs(MihonUrlArgs::class.java)
@@ -296,6 +309,11 @@ object MihonExtensions {
   private fun folder() = File(app.filesDir, "mihon").apply { mkdirs() }
 
   private fun file(packageName: String) = File(folder(), "$packageName.ext")
+
+  fun warm(): JSObject {
+    ensureLoaded()
+    return JSObject()
+  }
 
   @Synchronized
   private fun ensureLoaded() {
@@ -460,9 +478,20 @@ object MihonExtensions {
     return JSObject().put("mangas", list).put("hasNextPage", found.hasNextPage)
   }
 
-  fun details(id: String, url: String): JSObject {
-    val source = source(id)
-    val m = runBlocking { source.getMangaUpdate(manga(id, url), emptyList(), fetchDetails = true, fetchChapters = false) }.manga
+  /** As duas perguntas de uma vez: na maioria das fontes, detalhes e capítulos vêm da mesma página do site. */
+  private fun update(id: String, url: String, details: Boolean, chapters: Boolean) =
+    source(id).let { source -> runBlocking { source.getMangaUpdate(manga(id, url), emptyList(), fetchDetails = details, fetchChapters = chapters) } }
+
+  fun details(id: String, url: String): JSObject = detailsJson(id, url, update(id, url, details = true, chapters = false).manga)
+
+  fun chapters(id: String, url: String): JSArray = chaptersJson(id, update(id, url, details = false, chapters = true).chapters)
+
+  fun series(id: String, url: String): JSObject {
+    val found = update(id, url, details = true, chapters = true)
+    return JSObject().put("manga", detailsJson(id, url, found.manga)).put("chapters", chaptersJson(id, found.chapters))
+  }
+
+  private fun detailsJson(id: String, url: String, m: SManga): JSObject {
     remember(id, "m", url, m.memo)
     rememberTitle(id, url, safe { m.title })
     return JSObject()
@@ -475,9 +504,7 @@ object MihonExtensions {
       .put("thumbnailUrl", m.thumbnail_url)
   }
 
-  fun chapters(id: String, url: String): JSArray {
-    val source = source(id)
-    val list = runBlocking { source.getMangaUpdate(manga(id, url), emptyList(), fetchDetails = false, fetchChapters = true) }.chapters
+  private fun chaptersJson(id: String, list: List<SChapter>): JSArray {
     val out = JSArray()
     list.forEach { c ->
       val chapterUrl = safe { c.url } ?: return@forEach

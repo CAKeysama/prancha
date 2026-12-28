@@ -16,6 +16,7 @@ import { OnboardingProvider } from "../features/onboarding/onboarding-context";
 import { OnboardingWizard } from "../features/onboarding/OnboardingWizard";
 import { DownloadsScreen } from "../features/online/DownloadsScreen";
 import { ExploreScreen } from "../features/online/ExploreScreen";
+import { prefetchExplore } from "../features/online/explore-store";
 import { ExtensionsScreen } from "../features/online/ExtensionsScreen";
 import { PluginsScreen } from "../features/online/PluginsScreen";
 import { RepositoriesScreen } from "../features/online/RepositoriesScreen";
@@ -176,6 +177,9 @@ function GuardedScreen({ route, reading, back }: { route: Route; reading: boolea
   );
 }
 
+/** Tempo para a primeira tela assentar e as extensões ficarem prontas antes de a lista do Explorar ser atualizada. */
+const PREFETCH_DELAY_MS = 8000;
+
 function Shell() {
   const { route, stack, navigate, back } = useNav();
   const compact = useCompact();
@@ -191,7 +195,14 @@ function Shell() {
     open();
     return onComicOpened(open);
   }, [navigate]);
-  const { loaded, loadError } = useSettings();
+  const { loaded, loadError, settings } = useSettings();
+  // Depois de o app assentar, as fontes que a pessoa costuma abrir são atualizadas: o Explorar já abre pronto.
+  const online = loaded && settings["plugins.online"] === true;
+  useEffect(() => {
+    if (!online) return;
+    const timer = setTimeout(() => void prefetchExplore().catch(() => undefined), PREFETCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [online]);
   // Durante a leitura, só o leitor faz som.
   const reading = route.name === "reader" || route.name === "chapter";
   useShortcuts(reading);

@@ -3,13 +3,27 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.22.4] - 2026-12-28
+## [0.23.0] - 2026-12-28
 
-No Android, os downloads continuam quando você tira o Prancha dos recentes.
+O Explorar mostra as obras assim que elas chegam, já abre com a lista da última vez, e o que você abre passa na frente do que roda em segundo plano. Quando uma fonte falha, o Prancha tenta de novo e diz o motivo.
+
+### Novidades
+
+- **Explorar aos poucos**: cada obra aparece assim que fica pronta, com o lugar das outras guardado na tela. Antes, a fonte inteira esperava pela última.
+- **Explorar pronto ao abrir o app**: a lista da última vez aparece na hora e é atualizada em segundo plano. As extensões do Mihon também são preparadas logo depois da abertura, sem esperar a primeira consulta.
+
+### Melhorias
+
+- **Abrir uma obra**: os detalhes e os capítulos vêm num pedido só, e a obra que você abriu passa na frente das listas e da verificação da biblioteca.
+- **Fontes lentas**: uma fonte que demora não segura mais a fila das outras.
+- **Falhas passageiras**: quando o site engasga ou a conexão cai, o Prancha tenta mais uma vez antes de mostrar o erro.
+- **Motivo da falha**: a mensagem diz se o site está com problema, recusou o acesso, demorou demais ou não foi encontrado.
+- **Menos memória (Windows)**: o componente que roda as extensões do Mihon abre mais rápido e ocupa cerca de um quarto a menos.
+- **Telemetria**: para quem a ligou, as falhas das fontes levam o código da resposta do site. Continua sem nomes, títulos ou endereços.
 
 ### Correções
 
-- **Downloads com o app fechado (Android)**: tirar o Prancha dos recentes com capítulos baixando derrubava o app, e a fila parava até você abrir de novo. Agora ela segue até o fim, como a notificação já dizia.
+- **Verificação anti-robô (Windows)**: um site que não libera sozinho não abre mais uma tentativa atrás da outra, cada uma com até 25 segundos de espera.
 
 ## [0.22.3] - 2026-12-28
 

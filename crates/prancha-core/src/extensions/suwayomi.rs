@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use super::address::{self, decode, encode};
 use super::doh::Provider;
+use super::failure;
 use super::identity::NumberedWork;
 use super::net::{self, Cancel, Limits, NetError, Response};
 use super::runtime::{Chapter, ComicDetails, ContentRating, Page, PublicationStatus, ReadingDirection, SearchPage, SearchResult, SourceInfo};
@@ -376,7 +377,8 @@ fn start(core: &Core, dir: &Path) -> AppResult<Server> {
     let mut command = Command::new(dir.join(JAVA));
     command
         .current_dir(dir)
-        .args(["-Xmx512m", "-Djava.awt.headless=true", "--add-exports=java.desktop/sun.awt=ALL-UNNAMED"])
+        // O coletor e o compilador simples: o servidor abre mais rápido e fica com cerca de um quarto a menos de memória.
+        .args(["-Xmx512m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Djava.awt.headless=true", "--add-exports=java.desktop/sun.awt=ALL-UNNAMED"])
         .arg(format!("-Djava.io.tmpdir={}", temporary.display()))
         .arg(setting("rootDir", &data.display().to_string()))
         .arg(setting("ip", "127.0.0.1"))
@@ -589,7 +591,12 @@ fn source_error(message: &str) -> AppError {
             format!("Esta extensão usa uma função do Android que o componente das extensões não tem no computador{function}. O erro do componente foi: Stub!"),
         );
     }
-    failed("source_error", format!("A fonte respondeu com erro: {sentence}"))
+    failure::describe(&sentence, &exception_lines(message))
+}
+
+/// As linhas da pilha que dizem as exceções (a primeira e as que a causaram), sem os lugares do código.
+fn exception_lines(message: &str) -> String {
+    message.lines().map(str::trim).filter(|line| !line.starts_with("at ")).collect::<Vec<_>>().join("\n")
 }
 
 /// O site pediu a verificação e ela não passou sozinha (solver.rs). Todo pedido passa pelo CloudflareInterceptor, então
@@ -729,6 +736,11 @@ pub fn can_install(_core: &Core) -> bool {
     true
 }
 
+/// Deixa o servidor no ar antes de alguém precisar dele: abrir o Java é boa parte da primeira espera no Explorar.
+pub fn warm(core: &Core) -> AppResult<()> {
+    if is_complete(&root(core).join(VERSION)) { client(core).map(|_| ()) } else { Ok(()) }
+}
+
 /// Tira o Java da memória. Os arquivos ficam, e o próximo uso inicia de novo.
 pub fn stop(core: &Core) {
     *core.suwayomi.server.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -837,6 +849,13 @@ struct MangaDetails {
     #[serde(default)]
     genre: Vec<String>,
     thumbnail_url: Option<String>,
+}
+
+/// Os detalhes e a lista de capítulos, do mesmo pedido.
+#[derive(Deserialize)]
+struct SeriesReply {
+    manga: MangaDetails,
+    chapters: Vec<ChapterRow>,
 }
 
 #[derive(Deserialize)]
@@ -1100,6 +1119,21 @@ pub fn chapters(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppRes
     Ok(fetch_chapters(&client, id, cancel)?.into_iter().map(|chapter| to_chapter(source_id, chapter)).collect())
 }
 
+/// Detalhes e capítulos num pedido só, como o Mihon ao abrir uma obra: na maioria das fontes os dois vêm da mesma página
+/// do site, que assim é consultada uma vez em vez de duas.
+pub fn series(core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<(ComicDetails, Vec<SourceChapter>)> {
+    let client = client(core)?;
+    let (source_id, _) = decode(remote_id)?;
+    let id = manga_number(core, &client, remote_id, cancel)?;
+    let reply: SeriesReply = client.graphql(
+        "fetchMangaAndChapters",
+        "mutation($i:Int!){fetchMangaAndChapters(input:{id:$i,fetchManga:true,fetchChapters:true}){manga{title author artist description status genre thumbnailUrl} chapters{id url name chapterNumber sourceOrder uploadDate scanlator}}}",
+        json!({ "i": id }),
+        cancel,
+    )?;
+    Ok((to_details(remote_id, reply.manga), reply.chapters.into_iter().map(|chapter| to_chapter(source_id, chapter)).collect()))
+}
+
 pub fn pages(core: &Core, series_id: &str, chapter_id: &str, cancel: Option<&Cancel>) -> AppResult<Vec<Page>> {
     let client = client(core)?;
     let id = chapter_number(core, &client, series_id, chapter_id, cancel)?;
@@ -1289,7 +1323,9 @@ mod tests {
             "Exception while fetching data (/fetchSourceManga) : HTTP error 503 java.io.IOException: HTTP error 503 at keiyoushi.a.t.a(Unknown Source)",
             "HTTP error 503",
         ] {
-            assert_eq!(source_error(message).to_string(), "A fonte respondeu com erro: HTTP error 503", "{message}");
+            let error = source_error(message);
+            assert_eq!((error.code(), error.http_status()), ("source_error", 503), "{message}");
+            assert!(!error.to_string().contains("java"), "{error}");
         }
     }
 

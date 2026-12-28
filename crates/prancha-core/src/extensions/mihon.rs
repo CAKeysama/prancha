@@ -19,6 +19,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::address::{decode, encode};
+use super::failure;
 use super::net::{Access, Cancel, Limits, NetError, Request, Response};
 use super::identity::NumberedWork;
 use super::sources::SourceChapter;
@@ -33,7 +34,6 @@ pub const RUNTIME: &str = "suwayomi";
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_APK_BYTES: u64 = 64 * 1024 * 1024;
 const APK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-const MAX_MESSAGE_CHARS: usize = 300;
 
 /// O lado Kotlin: um comando com argumentos em JSON e a resposta em JSON, ou a mensagem do erro.
 pub trait Host: Send + Sync {
@@ -60,17 +60,18 @@ fn source_error(message: &str) -> AppError {
     if message.to_lowercase().contains("cloudflare") {
         return failed("source_protected", "Este site pede uma verificação anti-robô, que só você pode passar.");
     }
-    let line = message.lines().next().unwrap_or(message).trim();
-    let sentence = match line.split_once(": ") {
-        Some((class, rest)) if class.contains('.') && !class.contains(' ') => rest,
-        _ => line,
-    };
-    failed("source_error", format!("A fonte respondeu com erro: {}", sentence.trim().chars().take(MAX_MESSAGE_CHARS).collect::<String>()))
+    let line = message.lines().next().unwrap_or(message);
+    failure::describe(line, &message.lines().map(str::trim).filter(|line| !line.starts_with("at ")).collect::<Vec<_>>().join("\n"))
 }
 
 /// Roda a chamada fora da thread de quem pediu, para um cancelamento responder na hora. A chamada que já saiu
 /// termina sozinha, e a resposta dela é descartada.
 fn call(command: &str, args: Value, cancel: Option<&Cancel>) -> AppResult<Value> {
+    call_with(command, args, cancel, source_error)
+}
+
+/// Como `call`, com o erro que veio do lado Kotlin descrito por quem chama.
+fn call_with(command: &str, args: Value, cancel: Option<&Cancel>, on_error: impl FnOnce(&str) -> AppError) -> AppResult<Value> {
     let host = HOST.get().cloned().ok_or_else(|| failed("component_missing", "As extensões do Mihon não estão disponíveis nesta versão do app."))?;
     let (sender, receiver) = mpsc::channel();
     let name = command.to_string();
@@ -84,7 +85,7 @@ fn call(command: &str, args: Value, cancel: Option<&Cancel>) -> AppResult<Value>
         }
         match receiver.recv_timeout(Duration::from_millis(100)) {
             Ok(Ok(value)) => return Ok(value),
-            Ok(Err(message)) => return Err(source_error(&message)),
+            Ok(Err(message)) => return Err(on_error(&message)),
             Err(mpsc::RecvTimeoutError::Timeout) if started.elapsed() < CALL_TIMEOUT => {}
             Err(mpsc::RecvTimeoutError::Timeout) => return Err(failed("source_network", "A fonte demorou demais para responder.")),
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(failed("source_error", "A extensão parou sem responder.")),
@@ -164,12 +165,10 @@ pub fn install_extension(core: &Core, _repository_url: &str, fingerprint: &str, 
     }
     let file = folder.join(format!("{extension_id}.apk"));
     std::fs::write(&file, &response.body)?;
-    let installed = call("install", json!({ "apk": file.to_string_lossy(), "fingerprint": fingerprint, "packageName": extension_id, "updating": updating }), None);
+    let args = json!({ "apk": file.to_string_lossy(), "fingerprint": fingerprint, "packageName": extension_id, "updating": updating });
+    let installed = call_with("install", args, None, |message| failed("extension_install", format!("Não foi possível instalar a extensão: {}", message.lines().next().unwrap_or(message))));
     let _ = std::fs::remove_file(&file);
-    let installed: Installed = reply(installed.map_err(|e| match e.code() {
-        "source_error" => failed("extension_install", e.to_string().replacen("A fonte respondeu com erro: ", "Não foi possível instalar a extensão: ", 1)),
-        _ => e,
-    })?)?;
+    let installed: Installed = reply(installed?)?;
     let version = installed.version_name.clone().filter(|v| !v.is_empty());
     Ok(BridgeInstall { sources: to_sources(installed), version })
 }
@@ -229,6 +228,11 @@ pub fn chapters_by_number(_core: &Core, _work: &NumberedWork) -> AppResult<Vec<(
 /// A capa de uma obra que chegou sem o endereço da imagem: vem com os detalhes, na primeira consulta à fonte.
 pub fn cover_of(_remote_id: &str) -> Option<String> {
     None
+}
+
+/// Carrega as extensões antes de alguém precisar delas: a primeira consulta não espera por isso.
+pub fn warm(_core: &Core) -> AppResult<()> {
+    if HOST.get().is_none() { Ok(()) } else { call("warm", json!({}), None).map(|_| ()) }
 }
 
 /// Nada fica rodando à parte para parar: as extensões estão dentro do app.
@@ -390,6 +394,18 @@ pub fn chapters(_core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppRe
     Ok(to_chapters(source_id, rows))
 }
 
+/// Detalhes e capítulos num pedido só, como o Mihon ao abrir uma obra.
+pub fn series(_core: &Core, remote_id: &str, cancel: Option<&Cancel>) -> AppResult<(ComicDetails, Vec<SourceChapter>)> {
+    #[derive(Deserialize)]
+    struct Reply {
+        manga: MangaDetails,
+        chapters: Vec<ChapterRow>,
+    }
+    let (source_id, url) = decode(remote_id)?;
+    let found: Reply = reply(call("series", json!({ "source": source_id, "url": url }), cancel)?)?;
+    Ok((to_details(remote_id, source_id, found.manga), to_chapters(source_id, found.chapters)))
+}
+
 /// A página guarda o que a extensão precisa para buscar a imagem depois, mesmo num download com o app reiniciado.
 fn to_pages(source_id: &str, rows: Vec<PageRow>) -> Vec<Page> {
     rows.into_iter()
@@ -512,9 +528,12 @@ mod tests {
 
     #[test]
     fn an_error_from_the_source_reaches_the_person_without_the_exception_class() {
-        assert_eq!(source_error("java.io.IOException: HTTP error 503\n\tat x").to_string(), "A fonte respondeu com erro: HTTP error 503");
-        assert_eq!(source_error("HTTP error 503").to_string(), "A fonte respondeu com erro: HTTP error 503");
+        for message in ["java.io.IOException: HTTP error 503\n\tat x", "HTTP error 503"] {
+            let error = source_error(message);
+            assert_eq!((error.code(), error.http_status()), ("source_error", 503));
+            assert!(!error.to_string().contains("java"), "{error}");
+        }
+        assert_eq!(source_error("java.lang.IllegalStateException: Obra licenciada").to_string(), "A fonte respondeu com erro: Obra licenciada");
         assert_eq!(source_error("Cloudflare: verificação anti-robô pedida por site.com").code(), "source_protected");
-        assert!(source_error(&"x".repeat(MAX_MESSAGE_CHARS + 50)).to_string().chars().count() < MAX_MESSAGE_CHARS + 40);
     }
 }
