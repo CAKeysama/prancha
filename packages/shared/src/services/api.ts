@@ -24,6 +24,7 @@ import type { GuidedPage, GuidedRegion } from "../domain/guided";
 import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/library-selection";
 import type { FeedPage, FeedState } from "../domain/chapter-feed";
 import type { Bookmark, BookmarkTarget, SeriesBookmark } from "../domain/bookmarks";
+import type { ReadingLogEntry } from "../domain/reading-log";
 import type {
   BrowsePage,
   ChapterSession,
@@ -240,6 +241,9 @@ export const api = {
   seriesBookmarks: (id: number) => call<SeriesBookmark[]>("series_bookmarks", { id }),
   bookmarksList: (target: BookmarkTarget) => call<Bookmark[]>("bookmarks_list", { target }),
   bookmarkToggle: (target: BookmarkTarget, pageIndex: number) => call<boolean>("bookmark_toggle", { target, pageIndex }),
+  /** O que o leitor mediu da leitura de agora, para o Recap. Fica só neste aparelho. */
+  readingLogRecord: (entry: ReadingLogEntry) => call<void>("reading_log_record", { entry }),
+  readingLogClear: () => call<void>("reading_log_clear"),
   bookmarkRemove: (id: number) => call<void>("bookmark_remove", { id }),
   seriesSetHiddenGroups: (id: number, hidden: string[]) => call<SeriesView>("series_set_hidden_groups", { id, hidden }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),

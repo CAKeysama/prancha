@@ -66,9 +66,10 @@ import { GuidedReader } from "./GuidedReader";
 import { PageIndexPanel, ReaderSettingsPanel, ShortcutsDialog } from "./ReaderPanels";
 import { PagedView, VerticalView, type ReaderTouch, type ScrollInfo, type VerticalHandle } from "./Views";
 import { IS_ANDROID, useCompact } from "../../app/platform";
-import type { Navigation, ReadingLifecycle } from "@prancha/shared/domain/reading-lifecycle";
+import type { Navigation, ReadingLifecycle, View } from "@prancha/shared/domain/reading-lifecycle";
 import { APPEAR_LATE, usePreload } from "./PageView";
 import { useProgressSaver } from "./useProgressSaver";
+import { useReadingLog } from "./useReadingLog";
 import { usePagePointer } from "./usePagePointer";
 import { sound } from "@prancha/shared/services/sound";
 
@@ -308,6 +309,15 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
   const [initialRatio] = useState(content.start.scrollRatio);
 
   const { schedule, flush } = useProgressSaver(content.saveProgress, pageCount);
+  const log = useReadingLog(chapters, guided ? "guided" : mode);
+  /** O que está na tela: decide o estado do capítulo e entra no histórico. */
+  const seen = useCallback(
+    (view: View) => {
+      lifecycle?.view(view);
+      log.view(view, Date.now());
+    },
+    [lifecycle, log],
+  );
 
   const chapterStarts = useMemo(() => new Map(chapters.slice(1).map((c) => [c.first, chapterStartLabel(c)])), [chapters]);
   const startSet = useMemo(() => new Set(chapterStarts.keys()), [chapterStarts]);
@@ -363,16 +373,22 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
     if (continuous) return;
     const how = navigation.current;
     navigation.current = "restore";
-    lifecycle?.view({ pages: spreadKey.split(",").map(Number), how });
-  }, [spreadKey, continuous, lifecycle]);
+    seen({ pages: spreadKey.split(",").map(Number), how });
+  }, [spreadKey, continuous, seen]);
   // No modo vertical, a rolagem avisa o resto. Ao abrir (ou ao trocar para ele), o capítulo na tela já conta como aberto.
   const pageRef = useRef(page);
+  const guidedFrom = useRef(page);
   useEffect(() => {
     pageRef.current = page;
   });
   useEffect(() => {
-    if (continuous) lifecycle?.view({ pages: [pageRef.current], how: "restore" });
-  }, [continuous, lifecycle]);
+    if (continuous) seen({ pages: [pageRef.current], how: "restore" });
+  }, [continuous, seen]);
+  // A Leitura Guiada cobre a rolagem, que deixa de avisar as páginas.
+  useEffect(() => {
+    if (continuous && guided) log.view({ pages: [page], how: page === guidedFrom.current ? "restore" : "step" }, Date.now());
+    guidedFrom.current = page;
+  }, [continuous, guided, page, log]);
 
   // Pré-carrega as próximas visões (duas, ou mais nos capítulos online) e a anterior, nessa ordem.
   const neighbors = useMemo(() => {
@@ -403,12 +419,13 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
       return;
     }
     lifecycle?.pressedNextAtEnd();
+    log.pressedNextAtEnd(Date.now());
     if (waitingForNext) return;
     setEndReached(true);
     if (!continuous && settings["reader.end"] === "library") {
       void flush().then(() => nav.back());
     }
-  }, [atLastPage, continuous, page, spreads, spreadIdx, goToPage, waitingForNext, settings, flush, nav, lifecycle]);
+  }, [atLastPage, continuous, page, spreads, spreadIdx, goToPage, waitingForNext, settings, flush, nav, lifecycle, log]);
 
   const prev = useCallback(() => {
     if (continuous) {
@@ -694,9 +711,9 @@ export function Reader({ content, pdf, zoomState: [zoom, setZoom] }: { content: 
       setPage(p);
       schedule(p, ratio, 1000);
       const how: Navigation = Date.now() - jumpedAt.current < 400 ? "jump" : scroll.user ? "scroll" : "restore";
-      lifecycle?.view({ pages: [p], how, passed: scroll.passed });
+      seen({ pages: [p], how, passed: scroll.passed });
     },
-    [schedule, lifecycle],
+    [schedule, seen],
   );
 
   // Estáveis: a Leitura Guiada desenha a página de novo (o PDF inclusive) quando estas funções mudam.

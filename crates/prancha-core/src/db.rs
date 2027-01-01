@@ -29,6 +29,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0015_bookmarks.sql"),
     include_str!("../migrations/0016_sync.sql"),
     include_str!("../migrations/0017_mihon_address.sql"),
+    include_str!("../migrations/0018_reading_log.sql"),
 ];
 
 pub fn schema_version() -> i64 {
@@ -125,6 +126,34 @@ mod tests {
         assert_eq!(tables, 1);
         let fk: i64 = conn.pragma_query_value(None, "foreign_keys", |r| r.get(0)).unwrap();
         assert_eq!(fk, 1);
+    }
+
+    /// As sessões guardadas antes da 0018 entram no histórico, sem tempo nem páginas inventados.
+    #[test]
+    fn stored_sessions_become_reading_history() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        for sql in &MIGRATIONS[..17] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 17).unwrap();
+        conn.execute_batch(
+            "INSERT INTO online_series (id, extension_id, source_id, remote_id, title, genres, created_at, updated_at) VALUES (1, 'e', 's', 'obra', 'Obra', '[\"Drama\"]', 1, 1), (2, 'e', 's', 'outra', 'Nunca lida', '[]', 1, 1);
+             INSERT INTO online_chapters (id, series_id, remote_id, title, number, sort_order) VALUES (1, 1, 'c1', 'Capítulo 1', '1', 1), (2, 2, 'c1', 'Capítulo 1', '1', 1);
+             INSERT INTO reading_sessions (chapter_id, started_at, last_activity_at, ended_at, end_reason) VALUES (1, 100, 150, 200, 'completed'), (1, 300, 350, NULL, NULL);",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let rows: Vec<(String, i64, i64, bool, Option<i64>)> = conn
+            .prepare("SELECT w.title, l.started_at, l.ended_at, l.finished, l.active_ms FROM reading_log l JOIN reading_works w ON w.id = l.work_id ORDER BY l.started_at")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(rows, [("Obra".into(), 100, 200, true, None), ("Obra".into(), 300, 350, false, None)]);
+        assert_eq!(conn.query_row("SELECT count(*) FROM reading_works", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "só as obras lidas");
+        assert_eq!(conn.query_row("SELECT count(*) FROM reading_sessions", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     }
 
     /// Banco como a versão 0.2.0 deixava, com o uso de uma pessoa.

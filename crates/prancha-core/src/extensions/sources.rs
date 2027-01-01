@@ -445,6 +445,7 @@ fn upsert_series(core: &Core, conn: &Connection, series: &NewSeries) -> AppResul
 /// Capítulo já na biblioteca é um arquivo da pessoa: continua lá, sem ligação com a obra.
 fn block_series(core: &Core, conn: &Connection, extension_id: &str, source_id: &str, remote_id: &str) -> AppResult<()> {
     conn.execute("INSERT OR IGNORE INTO blocked_series (extension_id, source_id, remote_id) VALUES (?1, ?2, ?3)", [extension_id, source_id, remote_id])?;
+    crate::reading_log::forget(conn, extension_id, source_id, remote_id)?;
     // Páginas lidas antes de a obra ser reconhecida também saem.
     core.page_cache.forget_series(extension_id, source_id, remote_id);
     let id: Option<i64> = conn.query_row("SELECT id FROM online_series WHERE extension_id = ?1 AND source_id = ?2 AND remote_id = ?3", [extension_id, source_id, remote_id], |r| r.get(0)).optional()?;
