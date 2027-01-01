@@ -3,13 +3,15 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
-## [0.23.4] - 2027-01-01
+## [0.24.0] - 2027-01-01
 
-As notificações do Prancha no Android trazem a logo do app.
+O Prancha começa a guardar, só no seu aparelho, o que você lê em 2027, para o Recap do fim do ano.
 
-### Correções
+### Novidades
 
-- **Ícone das notificações (Android)**: capítulos novos, downloads e os outros avisos apareciam com um ícone genérico do sistema. Agora todos mostram a logo do Prancha, na barra de status e na lista de notificações.
+- **Histórico de leitura para o Recap**: cada leitura fica registrada com o tempo lendo, as páginas vistas e o modo, nas obras das fontes e também nas suas HQs (PDF, CBZ e capítulos baixados). O tempo para de contar quando você sai de perto ou esconde a janela. As telas do Recap vêm depois.
+- **Histórico que não se perde**: as leituras não somem mais depois de 180 dias, nem quando você tira a obra da biblioteca ou troca de fonte. O que já estava registrado foi aproveitado.
+- **Apagar histórico de leitura**: em Configurações › Armazenamento, sem mexer no progresso nem nos capítulos lidos. Nada do histórico é enviado: nem pela telemetria, nem pela sincronização.
 
 ## [0.23.3] - 2027-01-01
 

@@ -291,6 +291,8 @@ pub fn migrate_in(conn: &Connection, from: i64, to: i64) -> AppResult<Plan> {
     )?;
     carry_mal_link(conn, from, to)?;
 
+    crate::reading_log::carry(conn, from, to)?;
+
     sources::forget_series_in(conn, from)?;
     Ok(done)
 }

@@ -11,7 +11,7 @@ pub mod updates;
 // Os módulos do núcleo ficam acessíveis como `crate::db`, `crate::core`… como eram antes da separação.
 #[cfg(target_os = "android")]
 use prancha_core::exit_reason;
-use prancha_core::{account, backup, batch, bookmarks, core, covers, db, error, extensions, folders, formats, guided, import, library, location, mal, notifications, pages, sync, telemetry};
+use prancha_core::{account, backup, batch, bookmarks, core, covers, db, error, extensions, folders, formats, guided, import, library, location, mal, notifications, pages, reading_log, sync, telemetry};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -436,6 +436,8 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
             commands::series_migrate,
             commands::bookmarks_list,
             commands::bookmark_toggle,
+            commands::reading_log_record,
+            commands::reading_log_clear,
             commands::bookmark_remove,
             commands::series_bookmarks,
             commands::library_batch,

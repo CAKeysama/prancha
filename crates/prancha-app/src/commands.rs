@@ -1986,6 +1986,18 @@ pub async fn bookmark_toggle(state: S<'_>, target: crate::bookmarks::Target, pag
     blocking(&state, move |c| crate::bookmarks::toggle(&c.db(), target, page_index)).await
 }
 
+/// O que o leitor mediu da leitura de agora, para o Recap. Não muda o que as telas mostram.
+#[tauri::command]
+pub async fn reading_log_record(state: S<'_>, entry: crate::reading_log::Entry) -> AppResult<()> {
+    blocking(&state, move |c| crate::reading_log::record(&mut c.db(), &entry)).await
+}
+
+/// Apaga o histórico de leitura guardado para o Recap.
+#[tauri::command]
+pub async fn reading_log_clear(state: S<'_>) -> AppResult<()> {
+    changing(&state, move |c| crate::reading_log::clear(&mut c.db())).await
+}
+
 /// Apaga um marcador (M15).
 #[tauri::command]
 pub async fn bookmark_remove(state: S<'_>, id: i64) -> AppResult<()> {
