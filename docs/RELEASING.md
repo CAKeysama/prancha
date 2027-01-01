@@ -96,6 +96,8 @@ Depois de editar uma release à mão, atualize as páginas com `gh workflow run 
 
 Para ensaiar sem publicar nada, rode o `release.yml` à mão, sem marcar **publicar**, em qualquer branch: na aba Actions ou com `gh workflow run release.yml --ref <branch>`. Os instaladores ficam guardados como artefato da execução.
 
+O ícone do instalador do Windows é o do Prancha com o símbolo de download. Os desenhos são `assets/installer-icon.svg` e `assets/installer-icon-small.svg` (16 e 24 px): mudou um deles, rode `node scripts/installer-icon.mjs` para refazer o `installer.ico`. O desinstalador usa o ícone do aplicativo. O `.msi` mostra sempre o ícone do Windows Installer, que o Windows não deixa trocar.
+
 ### Uma prévia instalada
 
 A prévia é um pré-lançamento: o GitHub não a considera a mais recente, então quem não pediu não a recebe. Para receber, a pessoa liga **Configurações → Atualizações → Early Access**, no PC ou no Android. A opção vale para aquele aparelho, e o aplicativo passa a oferecer a versão mais nova entre as prévias e as oficiais. Também dá para baixar o instalador ou o APK na página da release e instalar por cima.

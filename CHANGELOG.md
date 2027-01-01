@@ -5,11 +5,11 @@ e as notas das releases e a [página de downloads](https://cakeysama.github.io/p
 
 ## [0.23.3] - 2027-01-01
 
-As notificações do Prancha no Android trazem a logo do app.
+O instalador do Windows agora tem o ícone do Prancha, com o símbolo de download.
 
-### Correções
+### Melhorias
 
-- **Ícone das notificações (Android)**: capítulos novos, downloads e os outros avisos apareciam com um ícone genérico do sistema. Agora todos mostram a logo do Prancha, na barra de status e na lista de notificações.
+- **Ícone do instalador (Windows)**: o arquivo que você baixa mostra o ícone do Prancha com uma seta de download, em vez do ícone genérico. O desinstalador também ganhou o ícone do Prancha.
 
 ## [0.23.2] - 2026-12-28
 
