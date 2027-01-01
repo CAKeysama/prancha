@@ -42,6 +42,9 @@ small_icon() {
     grep -m 1 -oE 'icon=Icon\([^)]*\)' | grep -oE 'id=0x[0-9a-f]+' | cut -d= -f2 || true
 }
 
+# Com o Google Play Services desligado (android-smoke.sh), o Android avisa disso num balão por cima do topo da tela, e os
+# toques cairiam nele. Sem balões, as notificações vão direto para a lista.
+adb shell settings put global heads_up_notifications_enabled 0
 adb shell pm grant app.prancha android.permission.POST_NOTIFICATIONS
 adb shell am force-stop app.prancha
 adb shell am start -W -n app.prancha/.MainActivity > /dev/null
