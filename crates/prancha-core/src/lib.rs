@@ -23,6 +23,7 @@ pub mod mal;
 pub mod natural;
 pub mod notifications;
 pub mod pages;
+pub mod reading_log;
 pub mod telemetry;
 pub mod text;
 pub mod widgets;
