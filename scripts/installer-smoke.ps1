@@ -15,6 +15,7 @@ public static class Win {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out Rect r, int s);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
 }
 '@
 [Win]::SetProcessDpiAwarenessContext([IntPtr]-4) | Out-Null
@@ -96,7 +97,13 @@ function Wait($label, $seconds = 30) {
 function Press($label) {
   $button = Wait $label
   Start-Sleep -Milliseconds 300
-  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  [Win]::SetForegroundWindow([IntPtr](Window).Current.NativeWindowHandle) | Out-Null
+  $r = $button.Current.BoundingRectangle
+  [Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2) | Out-Null
+  Start-Sleep -Milliseconds 150
+  [Win]::mouse_event(2, 0, 0, 0, [IntPtr]0)
+  Start-Sleep -Milliseconds 60
+  [Win]::mouse_event(4, 0, 0, 0, [IntPtr]0)
 }
 function WaitClosed {
   for ($i = 0; $i -lt 100; $i++) { if (-not (Window)) { return }; Start-Sleep -Milliseconds 100 }
