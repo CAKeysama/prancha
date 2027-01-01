@@ -3,6 +3,21 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.24.0] - 2027-01-01
+
+O instalador do Windows agora tem a cara do Prancha: uma janela só, com um botão.
+
+### Novidades
+
+- **Instalador novo (Windows)**: a janela usa as cores, a fonte e os botões do Prancha, e segue o tema claro ou escuro do Windows. Instalar é um clique. O atalho na área de trabalho e a pasta ficam na mesma tela.
+
+### Melhorias
+
+- **Atualizar e reinstalar (Windows)**: quem já tem o Prancha vê de qual versão para qual está indo e atualiza por cima, sem a pergunta sobre desinstalar antes.
+- **Prancha aberto (Windows)**: o instalador avisa na própria janela, e o mesmo botão fecha o aplicativo e continua.
+- **Quando algo falha (Windows)**: a janela diz o motivo e oferece tentar de novo.
+- **Desinstalar (Windows)**: o desinstalador tem o mesmo visual. Apagar a biblioteca, os downloads e o progresso continua sendo uma escolha, desmarcada.
+
 ## [0.23.3] - 2027-01-01
 
 O instalador do Windows agora tem o ícone do Prancha, com o símbolo de download.

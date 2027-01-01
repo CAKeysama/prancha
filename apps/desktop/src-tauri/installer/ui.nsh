@@ -559,6 +559,8 @@ Function ${UN}UiHero
   StrCpy $Ui1Wnd 0
   StrCpy $Ui2Wnd 0
   StrCpy $Ui3Wnd 0
+  ; O NSIS junta o nome da página ao título.
+  SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:${PRODUCTNAME}"
   !insertmacro UiBackground $UiPage
 
   Push $R0

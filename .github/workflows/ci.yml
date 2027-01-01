@@ -480,6 +480,8 @@ jobs:
 
       - name: Instala, atualiza e desinstala
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/installer-smoke.ps1 -Shots instalador-telas
 
       - if: always()

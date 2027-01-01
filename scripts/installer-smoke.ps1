@@ -33,7 +33,15 @@ $theme = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 $opened = Join-Path $env:TEMP "prancha-aberto.txt"
 
 function Check($ok, $what) {
-  if (-not $ok) { Shot "falha"; throw "FALHOU: $what" }
+  if (-not $ok) {
+    Shot "falha"
+    # O que estava na tela: as janelas e, na do instalador, os nomes que o leitor de tela acharia.
+    $all = [System.Windows.Automation.Condition]::TrueCondition
+    $ui::RootElement.FindAll("Children", $all) | ForEach-Object { Write-Host "janela: '$($_.Current.Name)' $($_.Current.ClassName)" }
+    $window = Window
+    if ($window) { $window.FindAll("Descendants", $all) | ForEach-Object { Write-Host "  '$($_.Current.Name)' $($_.Current.ClassName)" } }
+    throw "FALHOU: $what"
+  }
   Write-Host "ok  $what"
 }
 
@@ -160,15 +168,33 @@ Press "Abrir"
 WaitClosed
 Start-Sleep 1
 
-# --- Como o atualizador do aplicativo chama ---
+# --- Quem está na última versão oficial e atualiza pelo aplicativo ---
+# O instalador oficial de verdade, com a janela antiga, seguido deste com os argumentos do atualizador do Tauri.
+Get-Process prancha | Stop-Process -Force
+Start-Sleep 1
+Start-Process "$install\uninstall.exe" "/S" -Wait
+for ($i = 0; (Test-Path $exe) -and $i -lt 50; $i++) { Start-Sleep -Milliseconds 200 }
+Start-Sleep 1
+$release = Invoke-RestMethod "https://api.github.com/repos/CAKeysama/prancha/releases/latest" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN" }
+$asset = $release.assets | Where-Object name -Like "*_x64-setup.exe"
+Invoke-WebRequest $asset.browser_download_url -OutFile "$target/oficial.exe"
+$p = Start-Process "$target/oficial.exe" "/S" -PassThru -Wait
+Check ($p.ExitCode -eq 0) "instala a oficial $($release.tag_name)"
+Check ((Version) -eq $release.tag_name.TrimStart("v")) "versão oficial registrada"
+New-Item -ItemType Directory -Force $data | Out-Null
+Set-Content "$data\biblioteca-teste.txt" "fica"
 Remove-Item $opened -ErrorAction SilentlyContinue
 $p = Start-Process $setup["9.8.1"] "/P /R /UPDATE /ARGS --teste" -PassThru
-Wait "Instalando" | Out-Null
+Wait "Atualizando" | Out-Null
+Shot "atualizando-pelo-app"
 $p.WaitForExit(60000) | Out-Null
-Check ($p.ExitCode -eq 0) "atualização pelo aplicativo"
+Check ($p.ExitCode -eq 0) "atualiza pelo aplicativo, sem perguntas"
 Start-Sleep 2
+Check ((Version) -eq "9.8.1") "versão nova registrada"
 Check ((Running) -eq 1) "reabriu sozinho"
 Check ((Get-Content $opened) -match "--teste") "com os argumentos"
+Check (Test-Path $shortcut) "o atalho continua"
+Check (Test-Path "$data\biblioteca-teste.txt") "os dados continuam"
 Get-Process prancha | Stop-Process -Force
 Start-Sleep 1
 
