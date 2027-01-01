@@ -636,6 +636,19 @@ describe("Leitor", () => {
     expect(screen.getByRole("button", { name: "Marcar esta página" })).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("ler uma HQ entra no histórico ao sair, e só abrir não entra", async () => {
+    const recorded = () => calls.filter((c) => c.cmd === "reading_log_record").map((c) => c.args.entry);
+    await openReader();
+    cleanup();
+    expect(recorded()).toEqual([]);
+
+    await openReader();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("reader-indicator")).toHaveTextContent("Página 2 de 5");
+    cleanup();
+    expect(recorded()).toEqual([expect.objectContaining({ target: { kind: "comic", id: 7 }, pages: 2, pageCount: 5, finished: false, mode: "single" })]);
+  });
+
   it("trocar modo e direção numa HQ grava só nela, sem mudar o padrão", async () => {
     await openReader();
     await userEvent.keyboard("m");
