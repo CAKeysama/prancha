@@ -55,8 +55,13 @@ adb shell am force-stop app.prancha
 adb shell am start -W -n app.prancha/.MainActivity > /dev/null
 sleep 8
 adb shell am start-foreground-service -n app.prancha/.DownloadService > /dev/null
-sleep 2
-downloads="$(small_icon downloads)"
+# O Android pode segurar por uns 10 segundos a notificação de um serviço.
+downloads=""
+for _ in $(seq 20); do
+  downloads="$(small_icon downloads)"
+  [ -z "$downloads" ] || break
+  sleep 1
+done
 [[ "$downloads" == 0x7f* ]] || fail "A notificação dos downloads não usa um desenho do app: '$downloads'."
 
 # O aviso de teste fica em Mais › Configurações › Notificações, depois das boas-vindas da primeira abertura.
