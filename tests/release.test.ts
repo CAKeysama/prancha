@@ -5,6 +5,7 @@ import changelog from "../CHANGELOG.md?raw";
 import cargo from "../Cargo.toml?raw";
 import lock from "../package-lock.json";
 import pkg from "../package.json";
+import installer from "../apps/desktop/src-tauri/installer/installer.nsi?raw";
 import tauri from "../apps/desktop/src-tauri/tauri.conf.json";
 import android from "../apps/android/src-tauri/tauri.conf.json";
 // @ts-expect-error script em JS puro, sem tipos
@@ -16,6 +17,14 @@ describe("versão do projeto", () => {
     expect(lock.version).toBe(pkg.version);
     expect(/^version = "(.+)"/m.exec(cargo)?.[1]).toBe(pkg.version);
     expect(parseChangelog(changelog)[0].version).toBe(pkg.version);
+  });
+});
+
+describe("instalador do Windows", () => {
+  it("parte do modelo da versão do Tauri que gera o instalador", () => {
+    // Falhou ao atualizar o @tauri-apps/cli? Leve para o installer.nsi o que mudou no original e troque o número no topo dele.
+    const base = /tauri-cli (\d+\.\d+\.\d+)/.exec(installer)?.[1];
+    expect(base).toBe(lock.packages["node_modules/@tauri-apps/cli"].version);
   });
 });
 

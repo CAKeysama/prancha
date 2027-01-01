@@ -465,6 +465,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  # O instalador do Windows de verdade, com um executável de mentira no lugar do Prancha: as telas e o que ele faz no PC.
+  installer:
+    name: Instalador do Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+
+      - name: Instala, atualiza e desinstala
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/installer-smoke.ps1 -Shots instalador-telas
+
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: instalador-telas
+          path: instalador-telas
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.
   # Em PRs de forks a variável não chega, e a verificação é pulada.
@@ -509,7 +538,7 @@ jobs:
   # Um nome só para a proteção dos branches: passa apenas quando todas as verificações passam.
   checks:
     name: Tipos, lint, testes e backend
-    needs: [frontend, backend, backend-linux, linux, android, android-release]
+    needs: [frontend, backend, backend-linux, linux, android, android-release, installer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
