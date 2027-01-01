@@ -405,6 +405,14 @@ Function ${UN}UiInit
   Pop $UiRegular
   System::Call 'gdiplus::GdipCreateFontFamilyFromName(w "Prancha Instalador SemiBold", p $UiFonts, *p .s)'
   Pop $UiSemiBold
+  ${If} $UiRegular = 0
+    System::Call 'gdiplus::GdipCreateFontFamilyFromName(w "Segoe UI", p 0, *p .s)'
+    Pop $UiRegular
+  ${EndIf}
+  ${If} $UiSemiBold = 0
+    System::Call 'gdiplus::GdipCreateFontFamilyFromName(w "Segoe UI Semibold", p 0, *p .s)'
+    Pop $UiSemiBold
+  ${EndIf}
 
   System::Call 'user32::GetDpiForWindow(p $HWNDPARENT) i .s'
   Pop $UiDpi
@@ -590,7 +598,7 @@ Function ${UN}UiHero
   Pop $R1
   Pop $R0
 
-  !insertmacro UiStatic $UiSubWnd "" 162 24
+  StrCpy $UiSubWnd 0
 FunctionEnd
 
 ; A linha embaixo do nome. Na pilha: o texto e, em cima, o ícone (ok, erro, aviso ou nenhum).
@@ -602,7 +610,11 @@ Function ${UN}UiSubtitle
   Push $R3
   Push $R4
   Push $R5
-  SendMessage $UiSubWnd ${WM_SETTEXT} 0 "STR:$R0"
+  ; Um STATIC com desenho não aceita texto novo, e é o texto que o leitor de tela lê: cria outro no lugar.
+  ${If} $UiSubWnd <> 0
+    System::Call 'user32::DestroyWindow(p $UiSubWnd)'
+  ${EndIf}
+  !insertmacro UiStatic $UiSubWnd "$R0" 162 24
   ${UiPx} $UiW ${UI_W}
   ${UiPx} $UiH 24
   !insertmacro UiBegin $UiW $UiH
