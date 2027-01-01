@@ -21,7 +21,7 @@ CREATE TABLE reading_works (
 -- Uma leitura: um capítulo (ou uma HQ) lido de uma vez. NULL é "não medido", nas leituras de antes desta tabela.
 CREATE TABLE reading_log (
     id           INTEGER PRIMARY KEY,
-    uid          TEXT    NOT NULL UNIQUE,         -- dado pelo leitor: gravar de novo atualiza a mesma leitura
+    uid          TEXT    NOT NULL UNIQUE,         -- dado por quem mede: gravar de novo atualiza a mesma leitura
     work_id      INTEGER NOT NULL REFERENCES reading_works(id) ON DELETE CASCADE,
     item_key     TEXT    NOT NULL,                -- endereço do capítulo na fonte, ou fingerprint da HQ
     item_title   TEXT    NOT NULL,

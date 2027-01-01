@@ -198,6 +198,15 @@ mod tests {
         assert_eq!(row, (200_000, 90_000, 20, true, "webtoon".into(), std::env::consts::OS.into(), -180));
     }
 
+    /// O objeto que `reading-log.ts` manda.
+    #[test]
+    fn the_reader_sends_what_this_understands() {
+        let mut conn = library();
+        let sent = r#"{"uid":"5f0c","target":{"kind":"comic","id":2},"startedAt":1000,"endedAt":9000,"activeMs":8000,"pages":2,"pageCount":5,"finished":false,"mode":"guided","utcOffset":-180}"#;
+        record(&mut conn, &serde_json::from_str(sent).unwrap()).unwrap();
+        assert_eq!(count(&conn, "SELECT count(*) FROM reading_log WHERE item_key = 'f2' AND item_number = '1' AND mode = 'guided' AND active_ms = 8000"), 1);
+    }
+
     #[test]
     fn impossible_numbers_are_cut_or_refused() {
         let mut conn = library();
