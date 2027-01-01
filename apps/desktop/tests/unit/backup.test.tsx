@@ -107,6 +107,17 @@ describe("Cópias de segurança", () => {
     expect(screen.getByText(exported!)).toBeInTheDocument();
   });
 
+  it("apaga o histórico de leitura só depois de confirmar", async () => {
+    const { user } = await openStorage();
+    const cleared = () => calls.filter((c) => c.cmd === "reading_log_clear").length;
+    await user.click(screen.getByRole("button", { name: "Apagar histórico" }));
+    const dialog = await screen.findByRole("dialog", { name: "Apagar o histórico de leitura?" });
+    expect(cleared()).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Apagar histórico" }));
+    expect(await screen.findByText("Histórico de leitura apagado")).toBeInTheDocument();
+    expect(cleared()).toBe(1);
+  });
+
   it("cancelar o diálogo de salvar não mostra nada", async () => {
     exported = null;
     const { user, group } = await openStorage();

@@ -11,7 +11,7 @@ A sincronização deixa a pessoa ler um capítulo online no PC e continuar no ce
 | Obras das fontes na biblioteca: acompanhando, favorita, ordem, modo de leitura, título e endereço da capa | Lista de capítulos, sinopse e gêneros (cada aparelho busca na fonte) |
 | Estado de cada capítulo: iniciado, lido ou não lido, novidade vista | Dados que as extensões guardam (`extension_storage`), que podem ter logins de sites |
 | Posição no capítulo (página, total, rolagem) | Tokens do MyAnimeList |
-| Pastas da biblioteca e associações manuais com o MyAnimeList | Sessões do leitor, preferências globais, telemetria |
+| Pastas da biblioteca e associações manuais com o MyAnimeList | Sessões do leitor, histórico de leitura (Recap), preferências globais, telemetria |
 
 ## Identidade das obras e dos capítulos
 
