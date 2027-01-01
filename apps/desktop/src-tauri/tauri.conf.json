@@ -51,7 +51,9 @@
         "languages": ["PortugueseBR"],
         "installMode": "currentUser",
         "installerIcon": "icons/installer.ico",
-        "uninstallerIcon": "icons/icon.ico"
+        "uninstallerIcon": "icons/icon.ico",
+        "template": "installer/installer.nsi",
+        "installerHooks": "installer/ui.nsh"
       },
       "wix": { "language": "pt-BR" }
     }
