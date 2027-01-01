@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Os quadros da logo (assets/app-icon.svg) nas notificações. O Android só usa a transparência deste desenho: na barra de
+  status ele sai branco ou preto, e na lista, sobre um círculo com a cor ic_launcher_background. O núcleo o acha por este
+  nome (native_notice, em crates/prancha-app/src/lib.rs).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.0347222"
+        android:scaleY="0.0347222"
+        android:translateX="2.277778"
+        android:translateY="2">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M36,0H214A36,36 0,0 1,250 36V540A36,36 0,0 1,214 576H36A36,36 0,0 1,0 540V36A36,36 0,0 1,36 0Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M346,0H524A36,36 0,0 1,560 36V222A36,36 0,0 1,524 258H346A36,36 0,0 1,310 222V36A36,36 0,0 1,346 0Z" />
+        <path
+            android:fillAlpha="0.72"
+            android:fillColor="#FFFFFF"
+            android:pathData="M346,318H524A36,36 0,0 1,560 354V540A36,36 0,0 1,524 576H346A36,36 0,0 1,310 540V354A36,36 0,0 1,346 318Z" />
+    </group>
+</vector>

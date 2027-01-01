@@ -2328,8 +2328,7 @@ pub async fn notifications_native_test(app: AppHandle) -> AppResult<NativeStatus
     if state != PermissionState::Granted {
         return Ok(NativeStatus { permission: "denied".into() });
     }
-    app.notification()
-        .builder()
+    crate::native_notice(&app)
         .title("Notificações do Prancha")
         .body("É assim que os avisos importantes aparecem fora da janela.")
         .show()
