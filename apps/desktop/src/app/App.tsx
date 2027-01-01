@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BookOpen, History, Library, Star } from "lucide-react";
 import { ToastProvider } from "../components/Toast";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -49,6 +49,9 @@ import { disableContextMenu } from "./context-menu";
 import { sound } from "@prancha/shared/services/sound";
 import { api } from "@prancha/shared/services/api";
 import { onComicOpened } from "@prancha/shared/services/events";
+
+/** As pinturas e a animação do Recap só carregam quando ele abre. */
+const RecapScreen = lazy(() => import("../features/recap/RecapScreen"));
 
 function Screen({ route }: { route: Route }) {
   // No celular a barra de topo divide espaço com quatro ícones: o nome curto, o mesmo da navegação inferior.
@@ -141,6 +144,18 @@ function Screen({ route }: { route: Route }) {
       return <PluginsScreen />;
     case "notifications":
       return <NotificationsScreen />;
+    case "recap":
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner label="Montando o seu Recap…" />
+            </div>
+          }
+        >
+          <RecapScreen />
+        </Suspense>
+      );
     case "settings":
       return <SettingsScreen key={route.section ?? ""} section={route.section} focus={route.focus} />;
     case "reader":
@@ -219,6 +234,13 @@ function Shell() {
       <div className="flex h-full items-center justify-center p-6">
         <ErrorState title="Não foi possível carregar os dados do aplicativo" message={loadError} />
       </div>
+    );
+  }
+  if (route.name === "recap") {
+    return (
+      <main className="h-full">
+        <GuardedScreen route={route} reading={false} back={back} />
+      </main>
     );
   }
   if (reading) {

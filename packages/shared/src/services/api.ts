@@ -25,6 +25,7 @@ import type { BatchAction, BatchOutcome, BatchSelection } from "../domain/librar
 import type { FeedPage, FeedState } from "../domain/chapter-feed";
 import type { Bookmark, BookmarkTarget, SeriesBookmark } from "../domain/bookmarks";
 import type { ReadingLogEntry } from "../domain/reading-log";
+import type { RecapHistory } from "../domain/recap";
 import type {
   BrowsePage,
   ChapterSession,
@@ -244,6 +245,11 @@ export const api = {
   /** O que o leitor mediu da leitura de agora, para o Recap. Fica só neste aparelho. */
   readingLogRecord: (entry: ReadingLogEntry) => call<void>("reading_log_record", { entry }),
   readingLogClear: () => call<void>("reading_log_clear"),
+  recapHistory: () => call<RecapHistory>("recap_history"),
+  /** `png` em base64. `false` quando a pessoa cancela. */
+  recapImageSave: (year: number, png: string) => call<boolean>("recap_image_save", { year, png }),
+  /** Só no Android. */
+  recapImageShare: (year: number, png: string) => call<void>("recap_image_share", { year, png }),
   bookmarkRemove: (id: number) => call<void>("bookmark_remove", { id }),
   seriesSetHiddenGroups: (id: number, hidden: string[]) => call<SeriesView>("series_set_hidden_groups", { id, hidden }),
   seriesSetReaderMode: (id: number, mode: ReaderMode) => call<void>("series_set_reader_mode", { id, mode }),

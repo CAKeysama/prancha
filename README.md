@@ -176,7 +176,7 @@ O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/): `P
 ## Licença
 
 Código do Prancha: [MIT](LICENSE). A lista completa de componentes de terceiros fica em
-Configurações › Geral › Licenças de terceiros (gerada por `npm run licenses`).
+Configurações › Geral › Licenças de terceiros (gerada por `npm run licenses`). As pinturas do Recap são de David Revoy (Pepper&Carrot, CC BY 4.0).
 A leitura de CBR usa o código-fonte do **UnRAR**, de Alexander Roshal, sem modificações, sob esta condição:
 
 > UnRAR source code may be used in any software to handle RAR archives without limitations free of charge,

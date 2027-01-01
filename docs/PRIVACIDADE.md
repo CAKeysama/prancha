@@ -14,7 +14,7 @@ O Prancha funciona no seu computador sem conta. Suas HQs, o progresso, os favori
 
 ## Histórico de leitura (só no aparelho)
 
-Para o Recap do ano, o Prancha guarda **só neste aparelho** o que você leu: a obra (título, autor, gêneros, fonte e endereço da capa), o capítulo ou a HQ, quando começou e terminou, o tempo lendo, quantas páginas passaram pela tela, o modo de leitura, o sistema do aparelho e o fuso. Nada disso vai para a telemetria, para o MyAnimeList nem para a conta do Prancha, mesmo com a sincronização ligada.
+Para o Recap do ano, o Prancha guarda **só neste aparelho** o que você leu: a obra (título, autor, gêneros, fonte e endereço da capa), o capítulo ou a HQ, quando começou e terminou, o tempo lendo, quantas páginas passaram pela tela, o modo de leitura, o sistema do aparelho e o fuso. Nada disso vai para a telemetria, para o MyAnimeList nem para a conta do Prancha, mesmo com a sincronização ligada. As telas do Recap são montadas no próprio aparelho, e cada aparelho tem o seu. A imagem do Recap só sai dele se você salvar, copiar ou compartilhar.
 
 O histórico continua depois de você tirar a obra da biblioteca ou apagar o arquivo. Para apagá-lo, use **Configurações › Armazenamento › Apagar histórico de leitura**: o progresso e os capítulos lidos não mudam. As cópias de segurança que já existem continuam com ele.
 

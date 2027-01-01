@@ -89,7 +89,7 @@ const NOT_TASTE: &[&str] = &[
 ];
 
 /// O nome único de um gênero, ou `None` quando a etiqueta não diz nada do gosto.
-fn canonical(genre: &str) -> Option<String> {
+pub(crate) fn canonical(genre: &str) -> Option<String> {
     let key = title_key(genre);
     if key.is_empty() || NOT_TASTE.contains(&key.as_str()) {
         return None;

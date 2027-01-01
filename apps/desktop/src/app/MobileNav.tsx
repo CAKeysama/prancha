@@ -1,4 +1,4 @@
-import { Blocks, Boxes, ChevronRight, Compass, Download, House, Library, Menu as MenuIcon, Puzzle, Settings } from "lucide-react";
+import { Blocks, Boxes, ChevronRight, Compass, Download, House, Library, Menu as MenuIcon, Puzzle, Settings, Sparkles } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "../components/cn";
 import { PageHeader } from "../components/PageHeader";
@@ -138,6 +138,7 @@ export function MoreScreen() {
     <div className="h-full overflow-y-auto">
       <PageHeader title="Mais" />
       <ul className="py-2">
+        <MoreRow icon={Sparkles} label="Recap" onClick={() => nav.navigate({ name: "recap" })} />
         {online && <MoreRow icon={Download} label="Downloads" onClick={() => nav.navigate({ name: "downloads" }, { push: true })} />}
         {online && (
           <MoreRow

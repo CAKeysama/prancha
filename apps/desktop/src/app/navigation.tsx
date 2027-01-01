@@ -22,6 +22,8 @@ export type Route =
   | { name: "repositories" }
   | { name: "plugins" }
   | { name: "notifications" }
+  /** O Recap do ano, em tela cheia. */
+  | { name: "recap" }
   /** `focus`: a opção a destacar ao abrir (um resultado da pesquisa nas configurações). */
   | { name: "settings"; section?: string; focus?: string }
   /** Só no celular: o destino "Mais" da navegação inferior. */
@@ -70,7 +72,7 @@ export function sectionOf(stack: Route[]): Route["name"] {
     const r = stack[i]!;
     if (r.name === "collection") return "collections";
     if (r.name === "suggestions") return "home";
-    if (r.name !== "comic" && r.name !== "series" && r.name !== "reader" && r.name !== "chapter") return r.name;
+    if (r.name !== "comic" && r.name !== "series" && r.name !== "reader" && r.name !== "chapter" && r.name !== "recap") return r.name;
   }
   return "library";
 }
