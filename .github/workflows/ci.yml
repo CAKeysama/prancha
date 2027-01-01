@@ -446,6 +446,7 @@ jobs:
             bash scripts/android-follow-smoke.sh
             bash scripts/android-shortcuts-smoke.sh
             bash scripts/android-widgets-smoke.sh "$RUNNER_TEMP/emulador"
+            bash scripts/android-notifications-smoke.sh "$RUNNER_TEMP/emulador"
 
       - uses: actions/upload-artifact@v7
         if: always()
