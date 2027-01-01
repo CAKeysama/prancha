@@ -492,11 +492,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - if: always()
-        name: TEMPORARIO telas no log
-        shell: bash
-        run: for f in instalador-telas/*.png; do echo "@@$(basename $f) $(base64 -w0 $f)"; done
-
   # Confere o Client ID do MyAnimeList (variável do repositório MAL_CLIENT_ID) contra a API real: uma pesquisa pública só com
   # ele, sem conta. Fica fora da proteção da main porque depende de um serviço de fora; o build da versão confere de novo.
   # Em PRs de forks a variável não chega, e a verificação é pulada.
