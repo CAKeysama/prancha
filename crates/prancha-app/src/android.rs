@@ -321,31 +321,80 @@ pub fn close_session() {
     }
 }
 
-/// Verifica as obras acompanhadas com o app fechado (o WorkManager chama, pelo `FollowWorker`). Devolve, em JSON,
-/// os avisos do sistema que o app mostraria, para o Kotlin mostrar: sem o app aberto, ninguém mais mostra.
-pub fn check_following(env: &mut jni::Env, context: jni::objects::JObject, data_dir: PathBuf) -> Result<String, String> {
+/// As extensões do Mihon sem o plugin, que só existe com a interface aberta (`MihonBackground.kt`).
+struct BackgroundExtensions {
+    vm: jni::JavaVM,
+    object: jni::objects::Global<jni::objects::JObject<'static>>,
+}
+
+#[derive(Deserialize)]
+struct BackgroundReply {
+    ok: Option<serde_json::Value>,
+    error: Option<String>,
+}
+
+impl BackgroundExtensions {
+    fn ask(&self, command: &str, args: &serde_json::Value) -> Result<String, jni::errors::Error> {
+        self.vm.attach_current_thread(|env| -> Result<_, jni::errors::Error> {
+            let command = jni::objects::JString::from_str(env, command)?;
+            let args = jni::objects::JString::from_str(env, args.to_string())?;
+            let signature = jni::jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            let reply = env.call_method(&self.object, jni::jni_str!("call"), signature, &[(&command).into(), (&args).into()])?.l()?;
+            env.cast_local::<jni::objects::JString>(reply)?.try_to_string(env)
+        })
+    }
+}
+
+impl crate::extensions::mihon::Host for BackgroundExtensions {
+    fn call(&self, command: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+        let reply = self.ask(command, &args).map_err(|e| e.to_string())?;
+        match serde_json::from_str(&reply).map_err(|e| e.to_string())? {
+            BackgroundReply { error: Some(message), .. } => Err(message),
+            BackgroundReply { ok, .. } => Ok(ok.unwrap_or_default()),
+        }
+    }
+}
+
+/// O que interrompe a verificação em segundo plano que está correndo.
+static FOLLOW_STOP: std::sync::Mutex<Option<Arc<std::sync::atomic::AtomicBool>>> = std::sync::Mutex::new(None);
+
+/// O Android tirou a vez do `FollowWorker` (sem rede, tempo esgotado): sem isto, a verificação seguiria sem internet, e cada
+/// obra que faltava contaria como falha da fonte.
+pub fn stop_following() {
+    if let Some(stop) = FOLLOW_STOP.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Verifica as obras acompanhadas com o app fechado (o WorkManager chama, pelo `FollowWorker`). Devolve, em JSON, os
+/// avisos do sistema que o app mostraria, para o Kotlin mostrar (sem o app aberto, ninguém mais mostra), e se parte ficou
+/// para outra tentativa.
+pub fn check_following(env: &mut jni::Env, context: jni::objects::JObject, extensions: jni::objects::JObject, data_dir: PathBuf, last_attempt: bool) -> Result<String, String> {
+    use prancha_core::extensions::{mihon, sources};
     use prancha_core::notifications::{NativeNotice, NativeOutcome};
     use std::sync::Mutex;
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *FOLLOW_STOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop.clone());
+    let reply = |notices: Vec<serde_json::Value>, outcome: sources::FollowCheck| serde_json::json!({ "notices": notices, "again": outcome == sources::FollowCheck::TryAgain }).to_string();
     if let Some(core) = RUNNING.get() {
-        prancha_core::extensions::sources::refresh_following(core, None).map_err(|e| e.to_string())?;
-        return Ok("[]".into());
+        return sources::check_following(core, &stop, last_attempt).map(|outcome| reply(Vec::new(), outcome)).map_err(|e| e.to_string());
     }
     // As conexões HTTPS conferem certificados pela JVM, como na abertura do app.
     rustls_platform_verifier::android::init_with_env(env, context).map_err(|e| e.to_string())?;
+    let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+    let object = env.new_global_ref(&extensions).map_err(|e| e.to_string())?;
+    mihon::register_background(Arc::new(BackgroundExtensions { vm, object }));
     let core = Core::init(data_dir, Arc::new(|_: &str, _| {})).map_err(|e| e.to_string())?;
-    let online = prancha_core::library::get_setting(&core.db(), "plugins.online").ok().flatten() == Some(serde_json::Value::Bool(true));
-    if !online {
-        return Ok("[]".into());
-    }
+    mihon::apply_settings(&core);
     let notices: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
     let collected = notices.clone();
     let _ = core.notifier.set(Arc::new(move |notice: &NativeNotice| {
         collected.lock().unwrap_or_else(|e| e.into_inner()).push(serde_json::json!({ "id": notice.id, "title": notice.title, "body": notice.body }));
         NativeOutcome::Shown
     }));
-    prancha_core::extensions::sources::refresh_following(&core, None).map_err(|e| e.to_string())?;
+    let outcome = sources::check_following(&core, &stop, last_attempt).map_err(|e| e.to_string())?;
     let list = std::mem::take(&mut *notices.lock().unwrap_or_else(|e| e.into_inner()));
-    Ok(serde_json::Value::Array(list).to_string())
+    Ok(reply(list, outcome))
 }
 
 /// Grava o que os widgets da tela inicial mostram. Devolve se o app está aberto neste processo: só ele tem as extensões

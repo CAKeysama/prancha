@@ -74,8 +74,8 @@ pub fn describe(sentence: &str, exceptions: &str) -> AppError {
 }
 
 /// Falhas que costumam passar sozinhas: o site engasgou ou a conexão caiu. Uma recusa ou uma página que não existe, não.
-fn pause_before_retry(error: &AppError) -> Option<Duration> {
-    match (error.code(), error.http_status()) {
+fn pause_before_retry(code: &str, http_status: u16) -> Option<Duration> {
+    match (code, http_status) {
         (_, 429) => Some(RETRY_AFTER_LIMIT),
         (_, 408 | 500 | 502 | 503 | 504 | 520..=524) => Some(RETRY_AFTER),
         ("source_network", _) => Some(RETRY_AFTER),
@@ -83,14 +83,25 @@ fn pause_before_retry(error: &AppError) -> Option<Duration> {
     }
 }
 
-/// Faz o pedido e, numa falha passageira, tenta mais uma vez. Só para o que a pessoa está esperando.
+/// A falha costuma passar sozinha: vale perguntar de novo mais tarde, antes de dizer que não deu.
+pub fn is_passing(code: &str, http_status: u16) -> bool {
+    pause_before_retry(code, http_status).is_some()
+}
+
+/// A falha é desta obra, e não da fonte: as outras obras da mesma fonte ainda podem responder.
+pub fn is_of_one_work(code: &str, http_status: u16) -> bool {
+    matches!(http_status, 404 | 410) || matches!(code, "series_not_located" | "series_blocked")
+}
+
+/// Faz o pedido e, numa falha passageira, tenta mais uma vez. Para o que a pessoa está esperando e para as obras
+/// acompanhadas, em que uma falha vira aviso.
 pub fn retrying<T>(cancel: Option<&Cancel>, attempt: impl Fn() -> AppResult<T>) -> AppResult<T> {
     let started = Instant::now();
     let error = match attempt() {
         Ok(value) => return Ok(value),
         Err(error) => error,
     };
-    let Some(pause) = pause_before_retry(&error).filter(|_| started.elapsed() < WORTH_RETRYING) else { return Err(error) };
+    let Some(pause) = pause_before_retry(error.code(), error.http_status()).filter(|_| started.elapsed() < WORTH_RETRYING) else { return Err(error) };
     let until = Instant::now() + pause;
     while Instant::now() < until {
         if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {

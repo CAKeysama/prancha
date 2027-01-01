@@ -444,7 +444,7 @@ fn complete_works(core: &Core) -> AppResult<usize> {
         .into_iter()
         .filter(|w| (bridge || !w.bridged) && !core.sync.is_resting(&work_key(w.id)) && !core.sync.is_resting(&source_key(&w.source)))
         .map(|w| (w.id, w.source));
-    let outcome = sources::check_works(core, sources::by_source(ready), |id| {
+    let outcome = sources::check_works(core, sources::by_source(ready), &sources::LIBRARY_PACE, &Default::default(), |id| {
         // Aberta pela pessoa ou pela verificação da biblioteca enquanto esperava a vez.
         let waits = apply::is_incomplete(&core.db(), id).unwrap_or(false);
         if waits {

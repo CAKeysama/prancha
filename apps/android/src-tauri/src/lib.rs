@@ -5,7 +5,8 @@ pub fn run() {
     prancha_app::run(tauri::generate_context!())
 }
 
-/// O `FollowWorker` (WorkManager) verifica as obras acompanhadas com o app fechado. Devolve os avisos em JSON.
+/// O `FollowWorker` (WorkManager) verifica as obras acompanhadas com o app fechado. Devolve em JSON os avisos e se
+/// parte ficou para outra tentativa.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_prancha_PranchaNative_checkFollowing<'caller>(
@@ -13,16 +14,25 @@ pub extern "system" fn Java_app_prancha_PranchaNative_checkFollowing<'caller>(
     _class: jni::objects::JClass<'caller>,
     data_dir: jni::objects::JString<'caller>,
     context: jni::objects::JObject<'caller>,
+    extensions: jni::objects::JObject<'caller>,
+    last_attempt: jni::sys::jboolean,
 ) -> jni::objects::JString<'caller> {
     env.with_env(|env| -> Result<_, jni::errors::Error> {
         let dir = data_dir.try_to_string(env)?;
-        let json = prancha_app::android::check_following(env, context, dir.into()).unwrap_or_else(|e| {
+        let json = prancha_app::android::check_following(env, context, extensions, dir.into(), last_attempt).unwrap_or_else(|e| {
             log::warn!("verificação em segundo plano: {e}");
-            "[]".into()
+            r#"{"notices":[],"again":true}"#.into()
         });
         jni::objects::JString::from_str(env, json)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+/// O Android mandou o `FollowWorker` parar.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_prancha_PranchaNative_stopFollowing<'caller>(_env: jni::EnvUnowned<'caller>, _class: jni::objects::JClass<'caller>) {
+    prancha_app::android::stop_following();
 }
 
 /// Os widgets (`Widgets.kt`): grava o que eles mostram. Devolve se vale chamar `fetchWidgetCovers` em seguida.
