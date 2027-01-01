@@ -96,6 +96,16 @@ Depois de editar uma release à mão, atualize as páginas com `gh workflow run 
 
 Para ensaiar sem publicar nada, rode o `release.yml` à mão, sem marcar **publicar**, em qualquer branch: na aba Actions ou com `gh workflow run release.yml --ref <branch>`. Os instaladores ficam guardados como artefato da execução.
 
+#### O instalador do Windows
+
+A janela do instalador e do desinstalador é do Prancha, não a do NSIS. Ela fica em `apps/desktop/src-tauri/installer/`:
+
+- `installer.nsi` é o modelo do Tauri com as páginas trocadas. O que instala, registra e remove continua igual ao original. Ao atualizar o `@tauri-apps/cli`, leve para cá o que mudou no original: um teste falha enquanto o número da versão no topo do arquivo for outro.
+- `ui.nsh` desenha as telas com o GDI+ do Windows, sem imagens prontas: servem para qualquer escala de tela e seguem o tema claro ou escuro do Windows. As cores repetem as de `apps/desktop/src/styles/index.css`.
+- `Regular.ttf` e `SemiBold.ttf` são a Hanken Grotesk do aplicativo em dois pesos fixos, porque o GDI+ não lê WOFF2 nem fontes variáveis.
+
+O atualizador do aplicativo usa o mesmo instalador sem perguntas: mostra só o progresso. Se algo falha, a última tela diz o motivo e oferece tentar de novo. O `scripts/installer-smoke.ps1` instala, atualiza e desinstala no CI, e guarda as capturas no artefato `instalador-telas`.
+
 O ícone do instalador do Windows é o do Prancha com o símbolo de download. Os desenhos são `assets/installer-icon.svg` e `assets/installer-icon-small.svg` (16 e 24 px): mudou um deles, rode `node scripts/installer-icon.mjs` para refazer o `installer.ico`. O desinstalador usa o ícone do aplicativo. O `.msi` mostra sempre o ícone do Windows Installer, que o Windows não deixa trocar.
 
 ### Uma prévia instalada
