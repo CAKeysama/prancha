@@ -208,8 +208,11 @@ impl Kind {
             Kind::DownloadCompleted => (format!("{count} capítulos baixados"), format!("Os capítulos de {subject} estão na biblioteca.")),
             Kind::DownloadFailed if count <= 1 => ("Falha no download".into(), format!("{first}, de {subject}, não foi baixado. Você pode tentar de novo em Downloads.")),
             Kind::DownloadFailed => (format!("{count} downloads falharam"), format!("Capítulos de {subject} não foram baixados. Você pode tentar de novo em Downloads.")),
-            Kind::SyncFailed if count <= 1 => ("Não foi possível verificar novidades".into(), format!("A fonte de {first} não respondeu.")),
-            Kind::SyncFailed => ("Não foi possível verificar novidades".into(), format!("{count} obras acompanhadas não puderam ser verificadas.")),
+            Kind::SyncFailed => {
+                let what = if count <= 1 { format!("{first} não pôde ser verificada.") } else { format!("{count} obras acompanhadas não puderam ser verificadas.") };
+                let why = extra.get("reason").and_then(Value::as_str).map(|reason| format!(" {reason}")).unwrap_or_default();
+                ("Não foi possível verificar novidades".into(), format!("{what}{why}"))
+            }
             Kind::ImportProblems => {
                 let failed = extra.get("failed").and_then(Value::as_i64).unwrap_or(count);
                 let total = extra.get("total").and_then(Value::as_i64).unwrap_or(failed);
@@ -412,6 +415,10 @@ pub fn record(conn: &Connection, n: &NewNotification, now: i64) -> AppResult<Opt
             let subject = payload.get("subject").and_then(Value::as_str).map(str::to_string).unwrap_or(subject);
             payload["count"] = json!(count);
             payload["items"] = json!(items);
+            // O motivo só aparece quando vale para tudo o que o aviso junta.
+            if payload.get("reason") != n.extra.get("reason") && let Some(fields) = payload.as_object_mut() {
+                fields.remove("reason");
+            }
             let (title, body) = n.kind.compose(count, &subject, &items, &payload);
             tx.execute(
                 "UPDATE notifications SET title = ?2, body = ?3, payload = ?4, updated_at = ?5, action = ?6 WHERE id = ?1",
@@ -499,6 +506,27 @@ pub const DOWNLOADS_WINDOW_MS: i64 = 30 * 60 * 1000;
 pub const SYNC_WINDOW_MS: i64 = 6 * 60 * 60 * 1000;
 /// Versões novas de extensões que chegam numa mesma semana somam no aviso ainda não lido.
 pub const EXTENSION_UPDATES_WINDOW_MS: i64 = 7 * DAY_MS;
+
+/// Uma obra acompanhada que a fonte não deixou verificar, e por quê, na frase que a pessoa lê.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unchecked {
+    pub series_id: i64,
+    pub title: String,
+    pub reason: String,
+}
+
+/// As obras que não puderam ser verificadas, num aviso só e uma vez por obra e por dia.
+pub fn sync_failed(failed: &[Unchecked], now: i64) -> Option<NewNotification> {
+    let reason = &failed.first()?.reason;
+    let mut notice = NewNotification::new(Kind::SyncFailed).grouped(SYNC_WINDOW_MS);
+    if failed.iter().all(|work| work.reason == *reason) {
+        notice = notice.extra(json!({ "reason": reason }));
+    }
+    for work in failed {
+        notice = notice.event(Event::new(format!("sync:failed:{}:{}", work.series_id, now / DAY_MS)).item(work.title.clone()));
+    }
+    Some(notice)
+}
 
 /// Capítulos recém-descobertos de uma obra acompanhada. A chave usa o identificador da fonte, que não
 /// muda entre sincronizações, então o mesmo capítulo nunca é anunciado duas vezes.

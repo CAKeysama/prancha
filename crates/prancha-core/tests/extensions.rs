@@ -2064,6 +2064,104 @@ fn a_passing_failure_is_tried_again_only_for_the_person() {
     assert_eq!(fake.checks(), 3);
 }
 
+/// Obras acompanhadas de uma fonte do Mihon, com a leitura online ligada.
+fn core_following(fake: &FakeSuwayomi) -> (tempfile::TempDir, Arc<Core>) {
+    let (dir, core) = core_with_bridge(fake);
+    library::set_setting(&core.db(), "plugins.online", &json!(true)).unwrap();
+    for id in quick_list(&core).order {
+        sources::set_following(&core.db(), id, true).unwrap();
+    }
+    (dir, core)
+}
+
+/// Os avisos de obras que não puderam ser verificadas, do mais antigo para o mais novo.
+fn sync_notices(core: &Core) -> Vec<String> {
+    let conn = core.db();
+    let mut statement = conn.prepare("SELECT body FROM notifications WHERE kind = 'sync_failed' ORDER BY id").unwrap();
+    statement.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+fn was_checked(core: &Core, title: &str) -> bool {
+    core.db().query_row("SELECT last_checked_at IS NOT NULL FROM online_series WHERE title = ?1", [title], |r| r.get(0)).unwrap()
+}
+
+fn failing(title: &str, message: &str) -> FakeWork {
+    FakeWork { failure: Some(message.into()), ..fake_work(title, &["Ação"], &["Ação"]) }
+}
+
+#[test]
+fn a_followed_series_that_fails_says_why() {
+    let fake = FakeSuwayomi::new(vec![failing("Farol", "HTTP error 403"), fake_work("Maré", &["Ação"], &["Ação"])], Duration::ZERO);
+    let (_dir, core) = core_following(&fake);
+    assert_eq!(sources::refresh_following(&core, None).unwrap().len(), 2);
+    assert_eq!(sync_notices(&core), ["Farol não pôde ser verificada. O site recusou o acesso (erro 403)."]);
+    assert!(was_checked(&core, "Maré"), "a falha de uma não impede a outra");
+
+    sources::refresh_following(&core, None).unwrap();
+    assert_eq!(sync_notices(&core).len(), 1, "uma vez por obra e por dia");
+}
+
+#[test]
+fn a_source_that_keeps_failing_is_left_alone_and_every_series_of_it_is_reported() {
+    let works: Vec<FakeWork> = (0..5).map(|at| failing(&format!("Obra {at}"), "HTTP error 403")).collect();
+    let fake = FakeSuwayomi::new(works, Duration::ZERO);
+    let (_dir, core) = core_following(&fake);
+    sources::refresh_following(&core, None).unwrap();
+    assert_eq!(fake.checks(), 3);
+    assert_eq!(sync_notices(&core), ["5 obras acompanhadas não puderam ser verificadas. O site recusou o acesso (erro 403)."]);
+}
+
+#[test]
+fn series_that_left_the_site_do_not_stop_the_others_of_the_source() {
+    let mut works: Vec<FakeWork> = (0..3).map(|at| failing(&format!("Obra {at}"), "HTTP error 404")).collect();
+    works.push(fake_work("Viva", &["Ação"], &["Ação"]));
+    let fake = FakeSuwayomi::new(works, Duration::ZERO);
+    let (_dir, core) = core_following(&fake);
+    sources::refresh_following(&core, None).unwrap();
+    assert!(was_checked(&core, "Viva"));
+    assert!(sync_notices(&core)[0].starts_with("3 obras"));
+}
+
+#[test]
+fn the_background_check_warns_about_a_passing_failure_only_when_it_does_not_pass() {
+    let fake = FakeSuwayomi::new(vec![failing("Instável", "HTTP error 503"), fake_work("Firme", &["Ação"], &["Ação"])], Duration::ZERO);
+    let (_dir, core) = core_following(&fake);
+    let go = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    assert_eq!(sources::check_following(&core, &go, false).unwrap(), sources::FollowCheck::TryAgain);
+    assert!(sync_notices(&core).is_empty());
+    let firm = fake.works.lock().unwrap()[1].remote_id();
+    assert_eq!(fake.checks_of(&firm), 1);
+
+    fake.works.lock().unwrap()[0].failure = None;
+    assert_eq!(sources::check_following(&core, &go, false).unwrap(), sources::FollowCheck::Done);
+    assert!(sync_notices(&core).is_empty(), "a segunda tentativa respondeu");
+    assert_eq!(fake.checks_of(&firm), 1, "a que já tinha respondido não é perguntada de novo");
+
+    core.db().execute("UPDATE online_series SET last_checked_at = 1 WHERE title = 'Instável'", []).unwrap();
+    fake.works.lock().unwrap()[0].failure = Some("HTTP error 503".into());
+    assert_eq!(sources::check_following(&core, &go, true).unwrap(), sources::FollowCheck::Done);
+    assert_eq!(sync_notices(&core), ["Instável não pôde ser verificada. O site está com problema agora (erro 503)."]);
+}
+
+#[test]
+fn an_interrupted_background_check_is_not_a_failure_of_the_source() {
+    let works: Vec<FakeWork> = (0..3).map(|at| fake_work(&format!("Obra {at}"), &["Ação"], &["Ação"])).collect();
+    let fake = FakeSuwayomi::new(works, Duration::from_millis(400));
+    let (_dir, core) = core_following(&fake);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        let check = scope.spawn(|| sources::check_following(&core, &stop, true).unwrap());
+        while fake.checks() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(check.join().unwrap(), sources::FollowCheck::TryAgain);
+    });
+    assert!(sync_notices(&core).is_empty());
+    assert!(fake.checks() < 3, "o que faltava ficou para a próxima vez");
+}
+
 #[test]
 fn a_classified_series_is_not_asked_about_again() {
     let fake = FakeSuwayomi::new(vec![fake_work("Segura", &[], &["Ação"]), fake_work("Sem gêneros", &[], &[])], Duration::ZERO);

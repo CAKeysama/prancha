@@ -2,6 +2,7 @@ package app.prancha
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -23,6 +25,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
+import org.json.JSONObject
 
 /** A ponte com o núcleo em Rust (apps/android/src-tauri/src/lib.rs). */
 object PranchaNative {
@@ -30,8 +33,14 @@ object PranchaNative {
     System.loadLibrary("prancha_android_lib")
   }
 
-  /** Verifica as obras acompanhadas e devolve, em JSON, os avisos que o app mostraria: `[{id, title, body}]`. */
-  @JvmStatic external fun checkFollowing(dataDir: String, context: Context): String
+  /**
+   * Verifica as obras acompanhadas. Devolve, em JSON, os avisos que o app mostraria e se parte ficou para outra tentativa:
+   * `{notices: [{id, title, body}], again}`. Com o app aberto, as extensões dele são usadas no lugar de [extensions].
+   */
+  @JvmStatic external fun checkFollowing(dataDir: String, context: Context, extensions: MihonBackground, lastAttempt: Boolean): String
+
+  /** O Android mandou parar: a verificação em curso termina logo, sem contar como falha o que não chegou a perguntar. */
+  @JvmStatic external fun stopFollowing()
 
   /** Grava o que os widgets mostram. Devolve se faltam capas que o app aberto pode buscar com [fetchWidgetCovers]. */
   @JvmStatic external fun refreshWidgets(dataDir: String): Boolean
@@ -48,22 +57,26 @@ object PranchaNative {
 
 /**
  * Capítulos novos com o app fechado: o WorkManager roda isto a cada 6 horas, com internet e bateria boa. A
- * verificação é a mesma de Explorar; os avisos entram na central do app e, com a permissão, viram notificações.
+ * verificação é a mesma de Explorar; os avisos entram na central do app e, com a permissão, viram notificações. O que
+ * falhou de passagem ou foi interrompido é perguntado de novo dez minutos depois, antes de virar aviso.
  */
 class FollowWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
   override fun doWork(): Result {
     val dataDir = inputData.getString(DATA_DIR) ?: return Result.failure()
-    val json = try {
-      PranchaNative.checkFollowing(dataDir, applicationContext)
+    val lastAttempt = runAttemptCount >= MAX_ATTEMPTS - 1
+    val result = try {
+      JSONObject(PranchaNative.checkFollowing(dataDir, applicationContext, MihonBackground(applicationContext as Application), lastAttempt))
     } catch (e: Throwable) {
       Log.w("Prancha", "verificação das obras acompanhadas: $e")
-      return Result.retry()
+      return if (lastAttempt) Result.success() else Result.retry()
     }
-    show(JSONArray(json))
+    show(result.getJSONArray("notices"))
     // Os capítulos que chegaram agora aparecem também nos widgets.
     Widgets.update(applicationContext)
-    return Result.success()
+    return if (result.getBoolean("again") && !lastAttempt) Result.retry() else Result.success()
   }
+
+  override fun onStopped() = PranchaNative.stopFollowing()
 
   @SuppressLint("MissingPermission")
   private fun show(notices: JSONArray) {
@@ -104,6 +117,9 @@ class FollowWorker(context: Context, params: WorkerParameters) : Worker(context,
     private const val CHANNEL = "capitulos-novos"
     private const val WORK = "obras-acompanhadas"
 
+    /** A da hora marcada e mais duas. Depois disso, fica para a próxima, em 6 horas. */
+    private const val MAX_ATTEMPTS = 3
+
     /** Agenda (ou mantém) a verificação. Chamado a cada abertura do app, com a pasta de dados dele. */
     fun schedule(context: Context, dataDir: String) {
       val constraints = Constraints.Builder()
@@ -112,6 +128,7 @@ class FollowWorker(context: Context, params: WorkerParameters) : Worker(context,
         .build()
       val request = PeriodicWorkRequestBuilder<FollowWorker>(6, TimeUnit.HOURS)
         .setConstraints(constraints)
+        .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.MINUTES)
         .setInputData(workDataOf(DATA_DIR to dataDir))
         .build()
       WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
