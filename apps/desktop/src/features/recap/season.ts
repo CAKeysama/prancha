@@ -29,7 +29,7 @@ export function useRecapInvite(): number | null {
     if (!isRecapSeason(now)) return;
     let live = true;
     api
-      .recapHistory()
+      .recapHistory(false)
       .then((history) => {
         const found = history && defaultRecapYear(recapYears(history), now);
         if (live && found && !seen(found)) setYear(found);

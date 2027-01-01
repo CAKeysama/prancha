@@ -122,6 +122,14 @@ describe("conta", () => {
     await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sync.installSources")?.args.value).toBe(false));
   });
 
+  it("o Recap da conta vem ligado e pode ser desligado neste aparelho", async () => {
+    const user = await openAccount();
+    const choice = await screen.findByRole("switch", { name: /Um Recap para a conta/ });
+    expect(choice).toBeChecked();
+    await user.click(choice);
+    await waitFor(() => expect(calls.find((c) => c.cmd === "set_setting" && c.args.key === "sync.history")?.args.value).toBe(false));
+  });
+
   it("mostra o erro da última sincronização", async () => {
     handlers.account_status = () => signedIn;
     handlers.account_devices = () => [];

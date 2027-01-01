@@ -27,7 +27,7 @@ async function prepare(history: RecapHistory, year: number, now: number): Promis
   return { recap, history, images, years: recapYears(history).filter((other) => other !== year), shares: IS_ANDROID };
 }
 
-/** O Recap do ano, em tela cheia. Os dados são os deste aparelho. */
+/** O Recap do ano, em tela cheia. Com a conta, junta as leituras de todos os aparelhos. */
 export default function RecapScreen() {
   const { back } = useNav();
   useLeaveFullscreenOnClose();
@@ -41,7 +41,7 @@ export default function RecapScreen() {
   useEffect(() => {
     let live = true;
     api
-      .recapHistory()
+      .recapHistory(true)
       .then((found) => {
         if (!live) return;
         setYear(defaultRecapYear(recapYears(found), Date.now()));

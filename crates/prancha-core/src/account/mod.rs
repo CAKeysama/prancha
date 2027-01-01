@@ -347,7 +347,23 @@ impl Account {
     }
 
     pub fn export(&self) -> AppResult<Value> {
-        self.call("sync_export", json!({})).map_err(CallError::into_app)
+        let mut all = self.call("sync_export", json!({})).map_err(CallError::into_app)?;
+        // O histórico de leitura tem a própria porta, em páginas.
+        let (mut history, mut since) = (Vec::new(), 0);
+        loop {
+            let page = match self.call("sync_history_pull", json!({ "p_since": since, "p_limit": 1000 })) {
+                Err(CallError::Api(api::ApiError::Missing)) => break,
+                page => page.map_err(CallError::into_app)?,
+            };
+            history.extend(page["changes"].as_array().cloned().unwrap_or_default());
+            let next = page["next"].as_i64().unwrap_or(since);
+            if page["more"].as_bool() != Some(true) || next <= since {
+                break;
+            }
+            since = next;
+        }
+        all["history"] = Value::Array(history);
+        Ok(all)
     }
 }
 
@@ -357,7 +373,7 @@ fn forget_remote(conn: &Connection) -> AppResult<()> {
         "DELETE FROM sync_remote_series; DELETE FROM sync_remote_chapters; DELETE FROM sync_remote_items;
          UPDATE sync_state SET cursor = 0, full_push = 1, last_sync_at = NULL, last_error = NULL WHERE id = 1;",
     )?;
-    Ok(())
+    crate::sync::forget_history(conn)
 }
 
 /// O código de um endereço de volta (`...?code=...`), se for um retorno de login válido.

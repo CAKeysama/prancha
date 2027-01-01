@@ -20,6 +20,8 @@ struct Cloud {
     rows: BTreeMap<String, (i64, Value)>,
     fail: bool,
     pushes: usize,
+    history: BTreeMap<String, (i64, Value)>,
+    without_history: bool,
 }
 
 fn row_key(c: &Value) -> String {
@@ -106,6 +108,46 @@ impl Cloud {
     }
 }
 
+impl Cloud {
+    /// As regras de supabase/migrations/20270101235000_history.sql.
+    fn apply_history(&mut self, c: &Value) {
+        let all = json!("0".repeat(32));
+        let (t, merged) = match c["t"].as_str().unwrap() {
+            "work" => (format!("work|{}", c["key"]), c.clone()),
+            "gone" => {
+                let at = c["at"].as_i64();
+                self.history.retain(|_, (_, r)| r["t"] != "reading" || r["started_at"].as_i64() > at || (c["work"] != all && r["work"] != c["work"]));
+                let used: std::collections::HashSet<String> = self.history.values().filter(|(_, r)| r["t"] == "reading").map(|(_, r)| r["work"].to_string()).collect();
+                self.history.retain(|_, (_, w)| w["t"] != "work" || used.contains(&w["key"].to_string()));
+                (format!("gone|{}", c["work"]), c.clone())
+            }
+            _ => {
+                if self.history.values().any(|(_, g)| g["t"] == "gone" && (g["work"] == all || g["work"] == c["work"]) && g["at"].as_i64() >= c["started_at"].as_i64()) {
+                    return;
+                }
+                let key = format!("reading|{}", c["uid"]);
+                let mut row = c.clone();
+                if let Some((_, old)) = self.history.get(&key) {
+                    for field in ["ended_at", "active_ms", "pages"] {
+                        row[field] = json!(old[field].as_i64().max(c[field].as_i64()));
+                    }
+                    row["finished"] = json!(old["finished"] == true || c["finished"] == true);
+                    if old["moved_at"].as_i64() >= c["moved_at"].as_i64() {
+                        for field in ["work", "item", "title", "number", "moved_at"] {
+                            row[field] = old[field].clone();
+                        }
+                    }
+                }
+                (key, row)
+            }
+        };
+        if self.history.get(&t).is_none_or(|(_, old)| *old != merged) {
+            self.seq += 1;
+            self.history.insert(t, (self.seq, merged));
+        }
+    }
+}
+
 impl Remote for FakeCloud {
     fn push(&self, device: &Value, changes: &[Value]) -> Result<Value, CallError> {
         let mut cloud = self.state.lock().unwrap();
@@ -129,6 +171,30 @@ impl Remote for FakeCloud {
         rows.truncate(limit as usize);
         let next = rows.last().map_or(since, |(seq, _)| *seq);
         Ok(json!({ "changes": rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(), "next": next, "more": more, "reset": false, "server_time": now_ms() }))
+    }
+
+    fn history_push(&self, changes: &[Value]) -> Result<Value, CallError> {
+        let mut cloud = self.state.lock().unwrap();
+        if cloud.without_history {
+            return Err(CallError::Api(crate::account::api::ApiError::Missing));
+        }
+        for change in changes {
+            cloud.apply_history(change);
+        }
+        Ok(json!({ "applied": changes.len(), "skipped": 0 }))
+    }
+
+    fn history_pull(&self, since: i64, _: u32) -> Result<Value, CallError> {
+        let cloud = self.state.lock().unwrap();
+        if cloud.without_history {
+            return Err(CallError::Api(crate::account::api::ApiError::Missing));
+        }
+        let mut rows: Vec<&(i64, Value)> = cloud.history.values().filter(|(seq, _)| *seq > since).collect();
+        rows.sort_by_key(|(seq, _)| *seq);
+        // Páginas de três, para passar por mais de uma.
+        let more = rows.len() > 3;
+        rows.truncate(3);
+        Ok(json!({ "changes": rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(), "next": rows.last().map_or(since, |(seq, _)| *seq), "more": more }))
     }
 }
 
@@ -276,6 +342,12 @@ fn uma_falha_no_envio_mantem_a_fila_e_o_erro() {
         }
         fn pull(&self, since: i64, limit: u32) -> Result<Value, CallError> {
             self.0.pull(since, limit)
+        }
+        fn history_push(&self, changes: &[Value]) -> Result<Value, CallError> {
+            self.0.history_push(changes)
+        }
+        fn history_pull(&self, since: i64, limit: u32) -> Result<Value, CallError> {
+            self.0.history_pull(since, limit)
         }
     }
     let mut conn = db::open(&pc.paths.db).unwrap();
@@ -496,4 +568,189 @@ fn lotes_respeitam_os_limites_da_nuvem() {
     assert_eq!(batches.iter().map(Vec::len).sum::<usize>(), 1200);
     assert!(batches.iter().all(|b| b.len() <= MAX_BATCH && serde_json::to_string(b).unwrap().len() <= MAX_BATCH_BYTES + 2));
     assert_eq!(batches[0][0]["id"], json!("0"), "a ordem fica");
+}
+
+// ---------------------------------------------------------------------------
+// Histórico de leitura: uma conta, um Recap
+// ---------------------------------------------------------------------------
+
+const DAY: i64 = 86_400_000;
+
+fn log(core: &Core, uid: &str, target: crate::bookmarks::Target, started_at: i64, minutes: i64) {
+    let entry = crate::reading_log::Entry {
+        uid: uid.into(),
+        target,
+        started_at,
+        ended_at: started_at + minutes * 60_000,
+        active_ms: minutes * 60_000,
+        pages: 9,
+        page_count: 20,
+        finished: true,
+        mode: Some("webtoon".into()),
+        utc_offset: -180,
+    };
+    crate::reading_log::record(&mut core.db(), &entry).unwrap();
+}
+
+/// O que o Recap lê, sem os números internos de cada banco.
+fn recap(core: &Core) -> Vec<(String, String, i64, Option<i64>, bool)> {
+    let history = crate::recap::history(&core.db()).unwrap();
+    history.readings.iter().map(|r| (history.works[r.0].title.clone(), history.items[r.1].title.clone(), r.2, r.4, r.6)).collect()
+}
+
+fn add_comic(core: &Core) -> i64 {
+    core.db()
+        .execute("INSERT INTO comics (path, file_name, format, fingerprint, title, added_at, updated_at) VALUES ('/a.pdf', 'a.pdf', 'pdf', 'digital', 'HQ do PC', 1, 1)", [])
+        .unwrap();
+    core.db().query_row("SELECT id FROM comics WHERE fingerprint = 'digital'", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn o_recap_fica_igual_nos_dois_aparelhos_e_nada_conta_duas_vezes() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    let (_a, pc, pc_series) = device();
+    let (_b, phone, phone_series) = device();
+    let start = now_ms() - 30 * DAY;
+    log(&pc, "pc-1", Target::Chapter { id: chapter(&pc, pc_series, "cap-1") }, start, 10);
+    log(&pc, "pc-2", Target::Comic { id: add_comic(&pc) }, start + DAY, 20);
+    // O mesmo capítulo relido no celular é outra leitura do mesmo item.
+    log(&phone, "cel-1", Target::Chapter { id: chapter(&phone, phone_series, "cap-1") }, start + 2 * DAY, 5);
+    log(&phone, "cel-2", Target::Chapter { id: chapter(&phone, phone_series, "cap-2") }, start + 3 * DAY, 7);
+    for _ in 0..3 {
+        sync(&pc, &cloud);
+        sync(&phone, &cloud);
+    }
+    assert_eq!(recap(&pc).len(), 4);
+    assert_eq!(recap(&pc), recap(&phone));
+    let history = crate::recap::history(&phone.db()).unwrap();
+    assert_eq!((history.works.len(), history.items.len()), (2, 3), "a mesma obra e o mesmo capítulo são um só");
+
+    // A leitura aberta cresce depois de ter subido: os dois veem o valor novo, na mesma linha.
+    log(&pc, "pc-1", Target::Chapter { id: chapter(&pc, pc_series, "cap-1") }, start, 15);
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    assert_eq!(recap(&phone)[0].3, Some(15 * 60_000));
+    assert_eq!(recap(&pc), recap(&phone));
+}
+
+#[test]
+fn apagar_o_historico_apaga_nos_dois_e_o_antigo_nao_volta() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    let (_a, pc, pc_series) = device();
+    let (_b, phone, phone_series) = device();
+    let start = now_ms() - 30 * DAY;
+    log(&pc, "pc-1", Target::Chapter { id: chapter(&pc, pc_series, "cap-1") }, start, 10);
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    assert_eq!(recap(&phone).len(), 1);
+    // O celular leu sem internet, antes de o PC apagar.
+    log(&phone, "cel-1", Target::Chapter { id: chapter(&phone, phone_series, "cap-2") }, start + DAY, 10);
+    crate::reading_log::clear(&mut pc.db()).unwrap();
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    sync(&pc, &cloud);
+    assert!(recap(&pc).is_empty() && recap(&phone).is_empty(), "{:?} {:?}", recap(&pc), recap(&phone));
+    log(&phone, "cel-2", Target::Chapter { id: chapter(&phone, phone_series, "cap-3") }, now_ms() + 1, 1);
+    sync(&phone, &cloud);
+    sync(&pc, &cloud);
+    assert_eq!(recap(&pc).len(), 1);
+}
+
+#[test]
+fn a_leitura_que_chega_antes_da_ficha_da_obra_espera_por_ela() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    let (_a, pc, pc_series) = device();
+    let (_b, phone, _) = device();
+    for n in 1..=3 {
+        log(&pc, &format!("pc-{n}"), Target::Chapter { id: chapter(&pc, pc_series, &format!("cap-{n}")) }, now_ms() - n * DAY, 10);
+    }
+    log(&pc, "hq", Target::Comic { id: add_comic(&pc) }, now_ms() - 9 * DAY, 10);
+    sync(&pc, &cloud);
+    {
+        // As fichas mudaram depois das leituras: na nuvem, passam para o fim da fila.
+        let mut state = cloud.state.lock().unwrap();
+        let works: Vec<String> = state.history.keys().filter(|k| k.starts_with("work")).cloned().collect();
+        for key in works {
+            state.seq += 1;
+            let seq = state.seq;
+            state.history.get_mut(&key).unwrap().0 = seq;
+        }
+    }
+    sync(&phone, &cloud);
+    assert_eq!(recap(&pc), recap(&phone));
+    assert_eq!(phone.db().query_row("SELECT count(*) FROM sync_history_waiting", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[test]
+fn desligado_ou_sem_o_historico_na_nuvem_o_recap_e_so_do_aparelho() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    cloud.state.lock().unwrap().without_history = true;
+    let (_a, pc, pc_series) = device();
+    let (_b, phone, _) = device();
+    sources::set_favorite(&pc.db(), pc_series, true).unwrap();
+    log(&pc, "pc-1", Target::Chapter { id: chapter(&pc, pc_series, "cap-1") }, now_ms() - DAY, 10);
+    assert!(sync(&pc, &cloud).pushed > 0, "o resto da sincronização continua");
+    assert_eq!(pc.db().query_row("SELECT last_error FROM sync_state", [], |r| r.get::<_, Option<String>>(0)).unwrap(), None);
+
+    // A nuvem ganhou o histórico: o que esperava sobe. No celular ele está desligado.
+    cloud.state.lock().unwrap().without_history = false;
+    crate::library::set_setting(&phone.db(), "sync.history", &json!(false)).unwrap();
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    assert!(recap(&phone).is_empty());
+    crate::library::set_setting(&phone.db(), "sync.history", &json!(true)).unwrap();
+    sync(&phone, &cloud);
+    assert_eq!(recap(&phone), recap(&pc));
+
+    // Apagar com ele desligado é só deste aparelho.
+    crate::library::set_setting(&phone.db(), "sync.history", &json!(false)).unwrap();
+    crate::reading_log::clear(&mut phone.db()).unwrap();
+    sync(&phone, &cloud);
+    sync(&pc, &cloud);
+    assert_eq!((recap(&phone).len(), recap(&pc).len()), (0, 1));
+}
+
+#[test]
+fn trocar_de_fonte_num_aparelho_junta_o_historico_no_outro() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    let (_a, pc, pc_series) = device();
+    let (_b, phone, _) = device();
+    log(&pc, "pc-1", Target::Chapter { id: chapter(&pc, pc_series, "cap-1") }, now_ms() - DAY, 10);
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    {
+        let conn = pc.db();
+        conn.execute("INSERT INTO online_series (extension_id, source_id, remote_id, title, created_at, updated_at) VALUES (?1, 'outra', 'obra-x', 'Obra nova', 1000, 1000)", [EXTENSION]).unwrap();
+        let new = conn.last_insert_rowid();
+        crate::reading_log::carry(&conn, pc_series, new).unwrap();
+    }
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    assert_eq!(recap(&phone)[0].0, "Obra nova");
+    assert_eq!(recap(&phone), recap(&pc));
+    assert_eq!(phone.db().query_row("SELECT count(*) FROM reading_works", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+}
+
+#[test]
+fn apagar_uma_obra_nao_tira_as_fichas_de_um_envio_grande() {
+    use crate::bookmarks::Target;
+    let cloud = FakeCloud::default();
+    let (_a, pc, series) = device();
+    let (_b, phone, _) = device();
+    sync(&phone, &cloud);
+    let cap = chapter(&pc, series, "cap-1");
+    for n in 0..520 {
+        log(&pc, &format!("pc-{n}"), Target::Chapter { id: cap }, now_ms() - DAY - n * 60_000, 1);
+    }
+    log(&pc, "hq", Target::Comic { id: add_comic(&pc) }, now_ms() - DAY, 10);
+    super::history_gone(&pc.db(), Some("[\"coleção\",\"outra\"]")).unwrap();
+    sync(&pc, &cloud);
+    sync(&phone, &cloud);
+    assert_eq!(recap(&phone).len(), 521);
+    assert_eq!(recap(&phone), recap(&pc));
 }

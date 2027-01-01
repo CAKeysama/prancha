@@ -1,11 +1,12 @@
-//! Histórico de leitura, guardado só neste aparelho para o Recap do ano (migração 0018).
+//! Histórico de leitura, para o Recap do ano (migração 0018).
 //!
 //! Uma linha por leitura de um capítulo ou de uma HQ. Quem mede é o leitor (`packages/shared/src/domain/reading-log.ts`):
 //! tempo lendo sem as pausas, páginas que passaram pela tela e modo. Ele grava a mesma leitura várias vezes enquanto ela
 //! acontece, pelo `uid`, e por isso uma queda perde no máximo meio minuto.
 //!
 //! O histórico não aponta para as obras nem para os arquivos: leva uma ficha própria, que continua depois de a obra sair
-//! da biblioteca. Não muda estado de leitura nem progresso, e não entra na sincronização.
+//! da biblioteca. Não muda estado de leitura nem progresso. Com a conta do Prancha, ele se junta ao dos outros
+//! aparelhos (sync/history.rs).
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
@@ -15,7 +16,7 @@ use crate::db::now_ms;
 use crate::error::{AppError, AppResult};
 use crate::text::fold;
 
-const MODES: [&str; 5] = ["single", "double", "vertical", "webtoon", "guided"];
+pub(crate) const MODES: [&str; 5] = ["single", "double", "vertical", "webtoon", "guided"];
 /// O maior fuso que existe, em minutos.
 const MAX_OFFSET: i64 = 14 * 60;
 
@@ -142,13 +143,16 @@ pub fn carry(conn: &Connection, from: i64, to: i64) -> AppResult<()> {
 
 /// Uma obra bloqueada não fica nem no histórico.
 pub fn forget(conn: &Connection, extension_id: &str, source_id: &str, remote_id: &str) -> AppResult<()> {
-    conn.execute("DELETE FROM reading_works WHERE work_key = json_array('série', ?1, ?2, ?3)", [extension_id, source_id, remote_id])?;
+    let address: String = conn.query_row("SELECT json_array('série', ?1, ?2, ?3)", [extension_id, source_id, remote_id], |r| r.get(0))?;
+    crate::sync::history_gone(conn, Some(&address))?;
+    conn.execute("DELETE FROM reading_works WHERE work_key = ?1", [address])?;
     Ok(())
 }
 
-/// Apaga o histórico todo. Estado de leitura, progresso e a sessão aberta agora não mudam.
+/// Apaga o histórico todo, aqui e na conta. Estado de leitura, progresso e a sessão aberta agora não mudam.
 pub fn clear(conn: &mut Connection) -> AppResult<()> {
     let tx = conn.transaction()?;
+    crate::sync::history_gone(&tx, None)?;
     tx.execute("DELETE FROM reading_works", [])?;
     tx.execute("DELETE FROM reading_sessions WHERE ended_at IS NOT NULL", [])?;
     tx.commit()?;

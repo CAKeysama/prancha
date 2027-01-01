@@ -1,6 +1,6 @@
 // O que entra no histórico de leitura, para o Recap do ano: tempo lendo, páginas vistas, modo e se chegou ao fim.
 // Regras puras, com o instante sempre dado por quem chama (packages/shared/tests/reading-log.test.ts).
-// Quem grava é crates/prancha-core/src/reading_log.rs, só neste aparelho.
+// Quem grava é crates/prancha-core/src/reading_log.rs; com a conta, as leituras de todos os aparelhos se juntam.
 
 import { targetKey, type BookmarkTarget } from "./bookmarks";
 import type { View } from "./reading-lifecycle";

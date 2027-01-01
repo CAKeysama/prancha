@@ -242,10 +242,11 @@ export const api = {
   seriesBookmarks: (id: number) => call<SeriesBookmark[]>("series_bookmarks", { id }),
   bookmarksList: (target: BookmarkTarget) => call<Bookmark[]>("bookmarks_list", { target }),
   bookmarkToggle: (target: BookmarkTarget, pageIndex: number) => call<boolean>("bookmark_toggle", { target, pageIndex }),
-  /** O que o leitor mediu da leitura de agora, para o Recap. Fica só neste aparelho. */
+  /** O que o leitor mediu da leitura de agora, para o Recap. */
   readingLogRecord: (entry: ReadingLogEntry) => call<void>("reading_log_record", { entry }),
   readingLogClear: () => call<void>("reading_log_clear"),
-  recapHistory: () => call<RecapHistory>("recap_history"),
+  /** `refresh`: antes, traz as leituras dos outros aparelhos da conta. */
+  recapHistory: (refresh: boolean) => call<RecapHistory>("recap_history", { refresh }),
   /** `png` em base64. `false` quando a pessoa cancela. */
   recapImageSave: (year: number, png: string) => call<boolean>("recap_image_save", { year, png }),
   /** Só no Android. */

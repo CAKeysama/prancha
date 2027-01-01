@@ -1998,10 +1998,17 @@ pub async fn reading_log_clear(state: S<'_>) -> AppResult<()> {
     changing(&state, move |c| crate::reading_log::clear(&mut c.db())).await
 }
 
-/// O histórico todo, para o Recap do ano. As contas são da interface.
+/// O histórico todo, para o Recap do ano. `refresh`: antes, traz o dos outros aparelhos da conta. As contas são da interface.
 #[tauri::command]
-pub async fn recap_history(state: S<'_>) -> AppResult<crate::recap::History> {
-    blocking(&state, |c| crate::recap::history(&c.db())).await
+pub async fn recap_history(state: S<'_>, refresh: bool) -> AppResult<crate::recap::History> {
+    let core = state.inner().clone();
+    blocking(&state, move |c| {
+        if refresh {
+            crate::sync::refresh_history(&core, std::time::Duration::from_secs(6));
+        }
+        crate::recap::history(&c.db())
+    })
+    .await
 }
 
 /// A imagem do Recap (PNG em base64) num arquivo só dela, com o nome que a pessoa vai ver.

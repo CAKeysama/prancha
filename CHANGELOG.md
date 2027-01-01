@@ -12,8 +12,7 @@ O Recap do ano chegou, no PC e no Android.
 - **Recap do ano**: seu ano de leitura em telas animadas, com os seus números e as capas do que você leu: a obra do ano, as mais lidas, autores, gêneros, o horário em que você mais lê, a maior sequência de dias e o seu perfil de leitor, entre onze. No Início até o fim de janeiro, e sempre no menu (no celular, em **Mais**).
 - **Imagem para compartilhar**: a última tela do Recap vira uma imagem. No PC, salve ou copie. No Android, ela vai para a galeria ou direto para outro app.
 - **Recap de 2026**: o Prancha guarda as leituras desde novembro, sem o tempo de cada uma. Por isso esse Recap conta capítulos, e o de 2027 já conta horas.
-
-Cada aparelho monta o Recap com o que foi lido nele, e nada é enviado.
+- **Uma conta, um Recap**: com a conta do Prancha, as leituras do PC e do celular se juntam, e o Recap é o mesmo nos dois. Para isso, vão para a sua conta a obra, o capítulo, a hora e o tempo de cada leitura, inclusive o título das suas HQs. Arquivos e páginas nunca sobem. Dá para desligar em Configurações › Conta, e sem conta tudo fica só no aparelho.
 
 ## [0.25.1] - 2027-01-01
 

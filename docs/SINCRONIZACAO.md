@@ -2,7 +2,7 @@
 
 **Estado:** no ar desde a 0.14.0. O banco está em [`supabase/migrations/20261115220000_sync.sql`](../supabase/migrations/20261115220000_sync.sql); o login em [`crates/prancha-core/src/account/`](../crates/prancha-core/src/account/) e a sincronização em [`crates/prancha-core/src/sync/`](../crates/prancha-core/src/sync/).
 
-A sincronização deixa a pessoa ler um capítulo online no PC e continuar no celular de onde parou. É opcional e só funciona com conta (Google ou Discord). Vai para a nuvem só o que é preciso para continuar a leitura online:
+A sincronização deixa a pessoa ler um capítulo online no PC e continuar no celular de onde parou. É opcional e só funciona com conta (Google ou Discord). Vai para a nuvem só o que é preciso para continuar a leitura online e para o Recap do ano ser o mesmo em todos os aparelhos:
 
 | Sobe | Não sobe |
 |---|---|
@@ -11,7 +11,8 @@ A sincronização deixa a pessoa ler um capítulo online no PC e continuar no ce
 | Obras das fontes na biblioteca: acompanhando, favorita, ordem, modo de leitura, título e endereço da capa | Lista de capítulos, sinopse e gêneros (cada aparelho busca na fonte) |
 | Estado de cada capítulo: iniciado, lido ou não lido, novidade vista | Dados que as extensões guardam (`extension_storage`), que podem ter logins de sites |
 | Posição no capítulo (página, total, rolagem) | Tokens do MyAnimeList |
-| Pastas da biblioteca e associações manuais com o MyAnimeList | Sessões do leitor, histórico de leitura (Recap), preferências globais, telemetria |
+| Pastas da biblioteca e associações manuais com o MyAnimeList | Sessões do leitor, preferências globais, telemetria |
+| Histórico de leitura do Recap, inclusive o título, o autor e os gêneros das HQs locais | Arquivos, páginas, capas e pastas das HQs locais |
 
 ## Identidade das obras e dos capítulos
 
@@ -31,6 +32,8 @@ O app fala direto com o Supabase, com a chave pública (anon) e o token da pesso
 | `sync_push` | `p_device` `{id, name, platform, version}` e `p_changes` (lista de até 500 mudanças, 256 KB) | `{applied, skipped, cursor}` |
 | `sync_pull` | `p_since` (cursor) e `p_limit` (até 1000) | `{changes, next, more, reset, server_time}` |
 | `sync_devices` / `sync_remove_device` | / `p_id` | lista de aparelhos / `true` se removeu |
+| `sync_history_push` | `p_changes` (até 500 mudanças, 256 KB) | `{applied, skipped}` |
+| `sync_history_pull` | `p_since` e `p_limit` (até 1000) | `{changes, next, more}` |
 | `sync_export` | | `{exported_at, devices, items}` |
 | `sync_forget_me` | | apaga os dados e a conta de login |
 
@@ -82,17 +85,34 @@ Uma conclusão que chega pela sincronização não entra na fila do MyAnimeList:
 - **Remoção:** tirar a obra da biblioteca sobe `removed`, e no outro aparelho ela sai da biblioteca (como "Remover da biblioteca") se a remoção for mais nova que tudo o que foi feito com ela lá.
 - **Pastas:** uma pasta que chega com o mesmo nome de uma pasta local que nunca subiu vira a mesma pasta. Uma pasta apagada em outro aparelho que tem HQs deste aparelho fica, sem as obras das fontes.
 
+## Histórico de leitura (Recap)
+
+Uma conta tem um Recap só. O histórico tem tabelas, funções e cursor próprios ([`20270101235000_history.sql`](../supabase/migrations/20270101235000_history.sql), [`history.rs`](../crates/prancha-core/src/sync/history.rs), migração local 0019), e roda depois do ciclo da biblioteca.
+
+| `t` | Chave | Campos |
+|---|---|---|
+| `work` | `key` | `kind` (`series` ou `comic`), `address`, `title`, `author`, `genres`, `cover_url`, `at` |
+| `reading` | `uid` | `work`, `item`, `title`, `number`, `started_at`, `ended_at`, `active_ms`, `pages`, `page_count`, `finished`, `mode`, `platform`, `utc_offset`, `moved_at` |
+| `gone` | `work` (ou 32 zeros: tudo) | `at` |
+
+- **Nada conta duas vezes:** a leitura tem um `uid` do aparelho onde aconteceu, e recebê-la de novo atualiza a mesma linha de `reading_log`. Fim, tempo e páginas ficam com o maior valor. Obra e capítulo mudam só ao trocar de fonte, e vale o `moved_at` mais novo.
+- **Mesma obra, mesma ficha:** `key` é o BLAKE3 de `address` (`reading_works.work_key`), cortado em 16 bytes. Uma HQ local se reconhece pela impressão digital do arquivo; uma obra do Mihon ainda com o número antigo espera a troca pelo endereço.
+- **Envio:** uma leitura sobe quando termina ou depois de 2 minutos parada (`reading_log.unsent`). Uma leitura que chega antes da ficha da obra espera em `sync_history_waiting`.
+- **Apagar:** apagar o histórico, ou tirar dele uma obra bloqueada, sobe `gone`, que apaga as leituras começadas até ali em todos os aparelhos e impede que voltem de um que estava sem internet.
+- **Desligado** (`sync.history`, uma escolha de cada aparelho): nada sobe nem chega, e apagar vale só para o aparelho. Ligar de novo confere tudo desde o começo.
+- **Nuvem sem as funções:** o app segue só com o histórico do aparelho, sem erro, e envia quando elas existirem.
+
 ## Limites
 
-Por conta: 120 chamadas por minuto, 20 aparelhos, 5.000 obras, 50.000 capítulos, 200 repositórios, 1.000 extensões e 500 pastas. Passar de um limite recusa o envio com uma mensagem para a pessoa.
+Por conta: 120 chamadas por minuto, 20 aparelhos, 5.000 obras, 50.000 capítulos, 200 repositórios, 1.000 extensões, 500 pastas, 100.000 leituras e 10.000 obras no histórico. Passar de um limite recusa o envio com uma mensagem para a pessoa.
 
 ## Privacidade
 
-Estes dados são pessoais e ligados a uma conta, ao contrário da telemetria. As tabelas ficam no schema `sync`, fora da API, com RLS ligada; as funções só enxergam as linhas de `auth.uid()`. Nenhuma tabela liga a instalação da telemetria à conta, e o painel admin não lê o schema `sync`. A pessoa baixa tudo (`sync_export`) e apaga a conta (`sync_forget_me`) pelo app. Ver [PRIVACIDADE.md](PRIVACIDADE.md).
+Estes dados são pessoais e ligados a uma conta, ao contrário da telemetria. As tabelas ficam no schema `sync`, fora da API, com RLS ligada; as funções só enxergam as linhas de `auth.uid()`. Nenhuma tabela liga a instalação da telemetria à conta, e o painel admin não lê o schema `sync`. A pessoa baixa tudo (`sync_export` e o histórico, por `sync_history_pull`) e apaga a conta (`sync_forget_me`) pelo app. Ver [PRIVACIDADE.md](PRIVACIDADE.md).
 
 ## Testes
 
-`bash supabase/tests/run.sh` sobe um Postgres vazio, aplica as migrações e roda [`supabase/tests/sync.test.sql`](../supabase/tests/sync.test.sql): permissões, isolamento entre contas, cada regra de conflito, remoções, páginas do pull, limpeza com `reset`, limites, exportação e exclusão. O CI roda o mesmo script.
+`bash supabase/tests/run.sh` sobe um Postgres vazio, aplica as migrações e roda [`supabase/tests/sync.test.sql`](../supabase/tests/sync.test.sql): permissões, isolamento entre contas, cada regra de conflito, remoções, páginas do pull, limpeza com `reset`, limites, exportação e exclusão; e [`history.test.sql`](../supabase/tests/history.test.sql), para o histórico. O CI roda o mesmo script.
 
 ## Configurar o login (uma vez, no painel)
 

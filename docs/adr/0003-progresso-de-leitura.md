@@ -36,7 +36,7 @@ A posição continua onde estava (`chapter_progress`, ou `reading_progress` quan
 
 `reading_sessions` é temporária: as sessões encerradas saem depois de 180 dias, e saem junto com a obra. O que fica para o Recap do ano está em `reading_log` e `reading_works` (migração 0018, `crates/prancha-core/src/reading_log.rs`), que não têm chave para obras, capítulos nem HQs e por isso sobrevivem a tirar a obra da biblioteca, trocar de fonte ou apagar o arquivo.
 
-Quem mede é `packages/shared/src/domain/reading-log.ts`, o mesmo para capítulos das fontes e HQs da biblioteca: o tempo só anda com a janela visível e até 3 min sem ninguém mexer no leitor; depois de 30 min parado, ou da meia-noite, continuar é outra leitura. A leitura em andamento é gravada a cada 30 s, sempre na mesma linha (`uid`). O histórico não decide estado de leitura nem progresso.
+Quem mede é `packages/shared/src/domain/reading-log.ts`, o mesmo para capítulos das fontes e HQs da biblioteca: o tempo só anda com a janela visível e até 3 min sem ninguém mexer no leitor; depois de 30 min parado, ou da meia-noite, continuar é outra leitura. A leitura em andamento é gravada a cada 30 s, sempre na mesma linha (`uid`). O histórico não decide estado de leitura nem progresso. Com a conta do Prancha, ele se junta ao dos outros aparelhos pelo `uid`, e uma leitura nunca conta duas vezes ([SINCRONIZACAO.md](../SINCRONIZACAO.md)).
 
 ### Quem decide o que é ler
 

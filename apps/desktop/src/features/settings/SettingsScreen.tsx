@@ -296,7 +296,7 @@ const CACHE_TEXT: Record<ClearKind, { title: string; confirm: string; body: stri
   covers: { title: "Limpar as miniaturas?", confirm: "Limpar miniaturas", body: "As capas são recriadas em segundo plano. HQs, favoritos, coleções e progresso não mudam.", done: "Miniaturas removidas" },
   pages: { title: "Limpar o cache de páginas?", confirm: "Limpar cache", body: "As próximas aberturas de arquivos CBR e CB7 podem demorar um pouco mais. Nada mais é alterado.", done: "Cache de páginas limpo" },
   online: { title: "Limpar as páginas lidas online?", confirm: "Limpar páginas", body: "Os capítulos lidos voltam a ser buscados na fonte. Capítulos baixados e o progresso não mudam.", done: "Páginas online removidas" },
-  history: { title: "Apagar o histórico de leitura?", confirm: "Apagar histórico", body: "O Recap do ano recomeça do zero neste aparelho. Progresso e capítulos lidos não mudam.", done: "Histórico de leitura apagado" },
+  history: { title: "Apagar o histórico de leitura?", confirm: "Apagar histórico", body: "O Recap do ano recomeça do zero, também nos outros aparelhos da sua conta. Progresso e capítulos lidos não mudam.", done: "Histórico de leitura apagado" },
 };
 
 function StorageSection() {
@@ -378,7 +378,7 @@ function StorageSection() {
           Limpar páginas online
         </Button>
       </SettingRow>
-      <SettingRow id="apagar-historico" label="Apagar histórico de leitura" description="O que você leu e por quanto tempo, guardado só neste aparelho para o Recap do ano.">
+      <SettingRow id="apagar-historico" label="Apagar histórico de leitura" description="O que você leu e por quanto tempo, guardado para o Recap do ano.">
         <Button phoneIconOnly icon={Trash2} loading={busy === "history"} onClick={() => setConfirm("history")}>
           Apagar histórico
         </Button>
