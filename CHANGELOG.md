@@ -13,6 +13,14 @@ O Prancha começa a guardar, só no seu aparelho, o que você lê em 2027, para 
 - **Histórico que não se perde**: as leituras não somem mais depois de 180 dias, nem quando você tira a obra da biblioteca ou troca de fonte. O que já estava registrado foi aproveitado.
 - **Apagar histórico de leitura**: em Configurações › Armazenamento, sem mexer no progresso nem nos capítulos lidos. Nada do histórico é enviado: nem pela telemetria, nem pela sincronização.
 
+## [0.23.3] - 2027-01-01
+
+O instalador do Windows agora tem o ícone do Prancha, com o símbolo de download.
+
+### Melhorias
+
+- **Ícone do instalador (Windows)**: o arquivo que você baixa mostra o ícone do Prancha com uma seta de download, em vez do ícone genérico. O desinstalador também ganhou o ícone do Prancha.
+
 ## [0.23.2] - 2026-12-28
 
 Nada muda no aplicativo: correções no painel interno da telemetria.
