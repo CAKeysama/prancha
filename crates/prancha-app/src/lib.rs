@@ -222,15 +222,9 @@ pub fn run(context: tauri::Context<tauri::Wry>) {
                     connect_native_notifications(app.handle(), &core);
                     #[cfg(not(target_os = "android"))]
                     start_solver(app.handle(), &core);
-                    // No Android, as extensões do Mihon usam o DNS escolhido desde a abertura, como as do Prancha.
+                    // No Android, as extensões do Mihon usam o DNS e a passagem automática escolhidos desde a abertura.
                     #[cfg(target_os = "android")]
-                    {
-                        let dns = library::get_setting(&core.db(), extensions::doh::SETTING).ok().flatten();
-                        extensions::mihon::set_dns(dns.as_ref().and_then(|v| v.as_str()));
-                        // E a passagem automática da verificação, ligada por padrão como no Windows e no Mihon.
-                        let auto = library::get_setting(&core.db(), "sources.autoVerify").ok().flatten();
-                        extensions::mihon::set_auto_verify(auto.and_then(|v| v.as_bool()).unwrap_or(true));
-                    }
+                    extensions::mihon::apply_settings(&core);
                     start_telemetry(app, &core);
                     core.mal.spawn();
                     sync::Sync::spawn(core.clone());

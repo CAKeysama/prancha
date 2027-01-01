@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -40,11 +40,21 @@ pub trait Host: Send + Sync {
     fn call(&self, command: &str, args: Value) -> Result<Value, String>;
 }
 
-static HOST: OnceLock<Arc<dyn Host>> = OnceLock::new();
+static HOST: RwLock<Option<Arc<dyn Host>>> = RwLock::new(None);
 
-/// O app Android registra o plugin ao iniciar.
+fn host() -> Option<Arc<dyn Host>> {
+    HOST.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// O app Android registra o plugin ao iniciar. Vale mais que o de [`register_background`], que pode ter chegado antes:
+/// só o plugin tem a tela, para a verificação anti-robô.
 pub fn register(host: Arc<dyn Host>) {
-    let _ = HOST.set(host);
+    *HOST.write().unwrap_or_else(|e| e.into_inner()) = Some(host);
+}
+
+/// O acesso às extensões sem a tela do app, para a verificação em segundo plano. Com o app aberto, nada muda.
+pub fn register_background(host: Arc<dyn Host>) {
+    HOST.write().unwrap_or_else(|e| e.into_inner()).get_or_insert(host);
 }
 
 /// Nada a guardar: o lado Kotlin mantém as extensões carregadas. Existe para o `Core` ser o mesmo nas duas plataformas.
@@ -72,7 +82,7 @@ fn call(command: &str, args: Value, cancel: Option<&Cancel>) -> AppResult<Value>
 
 /// Como `call`, com o erro que veio do lado Kotlin descrito por quem chama.
 fn call_with(command: &str, args: Value, cancel: Option<&Cancel>, on_error: impl FnOnce(&str) -> AppError) -> AppResult<Value> {
-    let host = HOST.get().cloned().ok_or_else(|| failed("component_missing", "As extensões do Mihon não estão disponíveis nesta versão do app."))?;
+    let host = host().ok_or_else(|| failed("component_missing", "As extensões do Mihon não estão disponíveis nesta versão do app."))?;
     let (sender, receiver) = mpsc::channel();
     let name = command.to_string();
     std::thread::spawn(move || {
@@ -176,7 +186,7 @@ pub fn install_extension(core: &Core, _repository_url: &str, fingerprint: &str, 
 /// O DNS das extensões (`sources.dns`), como o túnel do Suwayomi no Windows: o lado Kotlin troca o resolvedor do
 /// cliente HTTP que as fontes já têm (`PranchaDns`). Sem o plugin (testes), não há o que trocar.
 pub fn set_dns(setting: Option<&str>) {
-    if HOST.get().is_none() {
+    if host().is_none() {
         return;
     }
     let provider = match setting {
@@ -191,7 +201,7 @@ pub fn set_dns(setting: Option<&str>) {
 /// "Passar sozinho pela verificação anti-robô" (`sources.autoVerify`), como a janela fora da tela no Windows: o lado
 /// Kotlin liga e desliga a passagem do Mihon (`CloudflareInterceptor`) na hora. Sem o plugin (testes), nada a fazer.
 pub fn set_auto_verify(enabled: bool) {
-    if HOST.get().is_none() {
+    if host().is_none() {
         return;
     }
     if let Err(e) = call("autoVerify", json!({ "enabled": enabled }), None) {
@@ -199,9 +209,19 @@ pub fn set_auto_verify(enabled: bool) {
     }
 }
 
+/// As duas escolhas da pessoa que valem para as extensões. Cada processo começa sem elas: o app as aplica ao abrir, e a
+/// verificação em segundo plano, antes de consultar as fontes.
+pub fn apply_settings(core: &Core) {
+    let setting = |key: &str| crate::library::get_setting(&core.db(), key).ok().flatten();
+    let dns = setting(super::doh::SETTING);
+    set_dns(dns.as_ref().and_then(Value::as_str));
+    // A passagem automática vem ligada, como no Windows e no Mihon.
+    set_auto_verify(setting("sources.autoVerify").and_then(|v| v.as_bool()).unwrap_or(true));
+}
+
 /// Apaga os cookies dos sites no navegador do sistema, que as extensões usam ("Limpar cookies" do Mihon).
 pub fn clear_cookies() -> AppResult<()> {
-    if HOST.get().is_none() {
+    if host().is_none() {
         return Ok(());
     }
     call("clearCookies", json!({}), None).map(|_| ())
@@ -209,7 +229,7 @@ pub fn clear_cookies() -> AppResult<()> {
 
 /// As extensões já podem ser chamadas.
 pub fn available(_core: &Core) -> bool {
-    HOST.get().is_some()
+    host().is_some()
 }
 
 pub fn can_install(core: &Core) -> bool {
@@ -232,7 +252,7 @@ pub fn cover_of(_remote_id: &str) -> Option<String> {
 
 /// Carrega as extensões antes de alguém precisar delas: a primeira consulta não espera por isso.
 pub fn warm(_core: &Core) -> AppResult<()> {
-    if HOST.get().is_none() { Ok(()) } else { call("warm", json!({}), None).map(|_| ()) }
+    if host().is_none() { Ok(()) } else { call("warm", json!({}), None).map(|_| ()) }
 }
 
 /// Nada fica rodando à parte para parar: as extensões estão dentro do app.
@@ -247,7 +267,7 @@ pub fn uninstall_extension(_core: &Core, extension_id: &str) {
 /// A tela do site para a pessoa passar pela verificação. Os cookies ficam no navegador do sistema, que as extensões
 /// usam, então não há o que entregar depois. Diz se o site liberou.
 pub fn verify(address: &str) -> AppResult<bool> {
-    let host = HOST.get().cloned().ok_or_else(|| failed("verification_failed", "A verificação não está disponível nesta versão do app."))?;
+    let host = host().ok_or_else(|| failed("verification_failed", "A verificação não está disponível nesta versão do app."))?;
     let reply = host.call("verify", json!({ "url": address })).map_err(|e| failed("verification_failed", format!("Não foi possível abrir o site: {e}")))?;
     Ok(reply["cleared"].as_bool().unwrap_or(false))
 }
@@ -474,6 +494,24 @@ pub fn image(core: &Core, path: &str, limits: Limits, cancel: Option<&Cancel>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_takes_the_place_of_the_background_access_and_never_the_other_way_around() {
+        struct Named(&'static str);
+        impl Host for Named {
+            fn call(&self, _command: &str, _args: Value) -> Result<Value, String> {
+                Ok(json!({ "host": self.0 }))
+            }
+        }
+        let answering = || call("warm", json!({}), None).map(|reply| reply["host"].as_str().unwrap().to_string());
+        assert_eq!(answering().unwrap_err().code(), "component_missing", "sem ninguém registrado, as extensões não existem");
+        register_background(Arc::new(Named("segundo plano")));
+        assert_eq!(answering().unwrap(), "segundo plano");
+        register(Arc::new(Named("app")));
+        register_background(Arc::new(Named("segundo plano")));
+        assert_eq!(answering().unwrap(), "app");
+        *HOST.write().unwrap() = None;
+    }
 
     #[test]
     fn only_bridge_covers_are_accepted_as_cover_paths() {

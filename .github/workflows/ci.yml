@@ -419,7 +419,7 @@ jobs:
         run: |
           dex=$(mktemp -d)
           unzip -q -o "$RUNNER_TEMP/prancha-release-x86_64.apk" 'classes*.dex' -d "$dex"
-          for class in com/squareup/zstd/ app/prancha/PranchaNative eu/kanade/tachiyomi/source/online/HttpSource uy/kohesive/injekt/api/FullTypeReference; do
+          for class in com/squareup/zstd/ app/prancha/PranchaNative app/prancha/MihonBackground eu/kanade/tachiyomi/source/online/HttpSource uy/kohesive/injekt/api/FullTypeReference; do
             if ! grep -q -a "L$class" "$dex"/classes*.dex; then
               echo "::error::O R8 removeu ou renomeou $class."
               exit 1
@@ -443,6 +443,7 @@ jobs:
           script: |
             bash scripts/android-smoke.sh "$RUNNER_TEMP/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
             bash scripts/android-exits-smoke.sh
+            bash scripts/android-follow-smoke.sh
             bash scripts/android-shortcuts-smoke.sh
             bash scripts/android-widgets-smoke.sh "$RUNNER_TEMP/emulador"
             bash scripts/android-notifications-smoke.sh "$RUNNER_TEMP/emulador"

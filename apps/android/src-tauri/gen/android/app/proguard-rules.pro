@@ -25,6 +25,8 @@
 
 # A verificação de capítulos novos chama o Rust por este nome (Java_app_prancha_PranchaNative_checkFollowing).
 -keep class app.prancha.PranchaNative { *; }
+# E o Rust chama as extensões por aqui, também pelo nome (crates/prancha-app/src/android.rs).
+-keep class app.prancha.MihonBackground { *; }
 
 # O WorkManager (verificação em segundo plano) cria o banco dele pelo construtor vazio, por reflexão: sem ele, o app fecha
 # ao abrir ("NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init>"). E cria cada tarefa pelo construtor
