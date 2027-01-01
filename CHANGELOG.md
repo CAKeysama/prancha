@@ -10,6 +10,7 @@ As notificações do Prancha no Android trazem a logo do app.
 ### Correções
 
 - **Ícone das notificações (Android)**: capítulos novos, downloads e os outros avisos apareciam com um ícone genérico do sistema. Agora todos mostram a logo do Prancha, na barra de status e na lista de notificações.
+- **Notificação de teste (Android)**: com as notificações já permitidas, o botão em Configurações › Notificações ficava carregando para sempre. Agora ele envia o aviso.
 
 ## [0.25.0] - 2027-01-01
 
