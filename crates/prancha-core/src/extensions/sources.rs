@@ -1467,38 +1467,74 @@ pub fn list_following(conn: &Connection) -> AppResult<Vec<SeriesCard>> {
 /// Só as obras acompanhadas participam da busca por capítulos novos. Uma fonte que falha não impede as outras,
 /// e o que já estava registrado (estados, novidades) não muda por causa dela.
 pub fn refresh_following(core: &Core, cancel: Option<&Cancel>) -> AppResult<Vec<SeriesCard>> {
-    let ids: Vec<i64> = list_following(&core.db())?.into_iter().map(|series| series.id).collect();
-    let mut failed = Vec::new();
-    for id in ids {
-        if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
-            break;
-        }
-        match open_series(core, id, cancel) {
-            Err(error) if error.code() == "extension_cancelled" => break,
-            // A fonte não respondeu: o registro continua, e a central avisa uma vez por obra e por dia.
-            Ok(view) if view.source_error.is_some() => failed.push((id, view.series.title)),
-            _ => {}
-        }
+    let never = Cancel::default();
+    let works = following_to_check(&core.db(), i64::MAX)?;
+    let outcome = check_works(core, works, &FOLLOWING_PACE, cancel.unwrap_or(&never), |_| true);
+    warn_unchecked(core, outcome.failed.into_iter().map(|failed| failed.work).collect());
+    list_following(&core.db())
+}
+
+/// O que a verificação em segundo plano (Android) deixou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FollowCheck {
+    Done,
+    /// Parte ficou para depois: o sistema interrompeu, ou a fonte falhou de um jeito que costuma passar.
+    TryAgain,
+}
+
+/// A mesma verificação com o app fechado, em rodadas que o sistema marca e pode interromper. Uma obra consultada há
+/// pouco não é consultada de novo, então a rodada seguinte continua de onde esta parou. Uma falha passageira só vira
+/// aviso na última tentativa: antes disso, a resposta ainda pode chegar. O que foi interrompido nunca vira aviso, porque
+/// a fonte não chegou a falhar.
+pub fn check_following(core: &Core, cancel: &Cancel, last_attempt: bool) -> AppResult<FollowCheck> {
+    if !online_enabled(&core.db()) {
+        return Ok(FollowCheck::Done);
     }
-    if !failed.is_empty() {
-        let day = crate::db::now_ms() / (24 * 60 * 60 * 1000);
-        let mut notice = notifications::NewNotification::new(notifications::Kind::SyncFailed).grouped(notifications::SYNC_WINDOW_MS);
-        for (id, title) in failed {
-            notice = notice.event(notifications::Event::new(format!("sync:failed:{id}:{day}")).item(title));
-        }
+    let works = following_to_check(&core.db(), now_ms() - LIBRARY_CHECK_FRESH_MS)?;
+    let outcome = check_works(core, works, &FOLLOWING_PACE, cancel, |_| true);
+    let interrupted = cancel.load(Ordering::Relaxed);
+    let (waiting, failed): (Vec<_>, Vec<_>) = outcome.failed.into_iter().partition(|failed| failed.passing && (interrupted || !last_attempt));
+    warn_unchecked(core, failed.into_iter().map(|failed| failed.work).collect());
+    Ok(if interrupted || !waiting.is_empty() { FollowCheck::TryAgain } else { FollowCheck::Done })
+}
+
+fn warn_unchecked(core: &Core, failed: Vec<notifications::Unchecked>) {
+    if let Some(notice) = notifications::sync_failed(&failed, now_ms()) {
         notifications::publish(core, &notice);
     }
-    list_following(&core.db())
+}
+
+/// As obras acompanhadas que não foram consultadas depois de `checked_before`, por fonte. As consultadas há mais tempo
+/// vêm primeiro: se a verificação for interrompida, são elas que não podem ficar para trás de novo.
+fn following_to_check(conn: &Connection, checked_before: i64) -> AppResult<Vec<(SourceKey, Vec<i64>)>> {
+    let mut statement = conn.prepare(
+        "SELECT id, extension_id, source_id FROM online_series
+         WHERE following = 1 AND coalesce(last_checked_at, 0) < ?1
+         ORDER BY coalesce(last_checked_at, 0), id",
+    )?;
+    let rows: Vec<(i64, SourceKey)> = statement.query_map([checked_before], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<Result<_, _>>()?;
+    Ok(by_source(rows))
 }
 
 /// Na abertura do app, quanto esperar antes de consultar as fontes: a abertura e a primeira tela vêm antes.
 pub const LIBRARY_CHECK_DELAY: Duration = Duration::from_secs(10);
 /// Uma obra consultada há pouco (na página dela ou numa abertura anterior) não é consultada de novo.
 const LIBRARY_CHECK_FRESH_MS: i64 = 15 * 60 * 1000;
-/// Fontes consultadas ao mesmo tempo. Dentro de cada fonte, uma obra de cada vez.
-const LIBRARY_CHECK_SOURCES: usize = 2;
-/// Intervalo mínimo entre duas obras da mesma fonte, mesmo quando ela não pede nenhum.
-const LIBRARY_CHECK_INTERVAL_MS: u64 = 1500;
+/// O ritmo de uma verificação. Dentro de cada fonte, é sempre uma obra de cada vez.
+pub(crate) struct Pace {
+    /// Fontes consultadas ao mesmo tempo.
+    sources: usize,
+    /// Intervalo mínimo entre duas obras da mesma fonte, mesmo quando ela não pede nenhum.
+    interval_ms: u64,
+    /// Numa falha passageira, pergunta mais uma vez antes de contar como falha.
+    retry: bool,
+}
+
+/// A biblioteca inteira, sem ninguém esperando: sem pesar nos sites nem na máquina.
+pub(crate) const LIBRARY_PACE: Pace = Pace { sources: 2, interval_ms: 1500, retry: false };
+/// Só as acompanhadas, como no Mihon: cinco fontes ao mesmo tempo, no intervalo que cada uma pede. Com o app fechado, o
+/// Android dá poucos minutos à verificação, e uma fonte lenta não pode gastar o tempo das outras.
+const FOLLOWING_PACE: Pace = Pace { sources: 5, interval_ms: 0, retry: true };
 /// As capas que vão chegando aparecem na biblioteca no máximo a cada poucos segundos.
 const NEW_COVERS_EVERY: Duration = Duration::from_secs(4);
 
@@ -1560,47 +1596,64 @@ pub fn check_library(core: &Core) -> AppResult<usize> {
         log::warn!("identificação: conversão adiada: {e}");
     }
     let groups = library_to_check(&core.db(), now_ms() - LIBRARY_CHECK_FRESH_MS)?;
-    Ok(check_works(core, groups, |_| true).checked)
+    Ok(check_works(core, groups, &LIBRARY_PACE, &Cancel::default(), |_| true).checked)
 }
 
 pub(crate) struct Checked {
     pub checked: usize,
     /// Fontes deixadas de lado depois de falharem seguidas vezes.
     pub gave_up: Vec<SourceKey>,
+    /// As obras que ficaram sem resposta, com as que nem foram consultadas porque a fonte foi deixada de lado.
+    pub failed: Vec<Failed>,
 }
 
-/// Consulta as obras na fonte. Para não pesar nos sites nem na máquina, só duas fontes ao mesmo tempo, uma obra de cada
-/// vez em cada fonte e com intervalo entre elas. `needed` é perguntado na vez de cada obra.
-pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, needed: impl Fn(i64) -> bool + Sync) -> Checked {
+pub(crate) struct Failed {
+    pub work: notifications::Unchecked,
+    /// Costuma passar sozinha (ver `failure::is_passing`).
+    pub passing: bool,
+}
+
+/// Consulta as obras na fonte, no ritmo pedido e uma de cada vez em cada fonte. `needed` é perguntado na vez de cada obra.
+pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, pace: &Pace, cancel: &Cancel, needed: impl Fn(i64) -> bool + Sync) -> Checked {
     let queue = Mutex::new(groups.into_iter());
     let checked = AtomicUsize::new(0);
     let gave_up = Mutex::new(Vec::new());
-    let cancel = Cancel::default();
+    let failed = Mutex::new(Vec::new());
     let worker = || loop {
         let next = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
         let Some(((extension_id, source_id), ids)) = next else { return };
-        let interval = source_row(&core.db(), &extension_id, &source_id).map(|row| row.min_interval_ms).unwrap_or(0).max(LIBRARY_CHECK_INTERVAL_MS);
+        let interval = source_row(&core.db(), &extension_id, &source_id).map(|row| row.min_interval_ms).unwrap_or(0).max(pace.interval_ms);
         let source = format!("{extension_id}/{source_id}");
         let mut failures = 0;
         let mut done = 0;
         let mut shown_at: Option<Instant> = None;
-        for id in ids {
+        for (at, &id) in ids.iter().enumerate() {
             if !needed(id) {
                 continue;
             }
             // A leitura online foi desligada no meio: o resto fica para a próxima abertura.
-            if !online_enabled(&core.db()) || downloads::wait_turn(core, &source, interval, &cancel).is_err() {
+            if !online_enabled(&core.db()) || downloads::wait_turn(core, &source, interval, cancel).is_err() {
                 break;
             }
-            core.foreground.yield_to_person(&source_id, Some(&cancel));
+            core.foreground.yield_to_person(&source_id, Some(cancel));
             let had_cover = has_cover(core, id);
-            match open_series(core, id, Some(&cancel)) {
+            let mut reason = None;
+            match refresh_series(core, id, Some(cancel), pace.retry) {
                 Ok(view) if view.source_error.is_none() => failures = 0,
                 Ok(view) => {
                     // O id e não o título: o registro pode ir parar num relato de problema público.
                     log::warn!("verificação da biblioteca: {source} falhou na obra {id}: {}", view.source_error.as_deref().unwrap_or_default());
-                    failures += 1;
+                    let (code, status) = view.failure.unwrap_or_default();
+                    if !failure::is_of_one_work(code, status) {
+                        failures += 1;
+                    }
+                    let passing = failure::is_passing(code, status);
+                    let work = notifications::Unchecked { series_id: id, title: view.series.title, reason: view.source_error.unwrap_or_default() };
+                    reason = Some((work.reason.clone(), passing));
+                    failed.lock().unwrap_or_else(|e| e.into_inner()).push(Failed { work, passing });
                 }
+                // Interrompida no meio: a fonte não chegou a falhar.
+                Err(error) if error.code() == "extension_cancelled" => break,
                 Err(error) => {
                     log::warn!("verificação da biblioteca: {source}: {error}");
                     failures += 1;
@@ -1613,6 +1666,11 @@ pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, neede
                 (core.emit)(crate::import::EVENT_LIBRARY, serde_json::json!({}));
             }
             if failures >= MAX_CHECK_FAILURES {
+                if let Some((reason, passing)) = reason {
+                    let unasked = ids[at + 1..].iter().filter_map(|&id| card(&core.db(), id).ok());
+                    let unasked: Vec<Failed> = unasked.map(|series| Failed { work: notifications::Unchecked { series_id: series.id, title: series.title, reason: reason.clone() }, passing }).collect();
+                    failed.lock().unwrap_or_else(|e| e.into_inner()).extend(unasked);
+                }
                 gave_up.lock().unwrap_or_else(|e| e.into_inner()).push((extension_id, source_id));
                 break;
             }
@@ -1624,11 +1682,11 @@ pub(crate) fn check_works(core: &Core, groups: Vec<(SourceKey, Vec<i64>)>, neede
         }
     };
     std::thread::scope(|scope| {
-        for _ in 0..LIBRARY_CHECK_SOURCES {
+        for _ in 0..pace.sources {
             scope.spawn(worker);
         }
     });
-    Checked { checked: checked.into_inner(), gave_up: gave_up.into_inner().unwrap_or_else(|e| e.into_inner()) }
+    Checked { checked: checked.into_inner(), gave_up: gave_up.into_inner().unwrap_or_else(|e| e.into_inner()), failed: failed.into_inner().unwrap_or_else(|e| e.into_inner()) }
 }
 
 fn has_cover(core: &Core, id: i64) -> bool {
