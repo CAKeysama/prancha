@@ -3,6 +3,21 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.24.1] - 2027-01-01
+
+O aviso "Não foi possível verificar novidades" deixa de aparecer sem motivo: no Android, a verificação com o app fechado agora funciona.
+
+### Correções
+
+- **Novidades com o app fechado (Android)**: o Android acordava o Prancha sem as extensões do Mihon, e todas as obras dessas fontes contavam como falha. Agora as extensões funcionam também sem o app aberto, e os capítulos novos chegam.
+- **Verificação interrompida (Android)**: quando o Android para a verificação no meio, por falta de rede ou de tempo, o resto continua na próxima vez, em vez de virar aviso de falha.
+- **Falhas que passam sozinhas**: se o site engasga, o Prancha pergunta de novo antes de avisar, no PC e no Android. Com o app fechado, são até três tentativas, com dez minutos entre elas.
+- **Aviso com o motivo**: quando uma obra realmente não pode ser verificada, o aviso diz por quê. Antes, dizia sempre que a fonte não respondeu.
+
+### Melhorias
+
+- **Verificar em Acompanhando**: até cinco fontes são consultadas ao mesmo tempo, e uma fonte lenta não segura as outras.
+
 ## [0.24.0] - 2027-01-01
 
 O Prancha começa a guardar, só no seu aparelho, o que você lê em 2027, para o Recap do fim do ano.
