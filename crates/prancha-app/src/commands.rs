@@ -2336,12 +2336,15 @@ pub async fn notifications_native_status(app: AppHandle) -> AppResult<NativeStat
 #[tauri::command]
 pub async fn notifications_native_test(app: AppHandle) -> AppResult<NativeStatus> {
     use tauri_plugin_notification::{NotificationExt, PermissionState};
-    let state = app.notification().request_permission().map_err(|e| AppError::user("native_failed", format!("O sistema não permitiu notificações: {e}")))?;
+    // No Android, o plugin nunca responde a um pedido de permissão já concedida: só pede quando falta.
+    let state = match app.notification().permission_state() {
+        Ok(PermissionState::Granted) => PermissionState::Granted,
+        _ => app.notification().request_permission().map_err(|e| AppError::user("native_failed", format!("O sistema não permitiu notificações: {e}")))?,
+    };
     if state != PermissionState::Granted {
         return Ok(NativeStatus { permission: "denied".into() });
     }
-    app.notification()
-        .builder()
+    crate::native_notice(&app)
         .title("Notificações do Prancha")
         .body("É assim que os avisos importantes aparecem fora da janela.")
         .show()

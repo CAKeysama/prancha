@@ -48,6 +48,16 @@ fn start_solver(app: &tauri::AppHandle, core: &Arc<Core>) {
     }
 }
 
+/// Um aviso do sistema com a identidade do app. No Android, sem ícone próprio, o plugin usa um "i" genérico; o desenho é
+/// `res/drawable/ic_notification.xml` e a cor, a do fundo do ícone do app (`ic_launcher_background`).
+pub(crate) fn native_notice(app: &tauri::AppHandle) -> tauri_plugin_notification::NotificationBuilder<tauri::Wry> {
+    use tauri_plugin_notification::NotificationExt;
+    let notice = app.notification().builder();
+    #[cfg(target_os = "android")]
+    let notice = notice.icon("ic_notification").icon_color("#1F6FEB");
+    notice
+}
+
 /// Notificações do sistema: só com a janela fora de foco (com ela à vista, a central basta), e um
 /// clique traz o Prancha para a frente e executa a ação da notificação.
 fn connect_native_notifications(app: &tauri::AppHandle, core: &Core) {
@@ -71,7 +81,7 @@ fn connect_native_notifications(app: &tauri::AppHandle, core: &Core) {
             Err(_) => return NativeOutcome::Failed,
         }
         let Ok(id) = i32::try_from(notice.id) else { return NativeOutcome::Failed };
-        match handle.notification().builder().id(id).title(&notice.title).body(&notice.body).show() {
+        match native_notice(&handle).id(id).title(&notice.title).body(&notice.body).show() {
             Ok(()) => NativeOutcome::Shown,
             Err(e) => {
                 log::warn!("notificação do sistema: {e}");
