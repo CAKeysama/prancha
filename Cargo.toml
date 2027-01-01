@@ -7,7 +7,7 @@ exclude = ["extensions"]
 
 # A versão é uma só para o repositório inteiro (ver CONTRIBUTING.md).
 [workspace.package]
-version = "0.23.3"
+version = "0.23.4"
 authors = ["Prancha"]
 edition = "2024"
 license = "MIT"
