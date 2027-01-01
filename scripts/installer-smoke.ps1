@@ -94,16 +94,23 @@ function Wait($label, $seconds = 30) {
   }
   Check $false "esperar por '$label'"
 }
-function Press($label) {
-  $button = Wait $label
-  Start-Sleep -Milliseconds 300
+function Click($x, $y) {
   [Win]::SetForegroundWindow([IntPtr](Window).Current.NativeWindowHandle) | Out-Null
-  $r = $button.Current.BoundingRectangle
-  [Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2) | Out-Null
+  [Win]::SetCursorPos($x, $y) | Out-Null
   Start-Sleep -Milliseconds 150
   [Win]::mouse_event(2, 0, 0, 0, [IntPtr]0)
   Start-Sleep -Milliseconds 60
   [Win]::mouse_event(4, 0, 0, 0, [IntPtr]0)
+}
+function Press($label) {
+  $button = Wait $label
+  Start-Sleep -Milliseconds 300
+  $r = $button.Current.BoundingRectangle
+  Click ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2)
+}
+function PressX {
+  $r = (Window).Current.BoundingRectangle
+  Click ($r.Right - 28) ($r.Top + 16)
 }
 function WaitClosed {
   for ($i = 0; $i -lt 100; $i++) { if (-not (Window)) { return }; Start-Sleep -Milliseconds 100 }
@@ -171,14 +178,12 @@ Wait "Atualizado" | Out-Null
 Shot "atualizado"
 Check ((Version) -eq "9.8.1") "versão atualizada"
 Check ((Running) -eq 0) "fechou o aplicativo"
-Press "Abrir"
+PressX
 WaitClosed
-Start-Sleep 1
+Check ((Running) -eq 0) "o X fecha sem abrir o aplicativo"
 
 # --- Quem está na última versão oficial e atualiza pelo aplicativo ---
 # O instalador oficial de verdade, com a janela antiga, seguido deste com os argumentos do atualizador do Tauri.
-Get-Process prancha | Stop-Process -Force
-Start-Sleep 1
 Start-Process "$install\uninstall.exe" "/S" -Wait
 for ($i = 0; (Test-Path $exe) -and $i -lt 50; $i++) { Start-Sleep -Milliseconds 200 }
 Start-Sleep 1

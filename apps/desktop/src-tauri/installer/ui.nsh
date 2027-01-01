@@ -31,6 +31,7 @@ Var UiSubWnd
 Var UiTip
 Var UiBusy       ; "Instalando", "Atualizando" ou "Desinstalando"
 Var UiFailure    ; motivo da falha, vazio se deu certo
+Var UiDone       ; está na última página
 Var UiRunning
 Var UiConfirmed  ; já avisou que o aplicativo está aberto
 
@@ -570,6 +571,10 @@ Function ${UN}UiHero
   ; O NSIS junta o nome da página ao título.
   SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:${PRODUCTNAME}"
   !insertmacro UiBackground $UiPage
+  ; Só os botões desenhados aqui existem para o leitor de tela. O NSIS mostra os dele de novo a cada página.
+  !insertmacro UiHide 1
+  !insertmacro UiHide 2
+  !insertmacro UiHide 3
 
   Push $R0
   Push $R1
@@ -828,6 +833,23 @@ Function ${UN}UiNext
   System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'
 FunctionEnd
 
+; Na última página o NSIS desliga o X: liga de novo, e fechar vale como terminar (ver UiAbort).
+Function ${UN}UiLast
+  StrCpy $UiDone 1
+  GetDlgItem $UiA $HWNDPARENT 2
+  EnableWindow $UiA 1
+  System::Call 'user32::GetSystemMenu(p $HWNDPARENT, i 0) p .s'
+  Pop $UiA
+  System::Call 'user32::EnableMenuItem(p $UiA, i 0xF060, i 0)'
+FunctionEnd
+Function ${UN}UiAbort
+  ${If} $UiDone = 1
+    Push 0
+    Call ${UN}UiNext
+    Abort
+  ${EndIf}
+FunctionEnd
+
 ; Mostra a página montada e espera a pessoa.
 Function ${UN}UiShow
   ${NSD_SetFocus} $Ui1Wnd
@@ -941,6 +963,11 @@ Function ${UN}UiCloseApp
   Pop $0
 FunctionEnd
 
+!macroend
+
+!macro UiHide id
+  GetDlgItem $UiA $HWNDPARENT ${id}
+  ShowWindow $UiA ${SW_HIDE}
 !macroend
 
 !macro UiGone id

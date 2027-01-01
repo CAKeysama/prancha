@@ -173,6 +173,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; Prancha: as páginas
 !define MUI_CUSTOMFUNCTION_GUIINIT UiInit
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.UiInit
+!define MUI_CUSTOMFUNCTION_ABORT UiAbort
+!define MUI_CUSTOMFUNCTION_UNABORT un.UiAbort
 Caption "${PRODUCTNAME}"
 UninstallCaption "${PRODUCTNAME}"
 SubCaption 3 " "
@@ -404,6 +406,7 @@ Function PageEnd
     Call UiSubtitle
     !insertmacro UiButton 1 primary "Abrir" 28 214 284 40 OpenApp
   ${EndIf}
+  Call UiLast
   Call UiShow
 FunctionEnd
 
@@ -482,6 +485,7 @@ Function un.PageEnd
     Call un.UiSubtitle
     !insertmacro UiButton 1 primary "Fechar" 28 214 284 40 un.UiNext
   ${EndIf}
+  Call un.UiLast
   Call un.UiShow
 FunctionEnd
 
