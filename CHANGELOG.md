@@ -3,6 +3,14 @@
 Tudo o que mudou em cada versão do Prancha. O projeto segue o [versionamento semântico](https://semver.org/lang/pt-BR/),
 e as notas das releases e a [página de downloads](https://cakeysama.github.io/prancha/) são geradas a partir deste arquivo.
 
+## [0.23.3] - 2027-01-01
+
+O instalador do Windows agora tem o ícone do Prancha, com o símbolo de download.
+
+### Melhorias
+
+- **Ícone do instalador (Windows)**: o arquivo que você baixa mostra o ícone do Prancha com uma seta de download, em vez do ícone genérico. O desinstalador também ganhou o ícone do Prancha.
+
 ## [0.23.2] - 2026-12-28
 
 Nada muda no aplicativo: correções no painel interno da telemetria.
