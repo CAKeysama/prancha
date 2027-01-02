@@ -161,7 +161,7 @@ img,svg,canvas{display:block}
 .img .gr{inset:0;background:linear-gradient(transparent 36%,#0b0d14 65%)}
 .img .yr{left:6%;top:3.6%;display:flex;gap:.35em;align-items:center;font-size:calc(var(--w)*.062);text-shadow:0 1px 8px #000a}.img .yr svg{width:1.5em}
 .img .bd{left:6%;right:6%;bottom:5%;display:grid;grid-template-columns:1.25fr 1fr;gap:calc(var(--w)*.035) 6%;font-size:calc(var(--w)*.046);line-height:1.15}
-.img .bd b{display:block;font-size:2.5em}.img .bd .t{grid-column:1/-1}.img .bd .t b{font-size:5em;margin-bottom:.06em;line-height:.9}
+.img .bd span{min-width:0}.img .bd b{display:block;font-size:2.5em}.img .bd .t{grid-column:1/-1}.img .bd .t b{font-size:5em;margin-bottom:.06em;line-height:.9}
 .img .bd .x b{font-size:1.9em}
 .ctl{left:0;right:0;bottom:calc(2cqh + 40px);display:flex;justify-content:center;align-items:center;gap:8px}
 .ctl button{width:48px;height:48px;border:0;border-radius:50%;background:none;color:#fff;padding:0;display:grid;place-items:center;cursor:pointer}

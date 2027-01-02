@@ -1,4 +1,5 @@
 // A imagem para compartilhar, desenhada num canvas com o mesmo visual da última tela.
+import { FONTS } from "./covers";
 import { shareFacts, type RecapData } from "./scenes";
 
 const W = 1080;
@@ -46,7 +47,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, size: number, width: 
 export async function drawShareImage(data: RecapData, src: string): Promise<{ blob: Promise<Blob>; base64: () => string }> {
   const picture = new Image();
   picture.src = src;
-  await Promise.all([picture.decode(), document.fonts?.load(`400 80px "Dela Gothic One"`), document.fonts?.load(`700 40px "Hanken Grotesk Variable"`)]);
+  await Promise.all([picture.decode(), document.fonts?.load(FONTS.title), document.fonts?.load(FONTS.text)]);
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;

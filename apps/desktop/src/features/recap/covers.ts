@@ -4,6 +4,8 @@ import type { RecapHistory } from "@prancha/shared/domain/recap";
 import { coverUrl, onlineCoverUrl } from "@prancha/shared/services/urls";
 
 const TIMEOUT_MS = 7000;
+/** As letras do Recap, como `document.fonts.load` pede. */
+export const FONTS = { title: `400 80px "Dela Gothic One"`, text: `700 40px "Hanken Grotesk Variable"` };
 
 /** Obra → endereço da capa no protocolo do Prancha. */
 function sources(history: RecapHistory): Map<number, string> {
@@ -71,6 +73,8 @@ export async function loadImages(history: RecapHistory, works: number[], pages: 
     made.push(url);
     return url;
   };
+  // As letras também vêm antes: a capa desenhada e o ajuste dos títulos à largura da tela medem com elas.
+  await Promise.all([FONTS.title, FONTS.text].map((font) => document.fonts?.load(font))).catch(() => undefined);
   const covers = works.map(async (work) => {
     const url = from.get(work);
     const blob = (url ? await fetched(url) : null) ?? (await drawn(history.works[work]!.title, work));
