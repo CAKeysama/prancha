@@ -48,48 +48,16 @@ jobs:
           New-Item -Path 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'prancha.exe' -Value '--remote-debugging-port=9333 --remote-allow-origins=*' | Out-Null
       - run: npm run e2e:build
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-      - name: Abre o app e mostra o que acontece
+      # Com o executável guardado, dá para repetir só o teste.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: recap-windows-exe
+          path: |
+            ${{ env.DEV_DRIVE_WORKSPACE }}/tests/.tmp/bin/prancha.exe
+            ${{ env.DEV_DRIVE_WORKSPACE }}/tests/.tmp/fixtures
+          include-hidden-files: true
+          retention-days: 1
+      - name: Abre o Recap no app de verdade
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: pwsh
-        run: |
-          $data = Join-Path $env:RUNNER_TEMP 'diagnostico'
-          New-Item -ItemType Directory $data | Out-Null
-          $env:PRANCHA_DATA_DIR = $data
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
-          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $data 'webview'
-          $app = Start-Process tests/.tmp/bin/prancha.exe -PassThru
-          foreach ($i in 1..18) {
-            Start-Sleep 5
-            $open = Test-NetConnection 127.0.0.1 -Port 9333 -InformationLevel Quiet -WarningAction SilentlyContinue
-            "$($i * 5) s: porta=$open encerrado=$($app.HasExited) codigo=$($app.ExitCode)"
-            if ($open -or $app.HasExited) { break }
-          }
-          Get-CimInstance Win32_Process | Where-Object Name -match 'prancha|webview2|WerFault' | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }
-          Get-Process | Where-Object MainWindowTitle | ForEach-Object { "JANELA $($_.Name): $($_.MainWindowTitle)" }
-          Get-ChildItem $data -Recurse -Depth 2 | Select-Object -First 40 | ForEach-Object FullName
-          Get-ChildItem $data -Recurse -Filter '*.log' -File | Where-Object FullName -notmatch 'webview' | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 40 }
-          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Where-Object Message -match 'prancha|webview' | Select-Object -First 5 | ForEach-Object Message
-          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $shot = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $file = Join-Path $env:RUNNER_TEMP 'desktop.jpg'
-          $shot.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-          "IMAGEM desktop $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
-          if (-not $app.HasExited) { taskkill /T /F /PID $app.Id | Out-Null }
-          exit 0
-      - run: npx playwright test recap.spec.ts 
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/apps/desktop
-      - if: always()
-        name: Imagens no registro
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem artifacts/screenshots -Filter 'recap*' -Recurse | ForEach-Object {
-            $img = [System.Drawing.Image]::FromFile($_.FullName)
-            $small = New-Object System.Drawing.Bitmap $img, 960, ([int](960 * $img.Height / $img.Width))
-            $file = Join-Path $env:RUNNER_TEMP ($_.BaseName + '.jpg')
-            $small.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            "IMAGEM $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
-          }
+        run: node .github/recap-temp/recap.mjs "$PWD/tests/.tmp/bin/prancha.exe" "$PWD/tests/.tmp/fixtures" "$env:RUNNER_TEMP/recap"
