@@ -87,7 +87,14 @@ try {
       await invoke("reading_log_record", { entry: { uid: `recap-${i}`, target: { kind: "comic", id: comic }, startedAt, endedAt: startedAt + 900_000, activeMs: 900_000, pages: 10, pageCount: 10, finished: true, mode: "single", utcOffset: -180 } });
     }
   }
-  await click("Agora não", 4000);
+  // Os avisos da primeira abertura ficam por cima do menu.
+  const covered = `Boolean(document.querySelector("[role=dialog],dialog[open]"))`;
+  for (let i = 0; i < 6; i++) {
+    await sleep(1500);
+    if (!(await run(covered))) continue;
+    (await click("Começar a ler", 1000)) || (await click("Agora não", 1000)) || (await click("Fechar", 1000));
+  }
+  must(!(await run(covered)), "nenhuma janela por cima do menu");
   await shot("recap-inicio");
   must(await click("Recap"), "o Recap está no menu");
   const screens = `document.querySelector("[data-testid=recap]")?.shadowRoot?.querySelectorAll(".bar button").length ?? 0`;

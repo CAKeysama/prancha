@@ -1,4 +1,4 @@
-# TEMPORÁRIO: roda o E2E do Recap no Windows. Sai antes do merge.
+# TEMPORÁRIO: abre o Recap no Windows, com o executável já compilado. Sai antes do merge.
 name: Recap no Windows (temporário)
 on:
   push:
@@ -7,57 +7,20 @@ permissions:
   contents: read
   actions: read
 jobs:
-  backend:
+  recap-windows:
     runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: samypr100/setup-dev-drive@v4
-        with:
-          drive-size: 16GB
-          drive-path: C:/dev_drive.vhdx
-          workspace-copy: true
-          trusted-dev-drive: true
-          env-mapping: |
-            CARGO_HOME,{{ DEV_DRIVE }}/.cargo
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ${{ env.DEV_DRIVE_WORKSPACE }} -> target
-          key: deps-opt2
-          save-if: false
-      - run: npm ci
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-      # Esta versão do WebView2 não usa a porta que o teste passa por variável de ambiente.
-      - name: Porta de depuração fixa
-        shell: pwsh
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-        run: |
-          $conf = 'apps/desktop/src-tauri/tauri.conf.json'
-          (Get-Content $conf -Raw).Replace('"label": "main",', '"label": "main", "additionalBrowserArgs": "--remote-debugging-port=9333 --remote-allow-origins=*",') | Set-Content $conf -Encoding utf8NoBOM
-          $harness = 'apps/desktop/tests/e2e/harness.ts'
-          (Get-Content $harness -Raw).Replace('let portSeq = 9400 + Math.floor(Math.random() * 400);', 'let portSeq = 9333;') | Set-Content $harness -Encoding utf8NoBOM
-          git diff --stat
-          New-Item -Path 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'prancha.exe' -Value '--remote-debugging-port=9333 --remote-allow-origins=*' | Out-Null
-      - run: npm run e2e:build
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-      # Com o executável guardado, dá para repetir só o teste.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: recap-windows-exe
-          path: |
-            ${{ env.DEV_DRIVE_WORKSPACE }}/tests/.tmp/bin/prancha.exe
-            ${{ env.DEV_DRIVE_WORKSPACE }}/tests/.tmp/fixtures
-          include-hidden-files: true
-          retention-days: 1
+          run-id: 53227218150
+          github-token: ${{ github.token }}
+          path: app
       - name: Abre o Recap no app de verdade
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
         shell: pwsh
-        run: node .github/recap-temp/recap.mjs "$PWD/tests/.tmp/bin/prancha.exe" "$PWD/tests/.tmp/fixtures" "$env:RUNNER_TEMP/recap"
+        run: node .github/recap-temp/recap.mjs "$PWD/app/bin/prancha.exe" "$PWD/app/fixtures" "$env:RUNNER_TEMP/recap"
