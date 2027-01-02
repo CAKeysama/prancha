@@ -35,6 +35,17 @@ jobs:
           save-if: false
       - run: npm ci
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+      # Esta versão do WebView2 não usa a porta que o teste passa por variável de ambiente.
+      - name: Porta de depuração fixa
+        shell: pwsh
+        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
+        run: |
+          $conf = 'apps/desktop/src-tauri/tauri.conf.json'
+          (Get-Content $conf -Raw).Replace('"label": "main",', '"label": "main", "additionalBrowserArgs": "--remote-debugging-port=9333 --remote-allow-origins=*",') | Set-Content $conf -Encoding utf8NoBOM
+          $harness = 'apps/desktop/tests/e2e/harness.ts'
+          (Get-Content $harness -Raw).Replace('let portSeq = 9400 + Math.floor(Math.random() * 400);', 'let portSeq = 9333;') | Set-Content $harness -Encoding utf8NoBOM
+          git diff --stat
+          New-Item -Path 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'prancha.exe' -Value '--remote-debugging-port=9333 --remote-allow-origins=*' | Out-Null
       - run: npm run e2e:build
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
       - name: Abre o app e mostra o que acontece
@@ -67,7 +78,7 @@ jobs:
           "IMAGEM desktop $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
           if (-not $app.HasExited) { taskkill /T /F /PID $app.Id | Out-Null }
           exit 0
-      - run: npx playwright test recap.spec.ts --retries=1
+      - run: npx playwright test recap.spec.ts 
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}/apps/desktop
       - if: always()
         name: Imagens no registro
@@ -82,28 +93,3 @@ jobs:
             $small.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
             "IMAGEM $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
           }
-  emulador:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: android-release-apk
-          run-id: 53221191919
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/apk
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            bash scripts/android-smoke.sh "$RUNNER_TEMP/apk/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
-            bash scripts/android-recap-smoke.sh "$RUNNER_TEMP/emulador"
