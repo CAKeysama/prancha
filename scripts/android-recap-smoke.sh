@@ -49,6 +49,8 @@ tap_until() {
 
 adb root > /dev/null
 adb wait-for-device
+# Sem balões: o aviso do Google Play Services desligado (android-smoke.sh) cobre o topo da tela e fica com os toques.
+adb shell settings put global heads_up_notifications_enabled 0
 adb shell am force-stop app.prancha
 sleep 2
 db="$(adb shell find $data/ -name prancha.db | tr -d '\r' | head -n 1)"
