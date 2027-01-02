@@ -1,13 +1,19 @@
 package app.prancha
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
+import androidx.core.content.FileProvider
 import app.tauri.Logger
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -31,6 +37,11 @@ class UriArgs {
 class CreateDocumentArgs {
   lateinit var name: String
   var mime: String = "application/octet-stream"
+}
+
+@InvokeArg
+class PathArgs {
+  lateinit var path: String
 }
 
 @InvokeArg
@@ -116,6 +127,53 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     invoke.resolve(JSObject().put("uri", uri.toString()))
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // A imagem do Recap
+  // ---------------------------------------------------------------------------------------------
+
+  /** Põe a imagem na galeria, em Imagens/Prancha. Antes do Android 10 responde `saved: false`, e o Rust abre o seletor. */
+  @Command
+  fun saveImage(invoke: Invoke) {
+    val image = File(invoke.parseArgs(PathArgs::class.java).path)
+    background(invoke) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@background JSObject().put("saved", false)
+      val resolver = activity.contentResolver
+      val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, image.name)
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Prancha")
+        put(MediaStore.Images.Media.IS_PENDING, 1)
+      }
+      val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("a galeria não respondeu")
+      try {
+        resolver.openOutputStream(uri).use { out ->
+          if (out == null) throw IllegalStateException("a galeria não abriu o arquivo")
+          image.inputStream().use { it.copyTo(out) }
+        }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+      } catch (e: Exception) {
+        resolver.delete(uri, null, null)
+        throw e
+      }
+      JSObject().put("saved", true)
+    }
+  }
+
+  /** O compartilhar do sistema. A cópia fica na pasta de cache, a que o FileProvider do app entrega. */
+  @Command
+  fun shareImage(invoke: Invoke) {
+    val image = File(invoke.parseArgs(PathArgs::class.java).path)
+    background(invoke) {
+      val copy = image.copyTo(File(File(activity.cacheDir, "compartilhar").apply { mkdirs() }, image.name), overwrite = true)
+      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", copy)
+      val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      // O ClipData leva a permissão de leitura e faz o sistema mostrar a miniatura.
+      send.clipData = ClipData.newRawUri(image.name, uri)
+      activity.startActivity(Intent.createChooser(send, null))
+      JSObject()
+    }
   }
 
   @Command

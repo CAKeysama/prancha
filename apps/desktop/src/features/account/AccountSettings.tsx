@@ -301,6 +301,15 @@ export function AccountSettings({
         />,
       )}
       {anchor(
+        "conta-recap",
+        <Switch
+          label="Um Recap para a conta"
+          description={`O que você lê neste ${DEVICE} vai para a conta, inclusive o título das suas HQs, e o Recap fica igual em todos os aparelhos. Desligado, o que você ler aqui fica só aqui.`}
+          checked={settings["sync.history"]}
+          onChange={(value) => void update("sync.history", value)}
+        />,
+      )}
+      {anchor(
         "conta-aparelhos",
         <div>
           {!signedIn ? (

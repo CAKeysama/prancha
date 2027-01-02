@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Blocks, BookOpen, Boxes, Compass, Download, FolderHeart, History, House, Library, Puzzle, Settings, Star } from "lucide-react";
+import { Blocks, BookOpen, Boxes, Compass, Download, FolderHeart, History, House, Library, Puzzle, Settings, Sparkles, Star } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "../components/cn";
 import { Logo } from "../components/Logo";
@@ -112,6 +112,7 @@ export function Sidebar({ current }: { current: Route["name"] }) {
         <UpdateIndicator narrow={narrow} />
         {/* Fica com os utilitários: continua à mão sem disputar atenção com a leitura. */}
         {settings["plugins.online"] && item({ name: "downloads" }, "Downloads", Download)}
+        {item({ name: "recap" }, "Recap", Sparkles)}
         {item({ name: "plugins" }, "Plugins", Blocks)}
         {item({ name: "settings" }, "Configurações", Settings)}
       </div>

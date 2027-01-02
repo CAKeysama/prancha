@@ -186,6 +186,8 @@ pub enum ApiError {
     /// A nuvem recusou o pedido com uma mensagem para a pessoa (limites da conta, dados inválidos).
     Rejected(String),
     Throttled,
+    /// A nuvem ainda não tem esta função.
+    Missing,
     Server(u16),
     Invalid,
 }
@@ -203,6 +205,7 @@ impl ApiError {
             ApiError::Rejected(message) => message.clone(),
             ApiError::Throttled => "Pedidos demais para a nuvem do Prancha. A sincronização tenta de novo daqui a pouco.".into(),
             ApiError::Server(status) => format!("A nuvem do Prancha está com problemas (erro {status})."),
+            ApiError::Missing => "A nuvem do Prancha ainda não tem esta parte.".into(),
             ApiError::Invalid => "A nuvem do Prancha respondeu algo inesperado.".into(),
         }
     }
@@ -238,6 +241,7 @@ fn check(response: HttpResponse, auth: bool) -> Result<Vec<u8>, ApiError> {
     match status {
         401 | 403 => Err(ApiError::Unauthorized),
         400 | 404 if auth && grant_refused => Err(ApiError::Unauthorized),
+        404 if !auth && body.code.as_ref().and_then(Value::as_str) == Some("PGRST202") => Err(ApiError::Missing),
         429 => Err(ApiError::Throttled),
         500..=599 => Err(ApiError::Server(status)),
         _ => match readable(&body) {
@@ -357,6 +361,7 @@ mod tests {
         assert_eq!(r(401, "{}"), ApiError::Unauthorized);
         assert_eq!(r(400, r#"{"code":"54000","message":"aparelhos demais nesta conta; remova um em Configurações"}"#).message(), "A nuvem recusou o envio: aparelhos demais nesta conta; remova um em Configurações.");
         assert_eq!(r(503, "x"), ApiError::Server(503));
+        assert_eq!(r(404, r#"{"code":"PGRST202","message":"Could not find the function public.sync_history_pull"}"#), ApiError::Missing);
         assert!(r(400, "{}").message().contains("erro 400"));
         let refused = check(HttpResponse { status: 400, body: br#"{"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}"#.to_vec() }, true).unwrap_err();
         assert_eq!(refused, ApiError::Unauthorized);

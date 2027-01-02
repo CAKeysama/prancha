@@ -171,7 +171,7 @@ fn collect(conn: &Connection, full: bool, taken: &[(String, i64)]) -> AppResult<
 }
 
 /// As extensões do Prancha instaladas.
-fn native_extensions(conn: &Connection) -> AppResult<HashSet<String>> {
+pub(super) fn native_extensions(conn: &Connection) -> AppResult<HashSet<String>> {
     let mut statement = conn.prepare("SELECT id FROM installed_extensions WHERE coalesce(json_extract(entry, '$.runtime'), '') <> ?1")?;
     let rows = statement.query_map([crate::extensions::suwayomi::RUNTIME], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)

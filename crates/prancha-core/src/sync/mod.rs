@@ -7,9 +7,11 @@
 //!   lista de capítulos das obras que chegaram sem elas.
 //! - Sobem as obras das extensões do Prancha e as do Mihon, estas pelo endereço na fonte (extensions/address.rs). Uma que
 //!   ainda tem o número antigo do PC espera a troca (extensions/identity.rs).
-//! - Sem conta, nada sai do aparelho. HQs locais (PDF, CBZ, pastas) nunca sobem.
+//! - Sem conta, nada sai do aparelho. HQs locais (PDF, CBZ, pastas) nunca sobem: só o título delas, no histórico de leitura
+//!   (history.rs).
 
 mod apply;
+mod history;
 mod push;
 #[cfg(test)]
 mod tests;
@@ -32,6 +34,7 @@ use crate::import::EVENT_LIBRARY;
 
 pub use apply::chapters_listed;
 pub(crate) use apply::quietly;
+pub(crate) use history::{forget_remote as forget_history, gone as history_gone};
 
 pub const EVENT_CHANGED: &str = "sync:changed";
 /// De quanto em quanto tempo o serviço confere se há algo para subir.
@@ -73,10 +76,12 @@ fn hex16(hash: blake3::Hash) -> String {
     hash.as_bytes()[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// As duas chamadas da nuvem que a sincronização usa. Nos testes, uma nuvem falsa.
+/// As chamadas da nuvem que a sincronização usa. Nos testes, uma nuvem falsa.
 pub trait Remote {
     fn push(&self, device: &Value, changes: &[Value]) -> Result<Value, CallError>;
     fn pull(&self, since: i64, limit: u32) -> Result<Value, CallError>;
+    fn history_push(&self, changes: &[Value]) -> Result<Value, CallError>;
+    fn history_pull(&self, since: i64, limit: u32) -> Result<Value, CallError>;
 }
 
 impl Remote for Account {
@@ -85,6 +90,12 @@ impl Remote for Account {
     }
     fn pull(&self, since: i64, limit: u32) -> Result<Value, CallError> {
         self.call("sync_pull", json!({ "p_since": since, "p_limit": limit }))
+    }
+    fn history_push(&self, changes: &[Value]) -> Result<Value, CallError> {
+        self.call("sync_history_push", json!({ "p_changes": changes }))
+    }
+    fn history_pull(&self, since: i64, limit: u32) -> Result<Value, CallError> {
+        self.call("sync_history_pull", json!({ "p_since": since, "p_limit": limit }))
     }
 }
 
@@ -115,6 +126,27 @@ pub struct Report {
     pub applied: bool,
 }
 
+/// Traz as leituras dos outros aparelhos antes de o Recap abrir, e espera no máximo `wait`. Sem conta, não faz nada; sem
+/// internet, o Recap abre com o que já está aqui.
+pub fn refresh_history(core: &Arc<Core>, wait: Duration) {
+    if !Account::is_signed_in(&core.db()).unwrap_or(false) {
+        return;
+    }
+    let (done, finished) = std::sync::mpsc::channel();
+    let shared = core.clone();
+    let spawned = std::thread::Builder::new().name("prancha-recap".into()).spawn(move || {
+        let _one = shared.sync.history.lock().unwrap_or_else(|e| e.into_inner());
+        let result = db::open(&shared.paths.db).map_err(CallError::from).and_then(|mut conn| history::cycle(&*shared.account, &mut conn));
+        if let Err(e) = result {
+            log::warn!("recap: o histórico da conta não chegou: {}", e.message());
+        }
+        let _ = done.send(());
+    });
+    if spawned.is_ok() {
+        let _ = finished.recv_timeout(wait);
+    }
+}
+
 /// O serviço em segundo plano. Fica parado sem conta.
 #[derive(Default)]
 pub struct Sync {
@@ -122,6 +154,8 @@ pub struct Sync {
     signal: Condvar,
     running: AtomicBool,
     completing: AtomicBool,
+    /// O histórico tem um envio de cada vez: o ciclo e o Recap que acabou de abrir.
+    history: Mutex<()>,
     /// Repositórios, extensões, obras e fontes que esperam antes da próxima tentativa: desde quando e por quanto tempo.
     resting: Mutex<HashMap<String, (Instant, Duration)>>,
 }
@@ -261,6 +295,10 @@ fn cycle(core: &Core, remote: &dyn Remote, conn: &mut Connection) -> Result<Repo
         (core.emit)(EVENT_LIBRARY, json!({}));
     }
     let pushed = push::send(remote, conn, &device(conn)?)?;
+    {
+        let _one = core.sync.history.lock().unwrap_or_else(|e| e.into_inner());
+        history::cycle(remote, conn)?;
+    }
     Ok(Report { pulled, pushed, applied })
 }
 

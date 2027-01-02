@@ -20,6 +20,8 @@ import { useComicActions } from "./comic-actions";
 import { useLibrarySeries } from "./use-library-series";
 import { SuggestionShelf, useSuggestions } from "./Suggestions";
 import { OnlineCover } from "../online/parts";
+import { useRecapInvite } from "../recap/season";
+import recapArt from "../recap/art/capa-m.webp";
 
 function Section({ title, to, children }: { title: string; to?: Route; children: ReactNode }) {
   const nav = useNav();
@@ -98,6 +100,22 @@ function ResumeHero({ item }: { item: LibraryItem }) {
   );
 }
 
+/** Em dezembro e janeiro, até a pessoa abrir o Recap. */
+function RecapInvite({ year }: { year: number }) {
+  const nav = useNav();
+  return (
+    <button
+      type="button"
+      onClick={() => nav.navigate({ name: "recap" })}
+      className="relative mb-6 flex h-24 w-full items-center overflow-hidden rounded-lg bg-[#241b3d] px-5 text-left text-white"
+    >
+      <img src={recapArt} alt="" className="absolute inset-y-0 right-0 h-full w-3/5 max-w-72 [mask-image:linear-gradient(90deg,transparent,#000_45%)] object-cover object-[50%_48%]" />
+      <span className="relative text-xl font-bold">Seu Recap {year}</span>
+      <ChevronRight size={20} className="relative ml-1" aria-hidden />
+    </button>
+  );
+}
+
 function EmptyHome() {
   const { pickAndImport } = useImport();
   const info = useHint("Como adicionar quadrinhos", true);
@@ -127,6 +145,7 @@ export function HomeScreen() {
   const { data: home, error, reload } = useLibraryData(() => api.home(), [], "home");
   const series = useLibrarySeries();
   const suggestions = useSuggestions();
+  const recapYear = useRecapInvite();
   const data = useMemo(() => home && homeItems(home, series), [home, series]);
   const scrollRef = useScrollMemory<HTMLDivElement>("home");
   return (
@@ -148,6 +167,7 @@ export function HomeScreen() {
         {data && data.total === 0 && <EmptyHome />}
         {data && data.total > 0 && (
           <>
+            {recapYear && <RecapInvite year={recapYear} />}
             {data.continueReading[0] && <ResumeHero item={data.continueReading[0]} />}
             {data.continueReading.length > 1 && (
               <Section title="Continuar lendo" to={{ name: "continue" }}>

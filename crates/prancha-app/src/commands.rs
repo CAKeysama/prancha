@@ -418,7 +418,7 @@ pub async fn backup_export(app: AppHandle, state: S<'_>) -> AppResult<Option<Str
     })
     .await?;
     let saved = tauri::async_runtime::spawn_blocking(move || {
-        let saved = crate::android::save_copy_as(&app, &name, &staged);
+        let saved = crate::android::save_copy_as(&app, &name, "application/octet-stream", &staged);
         if let Some(folder) = staged.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
@@ -1996,6 +1996,87 @@ pub async fn reading_log_record(state: S<'_>, entry: crate::reading_log::Entry) 
 #[tauri::command]
 pub async fn reading_log_clear(state: S<'_>) -> AppResult<()> {
     changing(&state, move |c| crate::reading_log::clear(&mut c.db())).await
+}
+
+/// O histórico todo, para o Recap do ano. `refresh`: antes, traz o dos outros aparelhos da conta. As contas são da interface.
+#[tauri::command]
+pub async fn recap_history(state: S<'_>, refresh: bool) -> AppResult<crate::recap::History> {
+    let core = state.inner().clone();
+    blocking(&state, move |c| {
+        if refresh {
+            crate::sync::refresh_history(&core, std::time::Duration::from_secs(6));
+        }
+        crate::recap::history(&c.db())
+    })
+    .await
+}
+
+/// A imagem do Recap (PNG em base64) num arquivo só dela, com o nome que a pessoa vai ver.
+fn recap_image(data_dir: &Path, year: i32, png: &str) -> AppResult<PathBuf> {
+    use base64::Engine;
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let bytes = base64::engine::general_purpose::STANDARD.decode(png).ok().filter(|bytes| bytes.starts_with(SIGNATURE));
+    let bytes = bytes.ok_or_else(|| AppError::user("invalid", "A imagem do Recap não pôde ser gerada."))?;
+    let folder = data_dir.join("recap");
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join(format!("Prancha Recap {year}.png"));
+    std::fs::write(&file, bytes)?;
+    Ok(file)
+}
+
+fn recap_image_failed(action: &str, error: impl std::fmt::Display) -> AppError {
+    AppError::user("recap_image", format!("Não foi possível {action} a imagem: {error}"))
+}
+
+/// Salva a imagem do Recap: no computador a pessoa escolhe onde, no Android ela vai para a galeria. Devolve se salvou
+/// (`false` quando a pessoa cancela).
+#[tauri::command]
+pub async fn recap_image_save(app: AppHandle, state: S<'_>, year: i32, png: String) -> AppResult<bool> {
+    let staged = blocking(&state, move |c| recap_image(&c.paths.data_dir, year, &png)).await?;
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        let saved = save_recap_image(&app, &staged);
+        let _ = std::fs::remove_file(&staged);
+        saved
+    });
+    saved.await.map_err(|e| AppError::user("internal", e.to_string()))?
+}
+
+#[cfg(not(target_os = "android"))]
+fn save_recap_image(app: &AppHandle, staged: &Path) -> AppResult<bool> {
+    let name = location::file_name(staged).unwrap_or_default();
+    let dest = match e2e_pick() {
+        Some(picked) => picked.and_then(|paths| paths.into_iter().next()),
+        None => app.dialog().file().set_title("Salvar a imagem do Recap").set_file_name(name).add_filter("Imagem PNG", &["png"]).blocking_save_file().and_then(|f| f.into_path().ok()),
+    };
+    let Some(mut dest) = dest else { return Ok(false) };
+    if dest.extension().is_none() {
+        dest.set_extension("png");
+    }
+    std::fs::copy(staged, &dest).map_err(|e| recap_image_failed("salvar", e))?;
+    Ok(true)
+}
+
+#[cfg(target_os = "android")]
+fn save_recap_image(app: &AppHandle, staged: &Path) -> AppResult<bool> {
+    crate::android::save_image(app, staged).map_err(|e| recap_image_failed("salvar", e))
+}
+
+/// Abre o compartilhar do Android com a imagem do Recap. No computador a interface copia a imagem.
+#[tauri::command]
+pub async fn recap_image_share(app: AppHandle, state: S<'_>, year: i32, png: String) -> AppResult<()> {
+    let staged = blocking(&state, move |c| recap_image(&c.paths.data_dir, year, &png)).await?;
+    let shared = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        let shared = crate::android::share_image(&app, &staged).map_err(|e| recap_image_failed("compartilhar", e));
+        #[cfg(not(target_os = "android"))]
+        let shared = {
+            let _ = &app;
+            Err(recap_image_failed("compartilhar", "isso só existe no Android"))
+        };
+        let _ = std::fs::remove_file(&staged);
+        shared
+    });
+    shared.await.map_err(|e| AppError::user("internal", e.to_string()))?
 }
 
 /// Apaga um marcador (M15).

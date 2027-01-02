@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-24T21:13:21.189Z",
+ "generatedAt": "2027-01-01T23:33:44.157Z",
  "rust": [
   {
    "name": "adler2",
@@ -2509,6 +2509,11 @@
    "license": "OFL-1.1"
   },
   {
+   "name": "@fontsource/dela-gothic-one",
+   "version": "6.0.1",
+   "license": "OFL-1.1"
+  },
+  {
    "name": "@fontsource/ibm-plex-mono",
    "version": "5.3.0",
    "license": "OFL-1.1"
@@ -2552,6 +2557,11 @@
    "name": "csstype",
    "version": "3.2.3",
    "license": "MIT"
+  },
+  {
+   "name": "gsap",
+   "version": "3.15.1",
+   "license": "Standard 'no charge' license: https://gsap.com/standard-license."
   },
   {
    "name": "lucide-react",

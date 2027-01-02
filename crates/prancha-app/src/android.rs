@@ -82,6 +82,16 @@ struct CreateArgs<'a> {
     mime: &'a str,
 }
 
+#[derive(Serialize)]
+struct PathArgs<'a> {
+    path: &'a std::path::Path,
+}
+
+#[derive(Deserialize)]
+struct Saved {
+    saved: bool,
+}
+
 #[derive(Deserialize)]
 struct Created {
     uri: Option<String>,
@@ -523,9 +533,9 @@ pub fn pick(app: &tauri::AppHandle, folder: bool) -> io::Result<Option<Vec<PathB
 
 /// Salva uma cópia de `from` onde a pessoa escolher, com o seletor do sistema (`ACTION_CREATE_DOCUMENT`). Devolve o
 /// nome do arquivo, ou `None` quando a pessoa cancela. É assim que o backup sai do celular: a pasta do app é privada.
-pub fn save_copy_as(app: &tauri::AppHandle, name: &str, from: &std::path::Path) -> io::Result<Option<String>> {
+pub fn save_copy_as(app: &tauri::AppHandle, name: &str, mime: &str, from: &std::path::Path) -> io::Result<Option<String>> {
     let files = app.state::<Files>();
-    let created: Created = files.0.run_mobile_plugin("createDocument", CreateArgs { name, mime: "application/octet-stream" }).map_err(io_error)?;
+    let created: Created = files.0.run_mobile_plugin("createDocument", CreateArgs { name, mime }).map_err(io_error)?;
     let Some(uri) = created.uri.filter(|u| !u.is_empty()) else { return Ok(None) };
     let Fd { fd } = files.0.run_mobile_plugin("openWrite", UriArgs { uri: &uri }).map_err(io_error)?;
     // SAFETY: o Kotlin soltou o descritor (detachFd): o `File` passa a ser o dono dele.
@@ -534,6 +544,22 @@ pub fn save_copy_as(app: &tauri::AppHandle, name: &str, from: &std::path::Path) 
     out.sync_all()?;
     let shown = location::file_name(std::path::Path::new(&uri)).unwrap_or_else(|| name.to_string());
     Ok(Some(shown))
+}
+
+/// Põe uma imagem na galeria. Antes do Android 10 isso pediria acesso a todos os arquivos: lá a pessoa escolhe onde salvar.
+/// Devolve `false` quando ela cancela.
+pub fn save_image(app: &tauri::AppHandle, image: &std::path::Path) -> io::Result<bool> {
+    let Saved { saved } = app.state::<Files>().0.run_mobile_plugin("saveImage", PathArgs { path: image }).map_err(io_error)?;
+    if saved {
+        return Ok(true);
+    }
+    let name = location::file_name(image).unwrap_or_default();
+    Ok(save_copy_as(app, &name, "image/png", image)?.is_some())
+}
+
+/// Abre o compartilhar do sistema com uma cópia da imagem.
+pub fn share_image(app: &tauri::AppHandle, image: &std::path::Path) -> io::Result<()> {
+    app.state::<Files>().0.run_mobile_plugin::<serde_json::Value>("shareImage", PathArgs { path: image }).map(|_| ()).map_err(io_error)
 }
 
 /// Escolhe um arquivo com o seletor do sistema e copia para `folder`, onde o núcleo lê como um arquivo comum.
