@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Confere no emulador o Recap do ano, depois do android-notifications-smoke.sh (o app já está instalado e passou das
-# boas-vindas): ele abre com um histórico de teste, vai até a última tela, e a imagem chega à galeria e ao compartilhar do
-# sistema. Precisa de um emulador que aceite `adb root`. Uso: scripts/android-recap-smoke.sh <pasta para as imagens>
+# Confere no emulador o Recap do ano, com o app já instalado (android-smoke.sh): ele abre com um histórico de teste, vai até
+# a última tela, e a imagem chega à galeria e ao compartilhar do sistema. Precisa de um emulador que aceite `adb root`. Uso: scripts/android-recap-smoke.sh <pasta para as imagens>
 set -euo pipefail
 out="$1"
 mkdir -p "$out"
@@ -71,6 +70,15 @@ SQL
 adb logcat -c
 adb shell am start -W -n app.prancha/.MainActivity > /dev/null
 sleep 8
+# As boas-vindas, se outro teste não passou por elas, e a pergunta da telemetria cobrem o menu.
+for cover in 'Pular configuração' 'Agora não'; do
+  for _ in 1 2 3; do
+    at="$(find_item "$cover")"
+    # shellcheck disable=SC2086
+    [ -z "$at" ] || { adb shell input tap $at; sleep 2; break; }
+    sleep 1
+  done
+done
 tap_until 'Mais' 'Recap' || fail "O Recap não está em Mais."
 tap_until 'Recap' 'Fechar o Recap' || fail "O Recap não abriu."
 sleep 3
