@@ -5,6 +5,7 @@ on:
     branches: [claude/project-thread-f3zb46]
 permissions:
   contents: read
+  actions: read
 jobs:
   backend:
     runs-on: windows-latest
@@ -81,3 +82,28 @@ jobs:
             $small.Save($file, [System.Drawing.Imaging.ImageFormat]::Jpeg)
             "IMAGEM $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
           }
+  emulador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-release-apk
+          run-id: 53221191919
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            bash scripts/android-smoke.sh "$RUNNER_TEMP/apk/prancha-release-x86_64.apk" "$RUNNER_TEMP/emulador"
+            bash scripts/android-recap-smoke.sh "$RUNNER_TEMP/emulador"
